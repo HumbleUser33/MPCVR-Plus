@@ -1177,6 +1177,8 @@ int wmain(int argc, wchar_t** argv)
 	const bool temporalFgGen = hasArg(L"--tfggen");             // every frame generator on a film, against the truth
 	std::wstring fgGens, fgSource = L"sr";   // --fggens a,b,c: which generators (all found); --fgsource: the vectors they are given
 	int fgSize = 1080, fgStep = 2, fgVfgMode = 1;   // --fgsize 1080|2160, --fgstep 2|4, --fgvfgmode 0|1|2
+	int fgSave = 0;                                 // --fgsave N: the pictures made for the first N pairs, as BMP
+	int fgAt = 0;                                   // --fgat 1080: with --fgsize 2160, made at 1080p and enlarged
 	for (int i = 1; i + 1 < argc; i++) {
 		if (!wcscmp(argv[i], L"--fggens")) {
 			fgGens = argv[i + 1];
@@ -1188,6 +1190,10 @@ int wmain(int argc, wchar_t** argv)
 			fgStep = std::clamp(_wtoi(argv[i + 1]), 2, 8);
 		} else if (!wcscmp(argv[i], L"--fgvfgmode")) {
 			fgVfgMode = std::clamp(_wtoi(argv[i + 1]), 0, 2);
+		} else if (!wcscmp(argv[i], L"--fgsave")) {
+			fgSave = _wtoi(argv[i + 1]);
+		} else if (!wcscmp(argv[i], L"--fgat")) {
+			fgAt = _wtoi(argv[i + 1]);
 		}
 	}
 	int echoRuns = 20;
@@ -1267,7 +1273,7 @@ int wmain(int argc, wchar_t** argv)
 			: temporalCadenceMade ? temporal::RunCadenceMade(dev, ctx, temporalImage.c_str())
 			: temporalEchoPerf ? temporal::RunEchoPerf(dev, ctx, temporalImage.c_str(), echoRuns, echoTriplet.c_str(), hasArg(L"--hdr"))
 			: temporalFgMotion ? temporal::RunFgMotion(dev, ctx, hasArg(L"--fgfilmonly"))
-			: temporalFgGen ? temporal::RunFgGen(dev, ctx, fgGens, fgSize, fgStep, fgSource, (unsigned)fgVfgMode)
+			: temporalFgGen ? temporal::RunFgGen(dev, ctx, fgGens, fgSize, fgStep, fgSource, (unsigned)fgVfgMode, fgSave, fgAt, hasArg(L"--fghdr"))
 			: temporalLogo ? temporal::RunLogo(dev, ctx, hasArg(L"--real") ? 2 : hasArg(L"--study") ? 1 : 0, logoFilm.c_str())
 			: temporalAutoMask ? temporal::RunAutoMask(dev, ctx, dlss, autoMaskClip.c_str(), autoMaskSkin)
 			: temporalCutScan ? temporal::RunCutScan(dev, ctx, cutScan.c_str(), cutFrom, cutFor)

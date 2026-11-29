@@ -21,7 +21,29 @@
 // - blend: the two pictures mixed by where the made one lies, what a generator that finds
 //   no motion makes.
 
+#include <cfloat>
 #include <memory>
+#include <type_traits>
+#include <d3d12.h>
+#include "DLSS/NgxRuntime.h"
+#pragma comment(lib, "d3d12.lib")
+
+// AMD's FidelityFX API, from the SDK the frame generation branch fetched (MIT, not in git):
+// FSR 3.1's frame generation is only built in when it is there.
+#if __has_include("../../external/framegen/FidelityFX-SDK/Kits/FidelityFX/framegeneration/include/ffx_framegeneration.h")
+#define HAVE_FFX_FG 1
+#include "../../external/framegen/FidelityFX-SDK/Kits/FidelityFX/api/include/ffx_api.h"
+#include "../../external/framegen/FidelityFX-SDK/Kits/FidelityFX/api/include/dx12/ffx_api_dx12.h"
+#include "../../external/framegen/FidelityFX-SDK/Kits/FidelityFX/framegeneration/include/ffx_framegeneration.h"
+#endif
+
+// NVIDIA's frame rate up conversion library, from the Optical Flow SDK kept beside the
+// project for reference (not in git): only built in when it is there.
+#if __has_include("../../Optical_Flow_SDK_5.0.7/NvOFFRUC/Interface/NvOFFRUC.h")
+#define HAVE_NVOFFRUC 1
+#include <d3d11_4.h>
+#include "../../Optical_Flow_SDK_5.0.7/NvOFFRUC/Interface/NvOFFRUC.h"
+#endif
 
 namespace temporal {
 
@@ -29,6 +51,7 @@ namespace {
 
 struct FgPair {
 	int W = 0, H = 0;
+	bool bHdr = false;                              // the pictures are PQ BT.2020 in R10G10B10A2, else BGRA
 	const std::vector<uint8_t>* before = nullptr;   // BGRA
 	const std::vector<uint8_t>* now = nullptr;
 	ID3D11ShaderResourceView* beforeView = nullptr; // the same on the harness's device
@@ -42,6 +65,9 @@ class IFgGenerator
 public:
 	virtual ~IFgGenerator() = default;
 	virtual const char* Name() const = 0;
+	// The first picture of a stretch (p.now), for a generator that keeps the picture before
+	// itself: it is given it once, from nothing, and makes nothing from it.
+	virtual bool Begin(ID3D11Device*, ID3D11DeviceContext*, const FgPair&, std::string&) { return true; }
 	// The picture at t (index of count between the two, 1-based) into out as BGRA bytes,
 	// and the GPU time it took.
 	virtual bool Make(ID3D11Device* dev, ID3D11DeviceContext* ctx, const FgPair& p, float t, int index, int count,
@@ -55,8 +81,22 @@ public:
 	bool Make(ID3D11Device*, ID3D11DeviceContext*, const FgPair& p, float t, int, int, std::vector<uint8_t>& out, double& ms, std::string&) override
 	{
 		out.resize(p.before->size());
-		for (size_t i = 0; i < out.size(); i++) {
-			out[i] = (uint8_t)std::lround((1.0f - t) * (*p.before)[i] + t * (*p.now)[i]);
+		if (p.bHdr) {
+			const uint32_t* a = (const uint32_t*)p.before->data();
+			const uint32_t* b = (const uint32_t*)p.now->data();
+			uint32_t* o = (uint32_t*)out.data();
+			for (size_t i = 0; i < out.size() / 4; i++) {
+				uint32_t v = 3u << 30;
+				for (int c = 0; c < 3; c++) {
+					const float x = (1.0f - t) * ((a[i] >> (10 * c)) & 1023) + t * ((b[i] >> (10 * c)) & 1023);
+					v |= (uint32_t)std::lround(x) << (10 * c);
+				}
+				o[i] = v;
+			}
+		} else {
+			for (size_t i = 0; i < out.size(); i++) {
+				out[i] = (uint8_t)std::lround((1.0f - t) * (*p.before)[i] + t * (*p.now)[i]);
+			}
 		}
 		ms = 0;
 		return true;
@@ -73,7 +113,8 @@ public:
 		if (m_W != p.W || m_H != p.H) {
 			m_synth = std::make_unique<CEchoSynth11>();
 			m_uav.Release();
-			if (!m_synth->Init(dev) || !m_synth->Ensure(dev, p.W, p.H) || FAILED(m_out.Create(dev, DXGI_FORMAT_R8G8B8A8_UNORM, p.W, p.H, Tex2D_DefaultShaderRTargetUAV))
+			const DXGI_FORMAT format = p.bHdr ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
+			if (!m_synth->Init(dev) || !m_synth->Ensure(dev, p.W, p.H) || FAILED(m_out.Create(dev, format, p.W, p.H, Tex2D_DefaultShaderRTargetUAV))
 					|| FAILED(dev->CreateUnorderedAccessView(m_out.pTexture, nullptr, &m_uav))) {
 				error = "EchoFG: " + std::string(CW2A(m_synth->Status().c_str()));
 				return false;
@@ -82,11 +123,15 @@ public:
 			m_H = p.H;
 		}
 		bool ok = true;
-		ms = GpuMs(dev, ctx, 1, [&] { ok = m_synth->Make(ctx, p.beforeView, p.nowView, p.vectors, m_uav, t, 0, 203.0f, 0.6f, 0.0f); });
+		ms = GpuMs(dev, ctx, 1, [&] { ok = m_synth->Make(ctx, p.beforeView, p.nowView, p.vectors, m_uav, t, p.bHdr ? 2 : 0, 203.0f, 0.6f, 0.0f); });
 		std::vector<uint8_t> rgba;
 		if (!ok || !ReadTexture(dev, ctx, m_out.pTexture, 4, rgba)) {
 			error = "EchoFG made nothing";
 			return false;
+		}
+		if (p.bHdr) {
+			out.swap(rgba);   // R10G10B10A2 already
+			return true;
 		}
 		out.resize(rgba.size());
 		for (size_t i = 0; i < rgba.size(); i += 4) {
@@ -129,7 +174,7 @@ public:
 
 	bool Make(ID3D11Device*, ID3D11DeviceContext*, const FgPair& p, float t, int index, int count, std::vector<uint8_t>& out, double& ms, std::string& error) override
 	{
-		if ((m_W != p.W || m_H != p.H) && !Start(p.W, p.H, error)) {
+		if ((m_W != p.W || m_H != p.H || m_bHdr != p.bHdr) && !Start(p.W, p.H, p.bHdr, error)) {
 			return false;
 		}
 		const size_t bytes = 4 * (size_t)p.W * p.H;
@@ -228,9 +273,10 @@ private:
 		return true;
 	}
 
-	bool Start(int W, int H, std::string& error)
+	bool Start(int W, int H, bool bHdr, std::string& error)
 	{
 		Release();
+		m_bHdr = bHdr;
 		if (!Load(error)) {
 			return false;
 		}
@@ -251,7 +297,14 @@ private:
 			&& Cu(cuMemAlloc(&m_in[0], bytes), "cuMemAlloc", error) && Cu(cuMemAlloc(&m_in[1], bytes), "cuMemAlloc", error)
 			&& Cu(cuMemAlloc(&m_out, bytes), "cuMemAlloc", error)
 			&& Cv(getVersion(&version), "NvVFX_GetVersion", error)
-			&& Cv(fromD3D(DXGI_FORMAT_B8G8R8A8_UNORM, &format, &type, &layout), "NvCVImage_FromD3DFormat", error);
+			&& (bHdr || Cv(fromD3D(DXGI_FORMAT_B8G8R8A8_UNORM, &format, &type, &layout), "NvCVImage_FromD3DFormat", error));
+		if (bHdr) {
+			// RGB10A2 in a 32-bit word, which the SDK's FromD3DFormat does not know: the codes
+			// Veyra found the SDK takes (pixel format 13, component type 11, interleaved).
+			format = 13;
+			type = 11;
+			layout = 0;
+		}
 		CUdeviceptr const pixels[3] = { m_in[0], m_in[1], m_out };
 		for (int i = 0; i < 3 && ok; i++) {
 			ok = Cv(imageCreate(1, 1, format, type, layout, 0, 1, &m_image[i]), "NvCVImage_Create", error)
@@ -356,6 +409,7 @@ private:
 
 	unsigned m_mode;
 	bool m_bAutoCut;
+	bool m_bHdr = false;
 	std::string m_name;
 	bool m_bLoaded = false, m_bRetained = false;
 	CUdevice m_device = 0;
@@ -369,6 +423,1166 @@ private:
 	const std::vector<uint8_t>* m_lastBefore = nullptr;
 	const std::vector<uint8_t>* m_lastNow = nullptr;
 };
+
+// A Direct3D 12 device on the harness's GPU, for the generators that work there: the
+// pictures and the vectors uploaded from the host, the picture made read back, and the GPU
+// time between two marks.
+class CFgD3D12
+{
+public:
+	CComPtr<ID3D12Device> dev;
+	CComPtr<ID3D12CommandQueue> queue;
+	CComPtr<ID3D12CommandAllocator> alloc;
+	CComPtr<ID3D12GraphicsCommandList> list;
+
+	~CFgD3D12()
+	{
+		if (m_event) {
+			CloseHandle(m_event);
+		}
+	}
+
+	bool Init(std::string& error)
+	{
+		if (dev) {
+			return true;
+		}
+		D3D12_COMMAND_QUEUE_DESC qd = {};
+		qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+		D3D12_QUERY_HEAP_DESC hd = {};
+		hd.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+		hd.Count = 2;
+		HRESULT hr = D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&dev));
+		if (SUCCEEDED(hr)) hr = dev->CreateCommandQueue(&qd, IID_PPV_ARGS(&queue));
+		if (SUCCEEDED(hr)) hr = dev->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&alloc));
+		if (SUCCEEDED(hr)) hr = dev->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, alloc, nullptr, IID_PPV_ARGS(&list));
+		if (SUCCEEDED(hr)) hr = list->Close();
+		if (SUCCEEDED(hr)) hr = dev->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_fence));
+		if (SUCCEEDED(hr)) hr = dev->CreateQueryHeap(&hd, IID_PPV_ARGS(&m_queries));
+		if (SUCCEEDED(hr)) m_queryRead = Buffer(16, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
+		if (SUCCEEDED(hr)) hr = queue->GetTimestampFrequency(&m_freq);
+		m_event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+		if (FAILED(hr) || !m_queryRead || !m_event) {
+			error = std::format("the Direct3D 12 device (0x{:08X})", (unsigned)hr);
+			dev.Release();
+			return false;
+		}
+		return true;
+	}
+
+	CComPtr<ID3D12Resource> Texture(UINT W, UINT H, DXGI_FORMAT format, D3D12_RESOURCE_FLAGS flags)
+	{
+		D3D12_HEAP_PROPERTIES hp = {};
+		hp.Type = D3D12_HEAP_TYPE_DEFAULT;
+		D3D12_RESOURCE_DESC d = {};
+		d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+		d.Width = W;
+		d.Height = H;
+		d.DepthOrArraySize = 1;
+		d.MipLevels = 1;
+		d.Format = format;
+		d.SampleDesc.Count = 1;
+		d.Flags = flags;
+		CComPtr<ID3D12Resource> r;
+		dev->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&r));
+		return r;
+	}
+
+	CComPtr<ID3D12Resource> Buffer(UINT64 bytes, D3D12_HEAP_TYPE heap, D3D12_RESOURCE_STATES state,
+		D3D12_RESOURCE_FLAGS flags = D3D12_RESOURCE_FLAG_NONE)
+	{
+		D3D12_HEAP_PROPERTIES hp = {};
+		hp.Type = heap;
+		D3D12_RESOURCE_DESC d = {};
+		d.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+		d.Width = bytes;
+		d.Height = 1;
+		d.DepthOrArraySize = 1;
+		d.MipLevels = 1;
+		d.SampleDesc.Count = 1;
+		d.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+		d.Flags = flags;
+		CComPtr<ID3D12Resource> r;
+		dev->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &d, state, nullptr, IID_PPV_ARGS(&r));
+		return r;
+	}
+
+	void Start()
+	{
+		alloc->Reset();
+		list->Reset(alloc, nullptr);
+		m_uploads.clear();
+		m_reads.clear();
+	}
+
+	void Barrier(ID3D12Resource* r, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
+	{
+		D3D12_RESOURCE_BARRIER b = {};
+		b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+		b.Transition.pResource = r;
+		b.Transition.StateBefore = before;
+		b.Transition.StateAfter = after;
+		b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+		list->ResourceBarrier(1, &b);
+	}
+
+	// Host rows of rowBytes into a texture left in COMMON.
+	void Upload(ID3D12Resource* tex, const uint8_t* data, UINT rowBytes)
+	{
+		const D3D12_RESOURCE_DESC d = tex->GetDesc();
+		D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp = {};
+		UINT rows = 0;
+		UINT64 rowSize = 0, total = 0;
+		dev->GetCopyableFootprints(&d, 0, 1, 0, &fp, &rows, &rowSize, &total);
+		CComPtr<ID3D12Resource> up = Buffer(total, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
+		uint8_t* p = nullptr;
+		up->Map(0, nullptr, (void**)&p);
+		for (UINT y = 0; y < rows; y++) {
+			memcpy(p + fp.Offset + (size_t)fp.Footprint.RowPitch * y, data + (size_t)rowBytes * y, rowBytes);
+		}
+		up->Unmap(0, nullptr);
+		Barrier(tex, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
+		D3D12_TEXTURE_COPY_LOCATION dst = {}, src = {};
+		dst.pResource = tex;
+		dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+		src.pResource = up;
+		src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+		src.PlacedFootprint = fp;
+		list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+		Barrier(tex, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON);
+		m_uploads.push_back(up);
+	}
+
+	// A texture in COMMON copied out; Finish fills out.
+	void ReadBack(ID3D12Resource* tex, UINT rowBytes, std::vector<uint8_t>* out)
+	{
+		const D3D12_RESOURCE_DESC d = tex->GetDesc();
+		Read r;
+		UINT rows = 0;
+		UINT64 rowSize = 0, total = 0;
+		dev->GetCopyableFootprints(&d, 0, 1, 0, &r.fp, &rows, &rowSize, &total);
+		r.buffer = Buffer(total, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
+		r.rows = rows;
+		r.rowBytes = rowBytes;
+		r.out = out;
+		Barrier(tex, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_SOURCE);
+		D3D12_TEXTURE_COPY_LOCATION dst = {}, src = {};
+		src.pResource = tex;
+		src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+		dst.pResource = r.buffer;
+		dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+		dst.PlacedFootprint = r.fp;
+		list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+		Barrier(tex, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COMMON);
+		m_reads.push_back(r);
+	}
+
+	void Mark(UINT i) { list->EndQuery(m_queries, D3D12_QUERY_TYPE_TIMESTAMP, i); }
+
+	// Run what was recorded and wait for it; the GPU time between marks 0 and 1, if made.
+	bool Finish(double* ms, std::string& error)
+	{
+		if (ms) {
+			list->ResolveQueryData(m_queries, D3D12_QUERY_TYPE_TIMESTAMP, 0, 2, m_queryRead, 0);
+		}
+		HRESULT hr = list->Close();
+		if (FAILED(hr)) {
+			error = std::format("the Direct3D 12 list (0x{:08X})", (unsigned)hr);
+			return false;
+		}
+		ID3D12CommandList* lists[] = { list };
+		queue->ExecuteCommandLists(1, lists);
+		queue->Signal(m_fence, ++m_value);
+		if (m_fence->GetCompletedValue() < m_value) {
+			m_fence->SetEventOnCompletion(m_value, m_event);
+			if (WaitForSingleObject(m_event, 10000) != WAIT_OBJECT_0) {
+				error = "the Direct3D 12 work did not finish";
+				return false;
+			}
+		}
+		if (FAILED(dev->GetDeviceRemovedReason())) {
+			error = std::format("the Direct3D 12 device was removed (0x{:08X})", (unsigned)dev->GetDeviceRemovedReason());
+			return false;
+		}
+		for (Read& r : m_reads) {
+			uint8_t* p = nullptr;
+			r.buffer->Map(0, nullptr, (void**)&p);
+			r.out->resize((size_t)r.rowBytes * r.rows);
+			for (UINT y = 0; y < r.rows; y++) {
+				memcpy(r.out->data() + (size_t)r.rowBytes * y, p + r.fp.Offset + (size_t)r.fp.Footprint.RowPitch * y, r.rowBytes);
+			}
+			r.buffer->Unmap(0, nullptr);
+		}
+		if (ms) {
+			UINT64* t = nullptr;
+			m_queryRead->Map(0, nullptr, (void**)&t);
+			*ms = m_freq ? (double)(t[1] - t[0]) * 1000.0 / m_freq : -1;
+			m_queryRead->Unmap(0, nullptr);
+		}
+		return true;
+	}
+
+private:
+	struct Read {
+		CComPtr<ID3D12Resource> buffer;
+		D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp = {};
+		UINT rows = 0, rowBytes = 0;
+		std::vector<uint8_t>* out = nullptr;
+	};
+	CComPtr<ID3D12Fence> m_fence;
+	UINT64 m_value = 0;
+	HANDLE m_event = nullptr;
+	CComPtr<ID3D12QueryHeap> m_queries;
+	CComPtr<ID3D12Resource> m_queryRead;
+	UINT64 m_freq = 0;
+	std::vector<CComPtr<ID3D12Resource>> m_uploads;
+	std::vector<Read> m_reads;
+};
+
+// An NGX parameter block of our own, for a runtime that has none to give (ANR's DLL, which
+// is a whole NGX provider of its own); the same as Veyra's.
+class CFgNgxParams final : public NVSDK_NGX_Parameter
+{
+	struct Value {
+		int kind = 0;   // 1 number, 2 pointer
+		double number = 0;
+		unsigned long long whole = 0;
+		void* pointer = nullptr;
+	};
+	std::map<std::string, Value> m_values;
+	template <class T>
+	NVSDK_NGX_Result Number(const char* n, T* o) const
+	{
+		const auto i = m_values.find(n);
+		if (!o || i == m_values.end() || i->second.kind != 1) {
+			return (NVSDK_NGX_Result)0xBAD00005;   // FAIL_InvalidParameter
+		}
+		*o = std::is_integral_v<T> ? (T)i->second.whole : (T)i->second.number;
+		return (NVSDK_NGX_Result)1;
+	}
+	template <class T>
+	NVSDK_NGX_Result Pointer(const char* n, T** o) const
+	{
+		const auto i = m_values.find(n);
+		if (!o || i == m_values.end() || i->second.kind != 2) {
+			return (NVSDK_NGX_Result)0xBAD00005;
+		}
+		*o = (T*)i->second.pointer;
+		return (NVSDK_NGX_Result)1;
+	}
+	void SetNumber(const char* n, double v, unsigned long long w) { Value& x = m_values[n]; x.kind = 1; x.number = v; x.whole = w; }
+	void SetPointer(const char* n, void* p) { Value& x = m_values[n]; x.kind = 2; x.pointer = p; }
+
+public:
+	void Set(const char* n, unsigned long long v) override { SetNumber(n, (double)v, v); }
+	void Set(const char* n, float v) override { SetNumber(n, v, (unsigned long long)(long long)v); }
+	void Set(const char* n, double v) override { SetNumber(n, v, (unsigned long long)(long long)v); }
+	void Set(const char* n, unsigned int v) override { SetNumber(n, v, v); }
+	void Set(const char* n, int v) override { SetNumber(n, v, (unsigned long long)(long long)v); }
+	void Set(const char* n, ID3D11Resource* v) override { SetPointer(n, v); }
+	void Set(const char* n, ID3D12Resource* v) override { SetPointer(n, v); }
+	void Set(const char* n, void* v) override { SetPointer(n, v); }
+	NVSDK_NGX_Result Get(const char* n, unsigned long long* o) const override { return Number(n, o); }
+	NVSDK_NGX_Result Get(const char* n, float* o) const override { return Number(n, o); }
+	NVSDK_NGX_Result Get(const char* n, double* o) const override { return Number(n, o); }
+	NVSDK_NGX_Result Get(const char* n, unsigned int* o) const override { return Number(n, o); }
+	NVSDK_NGX_Result Get(const char* n, int* o) const override { return Number(n, o); }
+	NVSDK_NGX_Result Get(const char* n, ID3D11Resource** o) const override { return Pointer(n, o); }
+	NVSDK_NGX_Result Get(const char* n, ID3D12Resource** o) const override { return Pointer(n, o); }
+	NVSDK_NGX_Result Get(const char* n, void** o) const override { return Pointer(n, o); }
+	void Reset() override { m_values.clear(); }
+};
+
+// DLSS Frame Generation through NGX itself, as the frame generation branch drove it
+// (aab07d17): NVIDIA's, through the driver's core with nvngx_dlssg.dll from
+// external\framegen\Streamline\bin\x64; or Apex Compute's ANR FG, whose nvngx_dlssg.dll in
+// external\anr\addon is a whole NGX provider of its own and is called as Veyra calls it.
+// A camera that does not move, orthographic, a constant depth, vectors in pixels. The two
+// cannot share a process (the same DLL name): give each a run of its own.
+class CFgNgx : public IFgGenerator
+{
+	typedef NVSDK_NGX_Result (__cdecl* PFN_Caps)(NVSDK_NGX_Parameter** out);
+	typedef NVSDK_NGX_Result (__cdecl* PFN_Allocate)(NVSDK_NGX_Parameter** out);
+	typedef NVSDK_NGX_Result (__cdecl* PFN_Destroy)(NVSDK_NGX_Parameter* p);
+	typedef NVSDK_NGX_Result (__cdecl* PFN_Init)(unsigned long long, const wchar_t*, ID3D12Device*, uint32_t, const void*);
+	static constexpr uint32_t kFeature = 11;   // NVSDK_NGX_Feature_FrameGeneration
+
+public:
+	explicit CFgNgx(bool bAnr) : m_bAnr(bAnr) {}
+	~CFgNgx() override
+	{
+		if (m_handle && m_release) {
+			m_release(m_handle);
+		}
+		if (m_params && m_destroy) {
+			m_destroy(m_params);
+		}
+		if (m_bStarted && m_d3d.dev) {
+			if (m_bAnr) {
+				if (m_shutdownAnr) {
+					m_shutdownAnr(m_d3d.dev);
+				}
+			} else if (m_shutdownCore) {
+				uint32_t out = 0;
+				m_shutdownCore(m_d3d.dev, &out);
+			}
+		}
+	}
+	const char* Name() const override { return m_name.empty() ? (m_bAnr ? "ANR FG" : "DLSS FG") : m_name.c_str(); }
+
+	bool Begin(ID3D11Device* dev, ID3D11DeviceContext* ctx, const FgPair& p, std::string& error) override
+	{
+		m_bHdr = p.bHdr;
+		if (!Ensure(p.W, p.H, error)) {
+			return false;
+		}
+		std::vector<uint8_t> none(4 * (size_t)p.W * p.H, 0);
+		std::vector<uint8_t> out;
+		if (Evaluate(*p.now, none, 1, 1, true, out, nullptr, error)) {
+			return true;
+		}
+		// DLSS-G refuses its first picture now and then (0xBAD00005, the same call that passes
+		// on another run): the feature made again, and the picture given once more.
+		Out("  (%s: %s; the feature made again)\n", Name(), error.c_str());
+		m_release(m_handle);
+		m_handle = nullptr;
+		m_W = m_H = 0;
+		return Ensure(p.W, p.H, error) && Evaluate(*p.now, none, 1, 1, true, out, nullptr, error);
+	}
+
+	bool Make(ID3D11Device* dev, ID3D11DeviceContext* ctx, const FgPair& p, float, int index, int count, std::vector<uint8_t>& out, double& ms, std::string& error) override
+	{
+		m_bHdr = p.bHdr;
+		if (!Ensure(p.W, p.H, error)) {
+			return false;
+		}
+		if ((unsigned)count > m_maxCount) {
+			error = std::format("makes at most {} between two", m_maxCount);
+			return false;
+		}
+		if (index == 1) {
+			// The source's vectors for this pair, as the generator is given them.
+			CComPtr<ID3D11Resource> field;
+			p.vectors->GetResource(&field);
+			if (!ReadTexture(dev, ctx, (ID3D11Texture2D*)field.p, 4, m_vectors)) {
+				error = "the vectors read back";
+				return false;
+			}
+			m_frameId++;
+		}
+		// ANR runs its network on Vulkan, which the timestamps of our Direct3D 12 queue do not
+		// see: its cost is the time the call and the wait for it take, the upload included.
+		LARGE_INTEGER f, t0, t1;
+		QueryPerformanceFrequency(&f);
+		QueryPerformanceCounter(&t0);
+		bool ok = Evaluate(*p.now, m_vectors, (unsigned)index, (unsigned)count, false, out, &ms, error);
+		QueryPerformanceCounter(&t1);
+		if (m_bAnr && ok) {
+			// And it writes the picture after our queue's fence has passed: read it again until it
+			// has changed from what the fence left and then stays as it is, for 250 ms at most.
+			std::vector<uint8_t> before = out, again;
+			bool bChanged = false;
+			for (int poll = 0; poll < 250; poll++) {
+				Sleep(1);
+				m_d3d.Start();
+				m_d3d.ReadBack(m_output, 4 * p.W, &again);
+				if (!m_d3d.Finish(nullptr, error)) {
+					return false;
+				}
+				QueryPerformanceCounter(&t1);
+				if (!bChanged) {
+					bChanged = again != before;
+				} else if (again == out) {
+					break;
+				}
+				out.swap(again);
+			}
+			ms = (t1.QuadPart - t0.QuadPart) * 1000.0 / f.QuadPart;
+		}
+		return ok;
+	}
+
+private:
+	bool Ensure(int W, int H, std::string& error)
+	{
+		if (m_handle && m_W == W && m_H == H) {
+			return true;
+		}
+		if (!m_bStarted && !Start(error)) {
+			return false;
+		}
+		if (m_handle) {
+			m_release(m_handle);
+			m_handle = nullptr;
+		}
+		const DXGI_FORMAT format = m_bHdr ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM;
+		m_backbuffer = m_d3d.Texture(W, H, format, D3D12_RESOURCE_FLAG_NONE);
+		m_mvecs = m_d3d.Texture(W, H, DXGI_FORMAT_R16G16_FLOAT, D3D12_RESOURCE_FLAG_NONE);
+		m_depth = m_d3d.Texture(W, H, DXGI_FORMAT_R32_FLOAT, D3D12_RESOURCE_FLAG_NONE);
+		m_output = m_d3d.Texture(W, H, format, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+		m_flags = m_d3d.Buffer(4, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+		if (!m_backbuffer || !m_mvecs || !m_depth || !m_output || !m_flags) {
+			error = "the generator's textures";
+			return false;
+		}
+		NVSDK_NGX_Parameter* const q = m_params;
+		q->Set("CreationNodeMask", 1u);
+		q->Set("VisibilityNodeMask", 1u);
+		q->Set("Width", (unsigned)W);
+		q->Set("Height", (unsigned)H);
+		q->Set("DLSSG.BackbufferFormat", (unsigned)format);
+		q->Set("DLSSG.InternalWidth", (unsigned)W);
+		q->Set("DLSSG.InternalHeight", (unsigned)H);
+		q->Set("DLSSG.DynamicResolution", 1u);
+		m_d3d.Start();
+		std::vector<float> depth((size_t)W * H, 0.5f);
+		m_d3d.Upload(m_depth, (const uint8_t*)depth.data(), 4 * W);
+		const NVSDK_NGX_Result r = m_create(m_d3d.list, kFeature, q, &m_handle);
+		if (!m_d3d.Finish(nullptr, error)) {
+			return false;
+		}
+		if (NGX_FAILED(r) || !m_handle) {
+			m_handle = nullptr;
+			error = std::format("the feature was not made at {}x{}: 0x{:08X}", W, H, (unsigned)r);
+			return false;
+		}
+		unsigned maxCount = 0;
+		if (q->Get("DLSSG.MultiFrameCountMax", &maxCount) == 1 && maxCount) {
+			m_maxCount = maxCount;
+		}
+		m_W = W;
+		m_H = H;
+		m_name = std::format("{}, at most {} between two", m_bAnr ? "ANR FG" : "DLSS FG", m_maxCount);
+		Out("  (%s, %dx%d)\n", m_name.c_str(), W, H);
+		return true;
+	}
+
+	bool Start(std::string& error)
+	{
+		if (!m_d3d.Init(error)) {
+			return false;
+		}
+		NVSDK_NGX_Result r = (NVSDK_NGX_Result)0xBAD00000;
+		if (m_bAnr) {
+			wchar_t full[MAX_PATH] = {};
+			GetFullPathNameW(L"..\\..\\external\\anr\\addon\\Apex Neural Rendering FG\\dlssg", MAX_PATH, full, nullptr);
+			const std::wstring dll = std::wstring(full) + L"\\nvngx_dlssg.dll";
+			m_module = LoadLibraryExW(dll.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+			if (!m_module) {
+				error = std::format("ANR: {} not loaded ({})", (const char*)CW2A(dll.c_str()), GetLastError());
+				return false;
+			}
+			auto init = (PFN_Init)GetProcAddress(m_module, "NVSDK_NGX_D3D12_Init_Ext");
+			auto populate = (PFN_NGX_D3D12_PopulateParameters)GetProcAddress(m_module, "NVSDK_NGX_D3D12_PopulateParameters_Impl");
+			m_create = (PFN_NGX_D3D12_CreateFeature)GetProcAddress(m_module, "NVSDK_NGX_D3D12_CreateFeature");
+			m_evaluate = (PFN_NGX_D3D12_EvaluateFeature)GetProcAddress(m_module, "NVSDK_NGX_D3D12_EvaluateFeature");
+			m_release = (PFN_NGX_D3D12_ReleaseFeature)GetProcAddress(m_module, "NVSDK_NGX_D3D12_ReleaseFeature");
+			m_shutdownAnr = (PFN_NGX_D3D12_Shutdown1)GetProcAddress(m_module, "NVSDK_NGX_D3D12_Shutdown1");
+			if (!init || !populate || !m_create || !m_evaluate || !m_release || !m_shutdownAnr) {
+				error = "ANR: an NGX entry point is missing";
+				return false;
+			}
+			r = init(1, full, m_d3d.dev, 0x15, nullptr);
+			if (NGX_FAILED(r)) {
+				error = std::format("ANR did not start: 0x{:08X}", (unsigned)r);
+				return false;
+			}
+			m_bStarted = true;
+			m_params = &m_ownParams;
+			r = populate(m_params);
+			if (NGX_FAILED(r)) {
+				error = std::format("ANR gave no parameters: 0x{:08X}", (unsigned)r);
+				return false;
+			}
+		} else {
+			m_module = NgxRuntime::Load(nullptr);
+			if (!m_module) {
+				error = "the driver's NGX runtime (_nvngx.dll) was not found";
+				return false;
+			}
+			auto init = (PFN_Init)GetProcAddress(m_module, "NVSDK_NGX_D3D12_Init_Ext");
+			auto caps = (PFN_Caps)GetProcAddress(m_module, "NVSDK_NGX_D3D12_GetCapabilityParameters");
+			auto allocate = (PFN_Allocate)GetProcAddress(m_module, "NVSDK_NGX_D3D12_AllocateParameters");
+			m_destroy = (PFN_Destroy)GetProcAddress(m_module, "NVSDK_NGX_D3D12_DestroyParameters");
+			m_create = (PFN_NGX_D3D12_CreateFeature)GetProcAddress(m_module, "NVSDK_NGX_D3D12_CreateFeature");
+			m_evaluate = (PFN_NGX_D3D12_EvaluateFeature)GetProcAddress(m_module, "NVSDK_NGX_D3D12_EvaluateFeature");
+			m_release = (PFN_NGX_D3D12_ReleaseFeature)GetProcAddress(m_module, "NVSDK_NGX_D3D12_ReleaseFeature");
+			m_shutdownCore = (PFN_NGX_D3D12_Shutdown1_Core)GetProcAddress(m_module, "NVSDK_NGX_D3D12_Shutdown1");
+			if (!init || !caps || !allocate || !m_destroy || !m_create || !m_evaluate || !m_release || !m_shutdownCore) {
+				error = "the driver's NGX runtime lacks a Direct3D 12 entry point";
+				return false;
+			}
+			wchar_t full[MAX_PATH] = {};
+			GetFullPathNameW(L"..\\..\\external\\framegen\\Streamline\\bin\\x64", MAX_PATH, full, nullptr);
+			const wchar_t* paths[1] = { full };
+			NVSDK_NGX_FeatureCommonInfo fci = {};
+			fci.PathListInfo.Path = paths;
+			fci.PathListInfo.Length = 1;
+			// NGX's own log, which names a parameter it refuses, into fg_ngx.log.
+			fci.LoggingInfo.LoggingCallback = [](const char* message, NVSDK_NGX_Logging_Level, uint32_t) {
+				static FILE* log = _wfopen(L"fg_ngx.log", L"w");
+				if (log && message) {
+					fputs(message, log);
+					fflush(log);
+				}
+			};
+			fci.LoggingInfo.MinimumLoggingLevel = NGX_LOGGING_ON;
+			fci.LoggingInfo.DisableOtherLoggingSinks = true;
+			wchar_t temp[MAX_PATH] = {};
+			GetTempPathW(MAX_PATH, temp);
+			for (const uint32_t version : { 0x15u, 0x14u, 0x13u }) {
+				r = init(NGX_DLSSNR_APPID, temp, m_d3d.dev, version, &fci);
+				if (r != (NVSDK_NGX_Result)0xBAD00006) {   // FAIL_OutOfDate
+					break;
+				}
+			}
+			if (NGX_FAILED(r)) {
+				error = std::format("NGX did not start on Direct3D 12: 0x{:08X}", (unsigned)r);
+				return false;
+			}
+			m_bStarted = true;
+			NVSDK_NGX_Parameter* c = nullptr;
+			if (NGX_FAILED(caps(&c)) || !c) {
+				error = "NGX gave no capabilities";
+				return false;
+			}
+			int available = 0;
+			unsigned maxCount = 0;
+			c->Get("FrameGeneration.Available", &available);
+			c->Get("DLSSG.MultiFrameCountMax", &maxCount);
+			m_destroy(c);
+			if (!available) {
+				error = "DLSS Frame Generation is not available on this card";
+				return false;
+			}
+			m_maxCount = std::max(1u, maxCount);
+			if (NGX_FAILED(allocate(&m_params)) || !m_params) {
+				error = "NGX gave no parameters";
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool Evaluate(const std::vector<uint8_t>& picture, const std::vector<uint8_t>& vectors, unsigned index, unsigned count, bool bReset,
+		std::vector<uint8_t>& out, double* ms, std::string& error)
+	{
+		const int W = m_W, H = m_H;
+		m_d3d.Start();
+		if (index == 1) {
+			m_d3d.Upload(m_backbuffer, picture.data(), 4 * W);
+			m_d3d.Upload(m_mvecs, vectors.data(), 4 * W);
+		}
+		// ANR copies the depth and the vectors through its Vulkan bridge, and takes them in
+		// COPY_DEST where NVIDIA's reads them as shader resources (Veyra, DlssFgBackend.cpp).
+		const D3D12_RESOURCE_STATES inputs = m_bAnr ? D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+		m_d3d.Barrier(m_backbuffer, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+		m_d3d.Barrier(m_mvecs, D3D12_RESOURCE_STATE_COMMON, inputs);
+		m_d3d.Barrier(m_depth, D3D12_RESOURCE_STATE_COMMON, inputs);
+		m_d3d.Barrier(m_output, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+
+		const float nearZ = 0.1f, farZ = 1000.0f, aspect = (float)W / H;
+		float viewToClip[4][4] = {}, clipToView[4][4] = {}, identity[4][4] = {};
+		for (int i = 0; i < 4; i++) {
+			identity[i][i] = 1.0f;
+		}
+		if (m_bAnr) {
+			// Veyra's camera for it: a perspective one, a quarter turn wide, its inverse to match.
+			const float px = 1.0f / aspect, pz = farZ / (farZ - nearZ), pw = -nearZ * pz;
+			viewToClip[0][0] = px;
+			viewToClip[1][1] = 1.0f;
+			viewToClip[2][2] = pz;
+			viewToClip[2][3] = 1.0f;
+			viewToClip[3][2] = pw;
+			clipToView[0][0] = 1.0f / px;
+			clipToView[1][1] = 1.0f;
+			clipToView[2][3] = 1.0f / pw;
+			clipToView[3][2] = 1.0f;
+			clipToView[3][3] = -pz / pw;
+		} else {
+			viewToClip[0][0] = 1.0f / aspect;
+			viewToClip[1][1] = 1.0f;
+			viewToClip[2][2] = 1.0f / (nearZ - farZ);
+			viewToClip[3][2] = farZ / (farZ - nearZ);
+			viewToClip[3][3] = 1.0f;
+			clipToView[0][0] = aspect;
+			clipToView[1][1] = 1.0f;
+			clipToView[2][2] = nearZ - farZ;
+			clipToView[3][2] = farZ;
+			clipToView[3][3] = 1.0f;
+		}
+
+		NVSDK_NGX_Parameter* const p = m_params;
+		auto rect = [&](const char* base, unsigned x, unsigned y, unsigned w, unsigned h) {
+			p->Set((std::string(base) + "BaseX").c_str(), x);
+			p->Set((std::string(base) + "BaseY").c_str(), y);
+			p->Set((std::string(base) + "Width").c_str(), w);
+			p->Set((std::string(base) + "Height").c_str(), h);
+		};
+		p->Set("DLSSG.BackbufferFrameID", (unsigned long long)m_frameId);
+		p->Set("DLSSG.Backbuffer", m_backbuffer.p);
+		p->Set("DLSSG.MVecs", m_mvecs.p);
+		p->Set("DLSSG.Depth", m_depth.p);
+		p->Set("DLSSG.HUDLess", (ID3D12Resource*)nullptr);
+		p->Set("DLSSG.UI", (ID3D12Resource*)nullptr);
+		p->Set("DLSSG.UIAlpha", (ID3D12Resource*)nullptr);
+		p->Set("DLSSG.BidirectionalDistortionField", (ID3D12Resource*)nullptr);
+		p->Set("DLSSG.OutputInterpolated", m_output.p);
+		p->Set("DLSSG.OutputReal", (ID3D12Resource*)nullptr);
+		p->Set("DLSSG.OutputDisableInterpolation", m_flags.p);
+		p->Set("DLSSG.MultiFrameCount", count);
+		p->Set("DLSSG.MultiFrameIndex", index);
+		p->Set("DLSSG.CameraViewToClip", (void*)viewToClip);
+		p->Set("DLSSG.ClipToCameraView", (void*)clipToView);
+		p->Set("DLSSG.ClipToLensClip", (void*)identity);
+		p->Set("DLSSG.ClipToPrevClip", (void*)identity);
+		p->Set("DLSSG.PrevClipToClip", (void*)identity);
+		p->Set("DLSSG.JitterOffsetX", 0.0f);
+		p->Set("DLSSG.JitterOffsetY", 0.0f);
+		p->Set("DLSSG.MvecScaleX", 1.0f);
+		p->Set("DLSSG.MvecScaleY", 1.0f);
+		p->Set("DLSSG.CameraPinholeOffsetX", 0.0f);
+		p->Set("DLSSG.CameraPinholeOffsetY", 0.0f);
+		const char* const axes[3] = { "X", "Y", "Z" };
+		const float up[3] = { 0, 1, 0 }, right[3] = { 1, 0, 0 }, fwd[3] = { 0, 0, 1 };
+		for (int k = 0; k < 3; k++) {
+			p->Set((std::string("DLSSG.CameraPos") + axes[k]).c_str(), 0.0f);
+			p->Set((std::string("DLSSG.CameraUp") + axes[k]).c_str(), up[k]);
+			p->Set((std::string("DLSSG.CameraRight") + axes[k]).c_str(), right[k]);
+			p->Set((std::string("DLSSG.CameraFwd") + axes[k]).c_str(), fwd[k]);
+		}
+		p->Set("DLSSG.CameraNear", nearZ);
+		p->Set("DLSSG.CameraFar", farZ);
+		p->Set("DLSSG.CameraFOV", m_bAnr ? 1.5707963f : 1.04719755f);
+		p->Set("DLSSG.CameraAspectRatio", aspect);
+		p->Set("DLSSG.ColorBuffersHDR", m_bHdr ? 1u : 0u);
+		p->Set("DLSSG.DepthInverted", m_bAnr ? 0u : 1u);
+		p->Set("DLSSG.CameraMotionIncluded", 1u);
+		p->Set("DLSSG.Reset", bReset ? 1u : 0u);
+		p->Set("DLSSG.AutomodeOverrideReset", 0u);
+		p->Set("DLSSG.NotRenderingGameFrames", 0u);
+		p->Set("DLSSG.OrthoProjection", m_bAnr ? 0u : 1u);
+		p->Set("DLSSG.MvecInvalidValue", FLT_MAX);
+		p->Set("DLSSG.MvecDilated", 0u);
+		p->Set("DLSSG.MenuDetectionEnabled", 0u);
+		rect("DLSSG.MVecsSubrect", 0, 0, W, H);
+		rect("DLSSG.DepthSubrect", 0, 0, W, H);
+		rect("DLSSG.HUDLessSubrect", 0, 0, 0, 0);
+		rect("DLSSG.UISubrect", 0, 0, 0, 0);
+		rect("DLSSG.UIAlphaSubrect", 0, 0, 0, 0);
+		rect("DLSSG.BidirectionalDistortionFieldSubrect", 0, 0, 0, 0);
+		rect("DLSSG.InputBackbufferSubrect", 0, 0, W, H);
+		rect("DLSSG.OutputInterpolatedSubrect", 0, 0, W, H);
+		rect("DLSSG.OutputRealSubrect", 0, 0, 0, 0);
+		p->Set("DLSSG.BidirectionalDistortionFieldLowPrecision.IsLowPrecision", 0u);
+		p->Set("DLSSG.BidirectionalDistortionFieldLowPrecision.Bias", 0.0f);
+		p->Set("DLSSG.BidirectionalDistortionFieldLowPrecision.Scale", 0.0f);
+		p->Set("DLSSG.MinRelativeLinearDepthObjectSeparation", 40.0f);
+
+		if (ms) {
+			m_d3d.Mark(0);
+		}
+		const NVSDK_NGX_Result r = m_evaluate(m_d3d.list, m_handle, p, nullptr);
+		if (ms) {
+			m_d3d.Mark(1);
+		}
+		m_d3d.Barrier(m_output, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COMMON);
+		m_d3d.Barrier(m_depth, inputs, D3D12_RESOURCE_STATE_COMMON);
+		m_d3d.Barrier(m_mvecs, inputs, D3D12_RESOURCE_STATE_COMMON);
+		m_d3d.Barrier(m_backbuffer, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON);
+		m_d3d.ReadBack(m_output, 4 * W, &out);
+		if (!m_d3d.Finish(ms, error)) {
+			return false;
+		}
+		if (NGX_FAILED(r)) {
+			// What the vectors held, for a refusal that depends on them.
+			size_t bad = 0;
+			float largest = 0;
+			std::vector<float> v(vectors.size() / 2);
+			DirectX::PackedVector::XMConvertHalfToFloatStream(v.data(), sizeof(float), (const HALF*)vectors.data(), sizeof(HALF), v.size());
+			for (float x : v) {
+				if (!std::isfinite(x)) {
+					bad++;
+				} else {
+					largest = std::max(largest, std::abs(x));
+				}
+			}
+			error = std::format("the picture refused: 0x{:08X} (vectors: {} not finite, largest {:.1f} px)", (unsigned)r, bad, largest);
+			return false;
+		}
+		// Whether the picture was whole when read: read it again a while later, and count
+		// what changed (MPCVR_FG_REREAD=1).
+		static const bool bReread = _wgetenv(L"MPCVR_FG_REREAD") != nullptr;
+		if (bReread && !bReset) {
+			Sleep(100);
+			std::vector<uint8_t> again;
+			m_d3d.Start();
+			m_d3d.ReadBack(m_output, 4 * W, &again);
+			if (m_d3d.Finish(nullptr, error)) {
+				size_t differ = 0;
+				for (size_t i = 0; i < out.size(); i++) {
+					differ += out[i] != again[i];
+				}
+				Out("  (%s: %zu bytes of the picture changed 100 ms after it was read)\n", Name(), differ);
+			}
+		}
+		return true;
+	}
+
+	bool m_bAnr;
+	bool m_bHdr = false;
+	std::string m_name;
+	CFgD3D12 m_d3d;
+	HMODULE m_module = nullptr;
+	bool m_bStarted = false;
+	PFN_NGX_D3D12_CreateFeature m_create = nullptr;
+	PFN_NGX_D3D12_EvaluateFeature m_evaluate = nullptr;
+	PFN_NGX_D3D12_ReleaseFeature m_release = nullptr;
+	PFN_NGX_D3D12_Shutdown1 m_shutdownAnr = nullptr;
+	PFN_NGX_D3D12_Shutdown1_Core m_shutdownCore = nullptr;
+	PFN_Destroy m_destroy = nullptr;
+	CFgNgxParams m_ownParams;
+	NVSDK_NGX_Parameter* m_params = nullptr;
+	NVSDK_NGX_Handle* m_handle = nullptr;
+	unsigned m_maxCount = 1;
+	int m_W = 0, m_H = 0;
+	unsigned long long m_frameId = 0;
+	CComPtr<ID3D12Resource> m_backbuffer, m_mvecs, m_depth, m_output, m_flags;
+	std::vector<uint8_t> m_vectors;
+};
+
+#ifdef HAVE_FFX_FG
+// AMD FSR 3.1's frame generation, as the frame generation branch drove it (53867d3b): the
+// signed loader and provider of the FidelityFX SDK, no swap chain of FSR's (the
+// generation alone, into our texture), a camera that does not move, one depth everywhere,
+// the vectors in pixels.
+class CFgFsr : public IFgGenerator
+{
+public:
+	~CFgFsr() override
+	{
+		if (m_ctx) {
+			m_destroy(&m_ctx, nullptr);
+		}
+	}
+	const char* Name() const override { return m_name.empty() ? "FSR 3.1 FG" : m_name.c_str(); }
+
+	bool Begin(ID3D11Device*, ID3D11DeviceContext*, const FgPair& p, std::string& error) override
+	{
+		m_bHdr = p.bHdr;
+		if (!Ensure(p.W, p.H, error)) {
+			return false;
+		}
+		std::vector<uint8_t> none(4 * (size_t)p.W * p.H, 0), out;
+		return Run(*p.now, none, true, out, nullptr, error);
+	}
+
+	bool Make(ID3D11Device* dev, ID3D11DeviceContext* ctx, const FgPair& p, float, int index, int count, std::vector<uint8_t>& out, double& ms, std::string& error) override
+	{
+		if (count != 1) {
+			error = "makes one picture between two (its outputs past the first stay empty)";
+			return false;
+		}
+		m_bHdr = p.bHdr;
+		if (!Ensure(p.W, p.H, error)) {
+			return false;
+		}
+		CComPtr<ID3D11Resource> field;
+		p.vectors->GetResource(&field);
+		std::vector<uint8_t> vectors;
+		if (!ReadTexture(dev, ctx, (ID3D11Texture2D*)field.p, 4, vectors)) {
+			error = "the vectors read back";
+			return false;
+		}
+		return Run(*p.now, vectors, false, out, &ms, error);
+	}
+
+private:
+	bool Ensure(int W, int H, std::string& error)
+	{
+		if (m_ctx && m_W == W && m_H == H) {
+			return true;
+		}
+		if (!m_d3d.Init(error)) {
+			return false;
+		}
+		if (!m_create) {
+			wchar_t full[MAX_PATH] = {};
+			GetFullPathNameW(L"..\\..\\external\\framegen\\FidelityFX-SDK\\Kits\\FidelityFX\\signedbin\\", MAX_PATH, full, nullptr);
+			HMODULE provider = LoadLibraryExW((std::wstring(full) + L"amd_fidelityfx_framegeneration_dx12.dll").c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+			HMODULE loader = LoadLibraryExW((std::wstring(full) + L"amd_fidelityfx_loader_dx12.dll").c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+			if (!provider || !loader) {
+				error = "FSR: the FidelityFX loader or provider was not loaded";
+				return false;
+			}
+			m_create = (PfnFfxCreateContext)GetProcAddress(loader, "ffxCreateContext");
+			m_destroy = (PfnFfxDestroyContext)GetProcAddress(loader, "ffxDestroyContext");
+			m_configure = (PfnFfxConfigure)GetProcAddress(loader, "ffxConfigure");
+			m_dispatch = (PfnFfxDispatch)GetProcAddress(loader, "ffxDispatch");
+			if (!m_create || !m_destroy || !m_configure || !m_dispatch) {
+				m_create = nullptr;
+				error = "FSR: the loader lacks an entry point";
+				return false;
+			}
+		}
+		if (m_ctx) {
+			m_destroy(&m_ctx, nullptr);
+			m_ctx = nullptr;
+		}
+		ffxCreateBackendDX12Desc backend = {};
+		backend.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_DX12;
+		backend.device = m_d3d.dev;
+		ffxCreateContextDescFrameGenerationVersion version = {};
+		version.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION_VERSION;
+		version.header.pNext = &backend.header;
+		version.version = FFX_FRAMEGENERATION_VERSION;
+		ffxCreateContextDescFrameGeneration desc = {};
+		desc.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION;
+		desc.header.pNext = &version.header;
+		desc.displaySize = { (uint32_t)W, (uint32_t)H };
+		desc.maxRenderSize = { (uint32_t)W, (uint32_t)H };
+		const DXGI_FORMAT format = m_bHdr ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM;
+		desc.flags = m_bHdr ? FFX_FRAMEGENERATION_ENABLE_HIGH_DYNAMIC_RANGE : 0;
+		desc.backBufferFormat = ffxApiGetSurfaceFormatDX12(format);
+		const ffxReturnCode_t r = m_create(&m_ctx, &desc.header, nullptr);
+		if (r != FFX_API_RETURN_OK || !m_ctx) {
+			m_ctx = nullptr;
+			error = std::format("FSR refused a context at {}x{}: {}", W, H, (unsigned)r);
+			return false;
+		}
+		m_picture = m_d3d.Texture(W, H, format, D3D12_RESOURCE_FLAG_NONE);
+		m_motion = m_d3d.Texture(W, H, DXGI_FORMAT_R16G16_FLOAT, D3D12_RESOURCE_FLAG_NONE);
+		m_depth = m_d3d.Texture(W, H, DXGI_FORMAT_R32_FLOAT, D3D12_RESOURCE_FLAG_NONE);
+		m_output = m_d3d.Texture(W, H, format, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+		if (!m_picture || !m_motion || !m_depth || !m_output) {
+			error = "FSR's textures";
+			return false;
+		}
+		m_d3d.Start();
+		std::vector<float> depth((size_t)W * H, 0.5f);
+		m_d3d.Upload(m_depth, (const uint8_t*)depth.data(), 4 * W);
+		if (!m_d3d.Finish(nullptr, error)) {
+			return false;
+		}
+		m_W = W;
+		m_H = H;
+		m_name = "FSR 3.1 FG";
+		Out("  (%s, %dx%d)\n", m_name.c_str(), W, H);
+		return true;
+	}
+
+	bool Run(const std::vector<uint8_t>& picture, const std::vector<uint8_t>& vectors, bool bReset, std::vector<uint8_t>& out, double* ms, std::string& error)
+	{
+		const int W = m_W, H = m_H;
+		m_frameId++;
+		ffxConfigureDescFrameGeneration cfg = {};
+		cfg.header.type = FFX_API_CONFIGURE_DESC_TYPE_FRAMEGENERATION;
+		cfg.frameGenerationEnabled = true;
+		cfg.flags = FFX_FRAMEGENERATION_FLAG_NO_SWAPCHAIN_CONTEXT_NOTIFY;
+		cfg.generationRect = { 0, 0, W, H };
+		cfg.frameID = m_frameId;
+		ffxReturnCode_t r = m_configure(&m_ctx, &cfg.header);
+		if (r != FFX_API_RETURN_OK) {
+			error = std::format("FSR refused its configuration: {}", (unsigned)r);
+			return false;
+		}
+		m_d3d.Start();
+		m_d3d.Upload(m_picture, picture.data(), 4 * W);
+		m_d3d.Upload(m_motion, vectors.data(), 4 * W);
+		m_d3d.Barrier(m_picture, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+		m_d3d.Barrier(m_motion, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+		m_d3d.Barrier(m_depth, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+		m_d3d.Barrier(m_output, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+		if (ms) {
+			m_d3d.Mark(0);
+		}
+		ffxDispatchDescFrameGenerationPrepareV2 prep = {};
+		prep.header.type = FFX_API_DISPATCH_DESC_TYPE_FRAMEGENERATION_PREPARE_V2;
+		prep.frameID = m_frameId;
+		prep.commandList = m_d3d.list;
+		prep.renderSize = { (uint32_t)W, (uint32_t)H };
+		prep.motionVectorScale = { 1.0f, 1.0f };
+		prep.frameTimeDelta = 40.0f;
+		prep.reset = bReset;
+		prep.cameraNear = 0.1f;
+		prep.cameraFar = 100.0f;
+		prep.cameraFovAngleVertical = 1.0f;
+		prep.viewSpaceToMetersFactor = 1.0f;
+		prep.depth = ffxApiGetResourceDX12(m_depth, FFX_API_RESOURCE_STATE_COMPUTE_READ);
+		prep.motionVectors = ffxApiGetResourceDX12(m_motion, FFX_API_RESOURCE_STATE_COMPUTE_READ);
+		prep.cameraUp[1] = 1.0f;
+		prep.cameraRight[0] = 1.0f;
+		prep.cameraForward[2] = 1.0f;
+		r = m_dispatch(&m_ctx, &prep.header);
+		if (r == FFX_API_RETURN_OK) {
+			ffxDispatchDescFrameGeneration d = {};
+			d.header.type = FFX_API_DISPATCH_DESC_TYPE_FRAMEGENERATION;
+			d.commandList = m_d3d.list;
+			d.presentColor = ffxApiGetResourceDX12(m_picture, FFX_API_RESOURCE_STATE_COMPUTE_READ);
+			d.outputs[0] = ffxApiGetResourceDX12(m_output, FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
+			d.numGeneratedFrames = 1;
+			d.reset = bReset;
+			d.backbufferTransferFunction = m_bHdr ? FFX_API_BACKBUFFER_TRANSFER_FUNCTION_PQ : FFX_API_BACKBUFFER_TRANSFER_FUNCTION_SRGB;
+			d.minMaxLuminance[0] = 0.0001f;
+			d.minMaxLuminance[1] = m_bHdr ? 1000.0f : 100.0f;
+			d.generationRect = { 0, 0, W, H };
+			d.frameID = m_frameId;
+			r = m_dispatch(&m_ctx, &d.header);
+		}
+		if (ms) {
+			m_d3d.Mark(1);
+		}
+		m_d3d.Barrier(m_output, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COMMON);
+		m_d3d.Barrier(m_depth, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON);
+		m_d3d.Barrier(m_motion, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON);
+		m_d3d.Barrier(m_picture, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON);
+		m_d3d.ReadBack(m_output, 4 * W, &out);
+		if (!m_d3d.Finish(ms, error)) {
+			return false;
+		}
+		if (r != FFX_API_RETURN_OK) {
+			error = std::format("FSR refused the generation: {}", (unsigned)r);
+			return false;
+		}
+		return true;
+	}
+
+	CFgD3D12 m_d3d;
+	bool m_bHdr = false;
+	std::string m_name;
+	PfnFfxCreateContext m_create = nullptr;
+	PfnFfxDestroyContext m_destroy = nullptr;
+	PfnFfxConfigure m_configure = nullptr;
+	PfnFfxDispatch m_dispatch = nullptr;
+	ffxContext m_ctx = nullptr;
+	int m_W = 0, m_H = 0;
+	uint64_t m_frameId = 0;
+	CComPtr<ID3D12Resource> m_picture, m_motion, m_depth, m_output;
+};
+#endif
+
+#ifdef HAVE_NVOFFRUC
+// NVIDIA's FRUC (NvOFFRUC, Optical Flow SDK 5.0): its own motion through the Optical Flow
+// engine, a picture at the time asked between the last two it was given. On Direct3D 11
+// textures shared by NT handle, in 8-bit RGBA, kept in step by a shared fence, as its
+// sample does: we signal when a picture is up, it signals when the one made is written.
+class CFgFruc : public IFgGenerator
+{
+public:
+	~CFgFruc() override { Release(); }
+	const char* Name() const override { return "NVIDIA FRUC (Optical Flow SDK)"; }
+
+	bool Begin(ID3D11Device* dev, ID3D11DeviceContext* ctx, const FgPair& p, std::string& error) override
+	{
+		if (p.bHdr) {
+			error = "8-bit colour only: no HDR";
+			return false;
+		}
+		if (!Ensure(dev, ctx, p.W, p.H, error)) {
+			return false;
+		}
+		std::vector<uint8_t> out;
+		m_time = 0;
+		return Process(ctx, *p.now, m_time, m_time, out, nullptr, error);
+	}
+
+	bool Make(ID3D11Device* dev, ID3D11DeviceContext* ctx, const FgPair& p, float t, int, int count, std::vector<uint8_t>& out, double& ms, std::string& error) override
+	{
+		if (count != 1) {
+			error = "takes one picture a call: one made between two";
+			return false;
+		}
+		if (!Ensure(dev, ctx, p.W, p.H, error)) {
+			return false;
+		}
+		const double before = m_time;
+		m_time += 40.0;
+		return Process(ctx, *p.now, m_time, before + t * 40.0, out, &ms, error);
+	}
+
+private:
+	bool Ensure(ID3D11Device* dev, ID3D11DeviceContext* ctx, int W, int H, std::string& error)
+	{
+		if (m_fruc && m_W == W && m_H == H) {
+			return true;
+		}
+		Release();
+		if (!m_module) {
+			wchar_t full[MAX_PATH] = {};
+			GetFullPathNameW(L"..\\..\\Optical_Flow_SDK_5.0.7\\NvOFFRUC\\NvOFFRUCSample\\bin\\win64\\NvOFFRUC.dll", MAX_PATH, full, nullptr);
+			m_module = LoadLibraryExW(full, nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+			if (!m_module) {
+				error = std::format("FRUC: NvOFFRUC.dll not loaded ({})", GetLastError());
+				return false;
+			}
+			m_create = (PtrToFuncNvOFFRUCCreate)GetProcAddress(m_module, CreateProcName);
+			m_register = (PtrToFuncNvOFFRUCRegisterResource)GetProcAddress(m_module, RegisterResourceProcName);
+			m_unregister = (PtrToFuncNvOFFRUCUnregisterResource)GetProcAddress(m_module, UnregisterResourceProcName);
+			m_process = (PtrToFuncNvOFFRUCProcess)GetProcAddress(m_module, ProcessProcName);
+			m_destroy = (PtrToFuncNvOFFRUCDestroy)GetProcAddress(m_module, DestroyProcName);
+			if (!m_create || !m_register || !m_unregister || !m_process || !m_destroy) {
+				m_create = nullptr;
+				error = "FRUC: an entry point is missing";
+				return false;
+			}
+		}
+		if (!m_create) {
+			error = "FRUC: not loaded";
+			return false;
+		}
+		CComQIPtr<ID3D11Device5> dev5(dev);
+		m_ctx4 = ctx;
+		if (!dev5 || !m_ctx4 || FAILED(dev5->CreateFence(0, D3D11_FENCE_FLAG_SHARED, IID_PPV_ARGS(&m_fence)))) {
+			error = "FRUC: no shared fence on this device";
+			return false;
+		}
+		D3D11_TEXTURE2D_DESC d = {};
+		d.Width = W;
+		d.Height = H;
+		d.MipLevels = d.ArraySize = 1;
+		d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+		d.SampleDesc.Count = 1;
+		d.MiscFlags = D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE;
+		for (auto& t : m_render) {
+			if (FAILED(dev->CreateTexture2D(&d, nullptr, &t))) {
+				error = "FRUC's textures";
+				return false;
+			}
+		}
+		if (FAILED(dev->CreateTexture2D(&d, nullptr, &m_interp))) {
+			error = "FRUC's textures";
+			return false;
+		}
+		NvOFFRUC_CREATE_PARAM cp = {};
+		cp.uiWidth = W;
+		cp.uiHeight = H;
+		cp.pDevice = dev;
+		cp.eResourceType = DirectX11Resource;
+		cp.eSurfaceFormat = ARGBSurface;
+		cp.eCUDAResourceType = CudaResourceTypeUndefined;
+		NvOFFRUC_STATUS s = m_create(&cp, &m_fruc);
+		if (s != NvOFFRUC_SUCCESS) {
+			m_fruc = nullptr;
+			error = std::format("FRUC was not made at {}x{}: {}", W, H, (int)s);
+			return false;
+		}
+		NvOFFRUC_REGISTER_RESOURCE_PARAM rp = {};
+		for (size_t i = 0; i < std::size(m_render); i++) {
+			rp.pArrResource[i] = m_render[i];
+		}
+		rp.pArrResource[std::size(m_render)] = m_interp;
+		rp.pD3D11FenceObj = m_fence;
+		rp.uiCount = (uint32_t)std::size(m_render) + 1;
+		s = m_register(m_fruc, &rp);
+		if (s != NvOFFRUC_SUCCESS) {
+			error = std::format("FRUC refused our textures: {}", (int)s);
+			return false;
+		}
+		m_W = W;
+		m_H = H;
+		Out("  (NVIDIA FRUC, %dx%d)\n", W, H);
+		return true;
+	}
+
+	bool Process(ID3D11DeviceContext* ctx, const std::vector<uint8_t>& bgra, double inTime, double outTime, std::vector<uint8_t>& out,
+		double* ms, std::string& error)
+	{
+		// The picture as RGBA, into the next of the textures FRUC reads from.
+		std::vector<uint8_t> rgba(bgra.size());
+		for (size_t i = 0; i < bgra.size(); i += 4) {
+			rgba[i] = bgra[i + 2];
+			rgba[i + 1] = bgra[i + 1];
+			rgba[i + 2] = bgra[i];
+			rgba[i + 3] = 255;
+		}
+		ID3D11Texture2D* const render = m_render[m_next];
+		m_next = (m_next + 1) % std::size(m_render);
+		ctx->UpdateSubresource(render, 0, nullptr, rgba.data(), 4 * m_W, 0);
+		m_ctx4->Signal(m_fence, ++m_value);
+
+		bool repeated = false;
+		NvOFFRUC_PROCESS_IN_PARAMS in = {};
+		in.stFrameDataInput.pFrame = render;
+		in.stFrameDataInput.nTimeStamp = inTime;
+		in.uSyncWait.FenceWaitValue.uiFenceValueToWaitOn = m_value;
+		NvOFFRUC_PROCESS_OUT_PARAMS o = {};
+		o.stFrameDataOutput.pFrame = m_interp;
+		o.stFrameDataOutput.nTimeStamp = outTime;
+		o.stFrameDataOutput.bHasFrameRepetitionOccurred = &repeated;
+		o.uSyncSignal.FenceSignalValue.uiFenceValueToSignalOn = ++m_value;
+		LARGE_INTEGER f, t0, t1;
+		QueryPerformanceFrequency(&f);
+		QueryPerformanceCounter(&t0);
+		const NvOFFRUC_STATUS s = m_process(m_fruc, &in, &o);
+		if (s != NvOFFRUC_SUCCESS) {
+			error = std::format("FRUC refused the picture: {}", (int)s);
+			return false;
+		}
+		// Its work is CUDA's, outside the device's queue: the time until its fence is reached.
+		HANDLE h = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+		m_fence->SetEventOnCompletion(m_value, h);
+		WaitForSingleObject(h, 5000);
+		CloseHandle(h);
+		QueryPerformanceCounter(&t1);
+		if (ms) {
+			*ms = (t1.QuadPart - t0.QuadPart) * 1000.0 / f.QuadPart;
+		}
+		m_ctx4->Wait(m_fence, m_value);
+		CComPtr<ID3D11Device> dev;
+		ctx->GetDevice(&dev);
+		std::vector<uint8_t> made;
+		if (!ReadTexture(dev, ctx, m_interp, 4, made)) {
+			error = "FRUC's picture read back";
+			return false;
+		}
+		out.resize(made.size());
+		for (size_t i = 0; i < made.size(); i += 4) {
+			out[i] = made[i + 2];
+			out[i + 1] = made[i + 1];
+			out[i + 2] = made[i];
+			out[i + 3] = 255;
+		}
+		return true;
+	}
+
+	void Release()
+	{
+		if (m_fruc) {
+			NvOFFRUC_UNREGISTER_RESOURCE_PARAM up = {};
+			for (size_t i = 0; i < std::size(m_render); i++) {
+				up.pArrResource[i] = m_render[i];
+			}
+			up.pArrResource[std::size(m_render)] = m_interp;
+			up.uiCount = (uint32_t)std::size(m_render) + 1;
+			m_unregister(m_fruc, &up);
+			m_destroy(m_fruc);
+			m_fruc = nullptr;
+		}
+		for (auto& t : m_render) {
+			t.Release();
+		}
+		m_interp.Release();
+		m_fence.Release();
+		m_ctx4.Release();
+		m_W = m_H = 0;
+	}
+
+	HMODULE m_module = nullptr;
+	PtrToFuncNvOFFRUCCreate m_create = nullptr;
+	PtrToFuncNvOFFRUCRegisterResource m_register = nullptr;
+	PtrToFuncNvOFFRUCUnregisterResource m_unregister = nullptr;
+	PtrToFuncNvOFFRUCProcess m_process = nullptr;
+	PtrToFuncNvOFFRUCDestroy m_destroy = nullptr;
+	NvOFFRUCHandle m_fruc = nullptr;
+	CComQIPtr<ID3D11DeviceContext4> m_ctx4;
+	CComPtr<ID3D11Fence> m_fence;
+	CComPtr<ID3D11Texture2D> m_render[3], m_interp;
+	size_t m_next = 0;
+	UINT64 m_value = 0;
+	double m_time = 0;
+	int m_W = 0, m_H = 0;
+};
+#endif
 
 struct FgSegment {
 	std::vector<std::vector<uint8_t>> pics;   // BGRA
@@ -411,6 +1625,34 @@ bool LoadFgSegments(IWICImagingFactory* factory, int W, int H, std::vector<FgSeg
 	return true;
 }
 
+// A BGRA picture as a 24-bit BMP, for a look (--fgsave).
+void SaveFgBmp(const std::wstring& path, const std::vector<uint8_t>& bgra, int W, int H)
+{
+	FILE* f = _wfopen(path.c_str(), L"wb");
+	if (!f) {
+		return;
+	}
+	const int stride = (W * 3 + 3) & ~3;
+	const uint32_t size = 54 + stride * H;
+	uint8_t head[54] = { 'B', 'M' };
+	*(uint32_t*)(head + 2) = size;
+	*(uint32_t*)(head + 10) = 54;
+	*(uint32_t*)(head + 14) = 40;
+	*(int32_t*)(head + 18) = W;
+	*(int32_t*)(head + 22) = -H;
+	*(uint16_t*)(head + 26) = 1;
+	*(uint16_t*)(head + 28) = 24;
+	fwrite(head, 1, 54, f);
+	std::vector<uint8_t> row(stride, 0);
+	for (int y = 0; y < H; y++) {
+		for (int x = 0; x < W; x++) {
+			memcpy(&row[3 * x], &bgra[4 * ((size_t)y * W + x)], 3);
+		}
+		fwrite(row.data(), 1, stride, f);
+	}
+	fclose(f);
+}
+
 FgSource FgSourceByName(const std::wstring& name)
 {
 	static const std::pair<const wchar_t*, FgSource> names[] = {
@@ -427,23 +1669,90 @@ FgSource FgSourceByName(const std::wstring& name)
 
 } // namespace
 
+// PSNR of two R10G10B10A2 pictures over their 10-bit codes (PQ), as FgPsnr does with 8-bit.
+double FgPsnr10(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b, int W, int H, int region, int band)
+{
+	const uint32_t* pa = (const uint32_t*)a.data();
+	const uint32_t* pb = (const uint32_t*)b.data();
+	double sum = 0;
+	size_t n = 0;
+	for (int y = 0; y < H; y++) {
+		for (int x = 0; x < W; x++) {
+			const bool inBand = x < band || x >= W - band || y < band || y >= H - band;
+			if ((region == 1 && inBand) || (region == 2 && !inBand)) {
+				continue;
+			}
+			const size_t i = (size_t)y * W + x;
+			for (int c = 0; c < 3; c++) {
+				const double d = (double)((pa[i] >> (10 * c)) & 1023) - (double)((pb[i] >> (10 * c)) & 1023);
+				sum += d * d;
+				n++;
+			}
+		}
+	}
+	const double mse = n ? sum / n : 0;
+	return mse > 0 ? 10.0 * std::log10(1023.0 * 1023.0 / mse) : 99.0;
+}
+
+// A BGRA picture at another size, by WIC's Fant scaler: the one LoadPicture enlarges the
+// film's pictures with, so that a picture made small and enlarged differs from the truth
+// only by where it was made.
+bool ScaleBgra(IWICImagingFactory* factory, const std::vector<uint8_t>& in, int w, int h, int W, int H, std::vector<uint8_t>& out)
+{
+	// Opaque first: a generator may leave its alpha at nothing (FSR does), and the scaler
+	// weighs the colour by it.
+	std::vector<uint8_t> opaque = in;
+	for (size_t i = 3; i < opaque.size(); i += 4) {
+		opaque[i] = 255;
+	}
+	CComPtr<IWICBitmap> bitmap;
+	CComPtr<IWICBitmapScaler> scaler;
+	HRESULT hr = factory->CreateBitmapFromMemory(w, h, GUID_WICPixelFormat32bppBGRA, 4 * w, (UINT)opaque.size(), opaque.data(), &bitmap);
+	if (SUCCEEDED(hr)) {
+		hr = factory->CreateBitmapScaler(&scaler);
+	}
+	if (SUCCEEDED(hr)) {
+		hr = scaler->Initialize(bitmap, W, H, WICBitmapInterpolationModeFant);
+	}
+	out.resize(4 * (size_t)W * H);
+	if (SUCCEEDED(hr)) {
+		hr = scaler->CopyPixels(nullptr, 4 * W, (UINT)out.size(), out.data());
+	}
+	return SUCCEEDED(hr);
+}
+
 static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstring& gens, int size, int step, const std::wstring& sourceName,
-	unsigned vfgMode)
+	unsigned vfgMode, int save, int genAt, bool bHdr)
 {
 	const int W = size == 2160 ? 3840 : 1920, H = size == 2160 ? 2160 : 1080;
+	// --fgat 1080 with --fgsize 2160: the generators, and the motion they are given, at the
+	// film's own 1920x1080, their pictures enlarged to the 4K of the truth. Not with --fghdr.
+	const bool bAt = genAt == 1080 && size == 2160 && !bHdr;
+	const int gW = bAt ? 1920 : W, gH = bAt ? 1080 : H;
 	const FgSource source = FgSourceByName(sourceName);
-	Head(std::format("Frame generators against the film's truth, {}x{}, one picture in {}, vectors from {}", W, H, step, kFgSourceNames[source]).c_str());
-	g_report = _wfopen(std::format(L"temporal_results_fggen_{}_{}.txt", size, step).c_str(), L"w");
+	Head(std::format("Frame generators against the film's truth, {}x{}{}{}, one picture in {}, vectors from {}", W, H,
+		bAt ? " (made at 1920x1080, enlarged)" : "", bHdr ? ", PQ HDR10 (the SDR white at 203 nits), PSNR of the 10-bit codes" : "",
+		step, kFgSourceNames[source]).c_str());
+	g_report = _wfopen(std::format(L"temporal_results_fggen_{}_{}{}{}.txt", size, step, bAt ? L"_at1080" : L"", bHdr ? L"_hdr" : L"").c_str(), L"w");
 	const HRESULT coInit = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 	CComPtr<IWICImagingFactory> factory;
 	CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory));
 	std::string error;
 	CStabilizerPasses sp;
 	CFgPasses fp;
-	std::vector<FgSegment> segments;
+	std::vector<FgSegment> segments, inputs;
 	CFgSources src;
 	bool ok = factory && sp.Init(dev, error) && fp.Init(dev, error) && LoadFgSegments(factory, W, H, segments, error)
-		&& src.Create(dev, ctx, sp, W, H, 0, error);
+		&& (!bAt || LoadFgSegments(factory, gW, gH, inputs, error)) && src.Create(dev, ctx, sp, gW, gH, bHdr ? 2 : 0, error);
+	if (ok && bHdr) {
+		// The film as an HDR10 picture, R10G10B10A2 a pixel in the same four bytes.
+		for (FgSegment& seg : segments) {
+			for (std::vector<uint8_t>& pic : seg.pics) {
+				const std::vector<uint32_t> pq = ToPq(pic);
+				memcpy(pic.data(), pq.data(), pic.size());
+			}
+		}
+	}
 	Check(ok, ("the film, the sources and the passes" + (ok ? std::string() : ": " + error)).c_str());
 
 	std::vector<std::unique_ptr<IFgGenerator>> generators;
@@ -458,6 +1767,22 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 	if (wants(L"vfgnocut")) {
 		generators.push_back(std::make_unique<CFgVfg>(vfgMode, false));
 	}
+#ifdef HAVE_FFX_FG
+	if (wants(L"fsr")) {
+		generators.push_back(std::make_unique<CFgFsr>());
+	}
+#endif
+#ifdef HAVE_NVOFFRUC
+	if (wants(L"fruc")) {
+		generators.push_back(std::make_unique<CFgFruc>());
+	}
+#endif
+	// DLSS FG and ANR load a DLL of the same name: one or the other a run.
+	if (!gens.empty() && wants(L"dlssg")) {
+		generators.push_back(std::make_unique<CFgNgx>(false));
+	} else if (!gens.empty() && wants(L"anr")) {
+		generators.push_back(std::make_unique<CFgNgx>(true));
+	}
 
 	struct Score {
 		double whole[7] = {}, edge[7] = {}, inner[7] = {}, cut = 0, ms = 0;
@@ -469,19 +1794,36 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 	const int truths = step - 1;
 	const int band = 64 * W / 1920;
 	Tex2D_t frames[2];
-	ok = ok && SUCCEEDED(frames[0].Create(dev, DXGI_FORMAT_B8G8R8A8_UNORM, W, H, Tex2D_DefaultShader))
-		&& SUCCEEDED(frames[1].Create(dev, DXGI_FORMAT_B8G8R8A8_UNORM, W, H, Tex2D_DefaultShader));
+	const DXGI_FORMAT frameFormat = bHdr ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM;
+	ok = ok && SUCCEEDED(frames[0].Create(dev, frameFormat, gW, gH, Tex2D_DefaultShader))
+		&& SUCCEEDED(frames[1].Create(dev, frameFormat, gW, gH, Tex2D_DefaultShader));
+	auto psnr = [&](const std::vector<uint8_t>& made, const std::vector<uint8_t>& truth, int region) {
+		return bHdr ? FgPsnr10(made, truth, W, H, region, band) : FgPsnr(made, truth, W, H, false, region, band);
+	};
 	int pairs = 0, cutPairs = 0;
-	for (const FgSegment& seg : segments) {
+	for (size_t sIndex = 0; sIndex < segments.size(); sIndex++) {
 		if (!ok) {
 			break;
 		}
+		const FgSegment& seg = segments[sIndex];
+		const FgSegment& in = bAt ? inputs[sIndex] : seg;   // what the generators are given
 		src.Reset();
 		for (size_t i = 0, n = 0; i < seg.pics.size(); i += step, n++) {
 			const int cur = n & 1;
-			ctx->UpdateSubresource(frames[cur].pTexture, 0, nullptr, seg.pics[i].data(), 4 * W, 0);
+			ctx->UpdateSubresource(frames[cur].pTexture, 0, nullptr, in.pics[i].data(), 4 * gW, 0);
 			src.Measure(dev, ctx, fp, frames[cur].pShaderResource, n ? frames[1 - cur].pShaderResource.p : nullptr);
 			if (!n) {
+				FgPair first;
+				first.W = gW;
+				first.H = gH;
+				first.bHdr = bHdr;
+				first.now = &in.pics[i];
+				first.nowView = frames[cur].pShaderResource;
+				for (size_t g = 0; g < generators.size(); g++) {
+					if (!scores[g].bFailed && !generators[g]->Begin(dev, ctx, first, scores[g].why)) {
+						scores[g].bFailed = true;
+					}
+				}
 				continue;
 			}
 			const size_t a = i - step;
@@ -491,10 +1833,11 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 			}
 			(bCut ? cutPairs : pairs)++;
 			FgPair p;
-			p.W = W;
-			p.H = H;
-			p.before = &seg.pics[a];
-			p.now = &seg.pics[i];
+			p.W = gW;
+			p.H = gH;
+			p.bHdr = bHdr;
+			p.before = &in.pics[a];
+			p.now = &in.pics[i];
 			p.beforeView = frames[1 - cur].pShaderResource;
 			p.nowView = frames[cur].pShaderResource;
 			p.vectors = src.View(dev, src.Field(source));
@@ -511,16 +1854,31 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 						s.bFailed = true;
 						break;
 					}
+					if (bAt) {
+						std::vector<uint8_t> big;
+						if (!ScaleBgra(factory, made, gW, gH, W, H, big)) {
+							s.why = "the picture made could not be enlarged";
+							s.bFailed = true;
+							break;
+						}
+						made.swap(big);
+					}
 					const std::vector<uint8_t>& truth = seg.pics[a + m];
+					if (pairs + cutPairs <= save && !bHdr) {
+						SaveFgBmp(std::format(L"fg_made_{}_{}_{}.bmp", g, pairs + cutPairs, m), made, W, H);
+						if (!g) {
+							SaveFgBmp(std::format(L"fg_truth_{}_{}.bmp", pairs + cutPairs, m), truth, W, H);
+						}
+					}
 					s.ms += ms;
 					s.made++;
 					if (bCut) {
-						s.cut += FgPsnr(made, truth, W, H, false, 0, band);
+						s.cut += psnr(made, truth, 0);
 						s.cuts++;
 					} else {
-						s.whole[m - 1] += FgPsnr(made, truth, W, H, false, 0, band);
-						s.edge[m - 1] += FgPsnr(made, truth, W, H, false, 2, band);
-						s.inner[m - 1] += FgPsnr(made, truth, W, H, false, 1, band);
+						s.whole[m - 1] += psnr(made, truth, 0);
+						s.edge[m - 1] += psnr(made, truth, 2);
+						s.inner[m - 1] += psnr(made, truth, 1);
 					}
 				}
 				if (!s.bFailed && !bCut) {
