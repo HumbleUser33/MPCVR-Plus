@@ -1,0 +1,960 @@
+// --tfgmotion: the motion a frame generator is given -- every source of it against the
+// truth, and where in the chain it is best measured.
+//
+// Included by harness.cpp after the other suites. Every source the frame generation could
+// be given, on the same pictures:
+// - NVIDIA Optical Flow as it comes (CDlssStabilizer with nothing turned on: a vector a
+//   4x4 block, spread over its pixels);
+// - Optical Flow cleaned as DLSS Super Resolution has it (ForDlssSR: the global motion
+//   refined, blocks drawn to it within its noise, the moving ones steadied, a cut sent out
+//   of the picture), and as DLSS 5 NR has it, at two thirds of the picture (ForDlssNR);
+// - EchoStorm's estimate and its FlowFix (CEchoFlow), shaders that run on any card;
+// - the frame generation branch's Combined (Optical Flow cleaned, EchoStorm or none, a
+//   pixel at a time, by how well the 3x3 around it matches the picture before);
+// - three of them again through Veyra's FlowRefine and FlowFill (R/F below), with the
+//   backward field the check needs measured on the pair taken the other way;
+// - none: zero vectors, the floor, and what a plain blend of two pictures stands on.
+// The passes that are not the filter's are in fg_motion_passes.hlsl, compiled here.
+//
+// The scenes (as on the frame generation branch): a 4K film frame of upscale_refs, a
+// window moving over it by known amounts a picture a step -- still, pans from a third of a
+// pixel to 120 pixels, an object moving over a still picture, and a band of fine bars that
+// pans by less than their period. Counted are the pixels whose truth is known inside the
+// picture; apart, the band along its edges where the content was in the picture before
+// (what a pan brings in has no truth), what the object uncovers (the background, still),
+// and the bars. Endpoint error in pixels: the mean, and the share more than a pixel off.
+// The first two steps of a scene are not counted: a source with a history settles there.
+//
+// Four configurations: 1920x1080 SDR; the same pictures as PQ HDR10 (the SDR white at 203
+// nits), measured as each source measures PQ; 3840x2160; and 3840x2160 measured on the
+// picture at 1920x1080, its vectors scaled to 4K -- the motion measured before the
+// picture is enlarged, against measuring it on the enlarged one.
+//
+// Then a film: the 50 pictures a second of fg_truth (an interlaced film deinterlaced a
+// picture a field), taken one in two -- or one in four -- as the renderer would play them,
+// the pictures between as the truth. Each source measures the pictures it is given, and
+// EchoFG (CEchoSynth11, the filter's) makes the picture half way -- or a quarter, half and
+// three quarters -- from its vectors: its PSNR against the picture truly there, beside the
+// plain blend and the two pictures met half way along the vectors alone. A pair a cut lies
+// between is counted apart.
+
+#include <d3dcompiler.h>
+#include <map>
+
+namespace temporal {
+
+namespace {
+
+// The bench's own passes, compiled from fg_motion_passes.hlsl beside the harness.
+class CFgPasses
+{
+public:
+	enum Entry { Combine, Refine, Fill, Upscale, Warp, EntryCount };
+	struct Constants {
+		UINT size[2] = {};
+		UINT srcSize[2] = {};
+		UINT encoding = 0;
+		float white = 203.0f;
+		float bias = 0.004f;
+		UINT mode = 0;
+	};
+
+	bool Init(ID3D11Device* dev, std::string& error)
+	{
+		static const char* const names[EntryCount] = { "Combine", "Refine", "Fill", "Upscale", "Warp" };
+		for (int e = 0; e < EntryCount; e++) {
+			CComPtr<ID3DBlob> code, errors;
+			const HRESULT hr = D3DCompileFromFile(L"fg_motion_passes.hlsl", nullptr, D3D_COMPILE_STANDARD_FILE_INCLUDE, names[e], "cs_5_0",
+				D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
+			if (FAILED(hr) || FAILED(dev->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &m_cs[e]))) {
+				error = std::format("fg_motion_passes.hlsl, {}: {}", names[e],
+					errors ? std::string((const char*)errors->GetBufferPointer()) : std::format("0x{:08X}", (unsigned)hr));
+				return false;
+			}
+		}
+		D3D11_BUFFER_DESC bd = {};
+		bd.ByteWidth = sizeof(Constants);
+		bd.Usage = D3D11_USAGE_DEFAULT;
+		bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+		D3D11_SAMPLER_DESC sd = {};
+		sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+		sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+		sd.MaxLOD = D3D11_FLOAT32_MAX;
+		if (FAILED(dev->CreateBuffer(&bd, nullptr, &m_cb)) || FAILED(dev->CreateSamplerState(&sd, &m_linear))) {
+			error = "the passes' constants or sampler";
+			return false;
+		}
+		return true;
+	}
+
+	// One pass: t0..t4 bound as given, the output on u<slot>, everything unbound after. A
+	// compute pass sets no render target: one left bound from a draw would take the view
+	// of a texture it reads away.
+	void Run(ID3D11DeviceContext* ctx, Entry e, std::initializer_list<ID3D11ShaderResourceView*> srvs,
+		ID3D11UnorderedAccessView* uav, UINT slot, const Constants& c)
+	{
+		ctx->UpdateSubresource(m_cb, 0, nullptr, &c, 0, 0);
+		ID3D11ShaderResourceView* views[5] = {};
+		size_t i = 0;
+		for (ID3D11ShaderResourceView* v : srvs) {
+			views[i++] = v;
+		}
+		ID3D11UnorderedAccessView* uavs[3] = {};
+		uavs[slot] = uav;
+		ctx->OMSetRenderTargets(0, nullptr, nullptr);
+		ctx->CSSetShader(m_cs[e], nullptr, 0);
+		ctx->CSSetShaderResources(0, 5, views);
+		ctx->CSSetUnorderedAccessViews(0, 3, uavs, nullptr);
+		ctx->CSSetConstantBuffers(0, 1, &m_cb.p);
+		ctx->CSSetSamplers(0, 1, &m_linear.p);
+		const UINT group = (e == Refine || e == Fill) ? 16 : 8;
+		ctx->Dispatch((c.size[0] + group - 1) / group, (c.size[1] + group - 1) / group, 1);
+		ID3D11ShaderResourceView* noViews[5] = {};
+		ID3D11UnorderedAccessView* noUavs[3] = {};
+		ctx->CSSetShaderResources(0, 5, noViews);
+		ctx->CSSetUnorderedAccessViews(0, 3, noUavs, nullptr);
+	}
+
+private:
+	CComPtr<ID3D11ComputeShader> m_cs[EntryCount];
+	CComPtr<ID3D11Buffer> m_cb;
+	CComPtr<ID3D11SamplerState> m_linear;
+};
+
+// A texture a pass writes and another reads.
+struct FgField {
+	CComPtr<ID3D11Texture2D> tex;
+	CComPtr<ID3D11ShaderResourceView> srv;
+	CComPtr<ID3D11UnorderedAccessView> uav;
+	UINT W = 0, H = 0;
+	bool Create(ID3D11Device* dev, UINT w, UINT h, DXGI_FORMAT format)
+	{
+		tex.Release();
+		srv.Release();
+		uav.Release();
+		D3D11_TEXTURE2D_DESC d = {};
+		d.Width = W = w;
+		d.Height = H = h;
+		d.MipLevels = d.ArraySize = 1;
+		d.Format = format;
+		d.SampleDesc.Count = 1;
+		d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+		return SUCCEEDED(dev->CreateTexture2D(&d, nullptr, &tex)) && SUCCEEDED(dev->CreateShaderResourceView(tex, nullptr, &srv))
+			&& SUCCEEDED(dev->CreateUnorderedAccessView(tex, nullptr, &uav));
+	}
+};
+
+// A vector field read back as two planes of floats.
+bool ReadField(ID3D11Device* dev, ID3D11DeviceContext* ctx, ID3D11Texture2D* tex, int W, int H, std::vector<float>& vx, std::vector<float>& vy)
+{
+	D3D11_TEXTURE2D_DESC d = {};
+	tex->GetDesc(&d);
+	if ((int)d.Width != W || (int)d.Height != H || d.Format != DXGI_FORMAT_R16G16_FLOAT) {
+		return false;
+	}
+	std::vector<uint8_t> bytes;
+	if (!ReadTexture(dev, ctx, tex, 4, bytes)) {
+		return false;
+	}
+	std::vector<float> row(2 * (size_t)W);
+	vx.resize((size_t)W * H);
+	vy.resize((size_t)W * H);
+	for (int y = 0; y < H; y++) {
+		DirectX::PackedVector::XMConvertHalfToFloatStream(row.data(), sizeof(float), (const HALF*)(bytes.data() + 4 * (size_t)W * y),
+			sizeof(HALF), 2 * (size_t)W);
+		for (int x = 0; x < W; x++) {
+			vx[(size_t)y * W + x] = row[2 * x];
+			vy[(size_t)y * W + x] = row[2 * x + 1];
+		}
+	}
+	return true;
+}
+
+enum FgSource { SrcRaw, SrcSR, SrcNR, SrcEcho, SrcCombined, SrcRawRF, SrcSRRF, SrcEchoRF, SrcZero, SrcCount };
+const char* const kFgSourceNames[SrcCount] = {
+	"OF raw", "OF cleaned, SR", "OF cleaned, NR 2/3", "EchoStorm", "Combined", "OF raw + R/F", "OF SR + R/F", "EchoStorm + R/F", "zero",
+};
+
+// Every source at one size, measured on the same pictures. Optical Flow's three run as
+// three sessions; R/F's backward fields come from three more, each given the pair the
+// other way round from nothing (a session of its own, reset, then the picture now and the
+// picture before), which is what NVIDIA's bidirectional flow gives in one run in the
+// filter.
+struct CFgSources {
+	CDlssStabilizer raw, sr, nr, rawBack, srBack;
+	CEchoFlow echo, echoBack;
+	FgField combined, refined, rf[3], zero;
+	UINT W = 0, H = 0, encoding = 0;
+	bool bFlow = false;
+	std::map<ID3D11Texture2D*, CComPtr<ID3D11ShaderResourceView>> views;
+
+	bool Create(ID3D11Device* dev, ID3D11DeviceContext* ctx, CStabilizerPasses& sp, UINT w, UINT h, UINT enc, std::string& error)
+	{
+		W = w;
+		H = h;
+		encoding = enc;
+		auto make = [&](CDlssStabilizer& s, const CDlssStabilizer::FlowSettings& flow) {
+			return SUCCEEDED(s.Create(dev, ctx, W, H, sp.InputLayout(), sp.VertexShader(), sp.SamplerPoint(), sp.SamplerLinear(), true, flow));
+		};
+		const CDlssStabilizer::FlowSettings plain;
+		if (!make(raw, plain) || !make(sr, CDlssStabilizer::ForDlssSR()) || !make(nr, CDlssStabilizer::ForDlssNR(1.5f))
+				|| !make(rawBack, plain) || !make(srBack, CDlssStabilizer::ForDlssSR())) {
+			error = "the Optical Flow sessions";
+			return false;
+		}
+		bFlow = raw.HasFlow() && sr.HasFlow() && nr.HasFlow();
+		if (!echo.Init(dev) || !echo.Ensure(dev, W, H) || !echoBack.Init(dev) || !echoBack.Ensure(dev, W, H)) {
+			error = "EchoStorm: " + std::string(CW2A(echo.Status().c_str()));
+			return false;
+		}
+		bool ok = combined.Create(dev, W, H, DXGI_FORMAT_R16G16_FLOAT) && refined.Create(dev, W, H, DXGI_FORMAT_R16G16B16A16_FLOAT)
+			&& zero.Create(dev, W, H, DXGI_FORMAT_R16G16_FLOAT);
+		for (FgField& f : rf) {
+			ok = ok && f.Create(dev, W, H, DXGI_FORMAT_R16G16_FLOAT);
+		}
+		if (!ok) {
+			error = "the fields";
+			return false;
+		}
+		const float none[4] = {};
+		ctx->ClearUnorderedAccessViewFloat(zero.uav, none);
+		return true;
+	}
+
+	void Reset()
+	{
+		raw.Reset();
+		sr.Reset();
+		nr.Reset();
+		echo.Forget();
+	}
+
+	ID3D11ShaderResourceView* View(ID3D11Device* dev, ID3D11Texture2D* tex)
+	{
+		if (!tex) {
+			return nullptr;
+		}
+		CComPtr<ID3D11ShaderResourceView>& v = views[tex];
+		if (!v) {
+			dev->CreateShaderResourceView(tex, nullptr, &v);
+		}
+		return v;
+	}
+
+	ID3D11Texture2D* Field(FgSource s) const
+	{
+		switch (s) {
+		case SrcRaw: return bFlow ? raw.GetMotionVectors() : nullptr;
+		case SrcSR: return bFlow ? sr.GetMotionVectors() : nullptr;
+		case SrcNR: return bFlow ? nr.GetMotionVectors() : nullptr;
+		case SrcEcho: return echo.Motion();
+		case SrcCombined: return bFlow ? combined.tex.p : nullptr;
+		case SrcRawRF: return bFlow ? rf[0].tex.p : nullptr;
+		case SrcSRRF: return bFlow ? rf[1].tex.p : nullptr;
+		case SrcEchoRF: return rf[2].tex;
+		default: return zero.tex;
+		}
+	}
+
+	CFgPasses::Constants Constants(UINT mode = 0) const
+	{
+		CFgPasses::Constants c;
+		c.size[0] = W;
+		c.size[1] = H;
+		c.encoding = encoding;
+		c.mode = mode;
+		return c;
+	}
+
+	void Combine(ID3D11Device* dev, ID3D11DeviceContext* ctx, CFgPasses& fp, ID3D11ShaderResourceView* cur, ID3D11ShaderResourceView* prev)
+	{
+		fp.Run(ctx, CFgPasses::Combine, { cur, prev, View(dev, sr.GetMotionVectors()), echo.MotionView() }, combined.uav, 0, Constants());
+	}
+
+	void RefineFill(ID3D11DeviceContext* ctx, CFgPasses& fp, ID3D11ShaderResourceView* cur, ID3D11ShaderResourceView* prev,
+		ID3D11ShaderResourceView* forward, ID3D11ShaderResourceView* backward, FgField& out)
+	{
+		fp.Run(ctx, CFgPasses::Refine, { cur, prev, forward, backward }, refined.uav, 1, Constants(backward ? 1 : 0));
+		fp.Run(ctx, CFgPasses::Fill, { cur, nullptr, nullptr, nullptr, refined.srv }, out.uav, 0, Constants(backward ? 1 : 0));
+	}
+
+	// The motion of cur since prev into every field; prev null for the first picture.
+	void Measure(ID3D11Device* dev, ID3D11DeviceContext* ctx, CFgPasses& fp, ID3D11ShaderResourceView* cur, ID3D11ShaderResourceView* prev)
+	{
+		if (bFlow) {
+			raw.PrepareMotion(ctx, cur);
+			sr.PrepareMotion(ctx, cur);
+			nr.PrepareMotion(ctx, cur);
+		}
+		echo.Measure(ctx, cur, prev, encoding, 203.0f);
+		if (!prev) {
+			return;
+		}
+		if (bFlow) {
+			Combine(dev, ctx, fp, cur, prev);
+			for (CDlssStabilizer* back : { &rawBack, &srBack }) {
+				back->Reset();
+				back->PrepareMotion(ctx, cur);
+				back->PrepareMotion(ctx, prev);
+			}
+			RefineFill(ctx, fp, cur, prev, View(dev, raw.GetMotionVectors()), View(dev, rawBack.GetMotionVectors()), rf[0]);
+			RefineFill(ctx, fp, cur, prev, View(dev, sr.GetMotionVectors()), View(dev, srBack.GetMotionVectors()), rf[1]);
+		}
+		echoBack.Forget();
+		echoBack.Measure(ctx, prev, cur, encoding, 203.0f);
+		RefineFill(ctx, fp, cur, prev, echo.MotionView(), echoBack.MotionView(), rf[2]);
+	}
+};
+
+struct FgScene {
+	const char* name;
+	float vx, vy;       // the window's move a picture, pixels (the content moves the other way)
+	bool bObject;       // the window stays; an object moves by (10, 6) a picture over it
+	bool bFence;        // a band of bars, period 7 pixels, in the picture
+};
+
+const FgScene kFgScenes[] = {
+	{ "still",                    0.0f,   0.0f,  false, false },
+	{ "pan 0.37 x -0.21 px",      0.37f, -0.21f, false, false },
+	{ "pan 3.5 x 1.25 px",        3.5f,   1.25f, false, false },
+	{ "pan 12.25 x -4.5 px",     12.25f, -4.5f,  false, false },
+	{ "pan 48 px",               48.0f,   0.0f,  false, false },
+	{ "pan 120 x 20 px",        120.0f,  20.0f,  false, false },
+	{ "object 10 x 6 px",         0.0f,   0.0f,  true,  false },
+	{ "fence, pan 5 px",          5.0f,   0.0f,  false, true },
+};
+constexpr int kFgSteps = 6;     // pictures a scene
+constexpr int kFgSettle = 2;    // not counted
+constexpr int kFgObjectW = 480, kFgObjectH = 320, kFgObjectVX = 10, kFgObjectVY = 6;
+constexpr int kFgFencePeriod = 7;
+constexpr int kFgDetailLevels = 8;    // the 3x3's range of luma, 8-bit, from which a pixel has detail
+enum : uint8_t { FgCounted = 1, FgInFence = 2, FgDetail = 4, FgEdge = 8, FgUncovered = 16 };
+
+// The big picture's RGBA at (x, y), bilinear.
+void FgSample(const std::vector<float>& big, int BW, int BH, float x, float y, float out[4])
+{
+	const float fx = std::clamp(x, 0.0f, (float)BW - 1.001f), fy = std::clamp(y, 0.0f, (float)BH - 1.001f);
+	const int x0 = (int)fx, y0 = (int)fy;
+	const float tx = fx - x0, ty = fy - y0;
+	for (int c = 0; c < 4; c++) {
+		const float* r0 = &big[4 * ((size_t)y0 * BW + x0) + c];
+		const float* r1 = &big[4 * ((size_t)(y0 + 1) * BW + x0) + c];
+		out[c] = (r0[0] * (1 - tx) + r0[4] * tx) * (1 - ty) + (r1[0] * (1 - tx) + r1[4] * tx) * ty;
+	}
+}
+
+struct FgFrame {
+	std::vector<uint8_t> bgra;      // the picture, as the renderer's B8G8R8A8 one
+	std::vector<float> truthX, truthY;
+	std::vector<uint8_t> known;     // FgCounted, FgInFence, FgDetail, FgEdge, FgUncovered
+};
+
+// Step t of a scene: the picture, and the true vector of each of its pixels. The window
+// starts where its whole travel stays in the middle of the big picture.
+void MakeFgFrame(const std::vector<float>& big, int BW, int BH, int W, int H, const FgScene& s, float t, FgFrame& f)
+{
+	f.bgra.assign(4 * (size_t)W * H, 0);
+	f.truthX.assign((size_t)W * H, 0);
+	f.truthY.assign((size_t)W * H, 0);
+	f.known.assign((size_t)W * H, 0);
+	const float travelX = s.vx * (kFgSteps - 1), travelY = s.vy * (kFgSteps - 1);
+	const float ox = (BW - W - travelX) * 0.5f + s.vx * t, oy = (BH - H - travelY) * 0.5f + s.vy * t;
+	const int margin = (int)std::ceil(std::max(std::abs(s.vx), std::abs(s.vy))) + 16;
+	const int objX = W / 4 + (int)(kFgObjectVX * t), objY = H / 4 + (int)(kFgObjectVY * t);   // the object, now
+	const int objPX = objX - kFgObjectVX, objPY = objY - kFgObjectVY;                       // and a picture before
+	const int fenceY0 = H / 2, fenceY1 = H / 2 + H / 6;                                       // the band, in the window
+	std::vector<uint8_t> luma((size_t)W * H);
+	for (int y = 0; y < H; y++) {
+		for (int x = 0; x < W; x++) {
+			const size_t i = (size_t)y * W + x;
+			float rgba[4];
+			FgSample(big, BW, BH, ox + x, oy + y, rgba);
+			bool inObject = false;
+			if (s.bObject && x >= objX && x < objX + kFgObjectW && y >= objY && y < objY + kFgObjectH) {
+				// A part of the picture from far off, carried along.
+				FgSample(big, BW, BH, (float)(BW - kFgObjectW - 64 + (x - objX)), (float)(BH - kFgObjectH - 64 + (y - objY)), rgba);
+				inObject = true;
+			}
+			bool inFence = false;
+			if (s.bFence && y >= fenceY0 && y < fenceY1) {
+				// Bars fixed to the picture, so they pan with it: their phase follows the content.
+				const float u = ox + x;
+				const float bar = std::fmod(u, (float)kFgFencePeriod) < 3.0f ? 0.85f : 0.15f;
+				rgba[0] = rgba[1] = rgba[2] = 0.5f * rgba[1] + 0.5f * bar;
+				inFence = true;
+			}
+			for (int c = 0; c < 3; c++) {
+				f.bgra[4 * i + 2 - c] = (uint8_t)std::lround(std::clamp(rgba[c], 0.0f, 1.0f) * 255);
+			}
+			f.bgra[4 * i + 3] = 255;
+			luma[i] = (uint8_t)((54 * f.bgra[4 * i + 2] + 183 * f.bgra[4 * i + 1] + 19 * f.bgra[4 * i]) >> 8);
+
+			// Content at x now was at x + v a picture before: current -> previous.
+			const bool inside = x >= margin && x < W - margin && y >= margin && y < H - margin;
+			uint8_t k = 0;
+			if (s.bObject) {
+				const bool wasObject = x >= objPX && x < objPX + kFgObjectW && y >= objPY && y < objPY + kFgObjectH;
+				const bool nearEdge = x >= objX - 2 && x < objX + kFgObjectW + 2 && y >= objY - 2 && y < objY + kFgObjectH + 2
+					&& !(x >= objX + 2 && x < objX + kFgObjectW - 2 && y >= objY + 2 && y < objY + kFgObjectH - 2);
+				const bool nearOld = x >= objPX - 2 && x < objPX + kFgObjectW + 2 && y >= objPY - 2 && y < objPY + kFgObjectH + 2
+					&& !(x >= objPX + 2 && x < objPX + kFgObjectW - 2 && y >= objPY + 2 && y < objPY + kFgObjectH - 2);
+				if (inObject) {
+					f.truthX[i] = -(float)kFgObjectVX;
+					f.truthY[i] = -(float)kFgObjectVY;
+					k = (inside && !nearEdge) ? FgCounted : 0;
+				} else if (wasObject) {
+					// Uncovered: it was not in the picture before. Its truth is the background's,
+					// still, which is what a generator should be given there.
+					k = (!nearEdge && !nearOld) ? FgUncovered : 0;
+				} else {
+					k = (inside && !nearEdge) ? FgCounted : (!inside ? FgEdge : 0);
+				}
+			} else {
+				f.truthX[i] = s.vx;
+				f.truthY[i] = s.vy;
+				const float px = x + s.vx, py = y + s.vy;   // where it was, in the window before
+				const bool wasIn = px >= 1 && px < W - 2 && py >= 1 && py < H - 2;
+				k = inside ? FgCounted : (wasIn ? FgEdge : 0);
+			}
+			if (s.bFence && (y < fenceY0 + 2 || y >= fenceY1 - 2) && y >= fenceY0 - 2 && y < fenceY1 + 2) {
+				k = 0;   // the band's own edges
+			}
+			if (k == FgCounted && inFence) {
+				k |= FgInFence;
+			}
+			f.known[i] = k;
+		}
+	}
+	for (int y = 1; y < H - 1; y++) {
+		for (int x = 1; x < W - 1; x++) {
+			const size_t i = (size_t)y * W + x;
+			if (!(f.known[i] & FgCounted)) {
+				continue;
+			}
+			int lo = 255, hi = 0;
+			for (int j = -1; j <= 1; j++) {
+				for (int k = -1; k <= 1; k++) {
+					const int v = luma[i + (ptrdiff_t)j * W + k];
+					lo = std::min(lo, v);
+					hi = std::max(hi, v);
+				}
+			}
+			if (hi - lo >= kFgDetailLevels) {
+				f.known[i] |= FgDetail;
+			}
+		}
+	}
+}
+
+// The picture as PQ HDR10 in R10G10B10A2, as the renderer hands an HDR picture on: its SDR
+// light (gamma 2.4) at 203 nits for the white, in BT.2020 primaries.
+std::vector<uint32_t> ToPq(const std::vector<uint8_t>& bgra)
+{
+	static float lut[256];
+	static bool bLut = false;
+	if (!bLut) {
+		for (int v = 0; v < 256; v++) {
+			lut[v] = 203.0f * std::pow(v / 255.0f, 2.4f);
+		}
+		bLut = true;
+	}
+	auto pq = [](float nits) {
+		const double m1 = 0.1593017578125, m2 = 78.84375, c1 = 0.8359375, c2 = 18.8515625, c3 = 18.6875;
+		const double y = std::pow(std::max(nits, 0.0f) / 10000.0, m1);
+		return (uint32_t)std::lround(std::clamp(std::pow((c1 + c2 * y) / (1 + c3 * y), m2), 0.0, 1.0) * 1023.0);
+	};
+	std::vector<uint32_t> out(bgra.size() / 4);
+	for (size_t i = 0; i < out.size(); i++) {
+		const float r = lut[bgra[4 * i + 2]], g = lut[bgra[4 * i + 1]], b = lut[bgra[4 * i]];
+		const float R = 0.6274f * r + 0.3293f * g + 0.0433f * b;
+		const float G = 0.0691f * r + 0.9195f * g + 0.0114f * b;
+		const float B = 0.0164f * r + 0.0880f * g + 0.8956f * b;
+		out[i] = pq(R) | (pq(G) << 10) | (pq(B) << 20) | (3u << 30);
+	}
+	return out;
+}
+
+// A picture at half size, each pixel the mean of its 2x2.
+std::vector<uint8_t> HalfBgra(const std::vector<uint8_t>& bgra, int W, int H)
+{
+	const int w = W / 2, h = H / 2;
+	std::vector<uint8_t> out(4 * (size_t)w * h);
+	for (int y = 0; y < h; y++) {
+		for (int x = 0; x < w; x++) {
+			for (int c = 0; c < 4; c++) {
+				const size_t a = 4 * ((size_t)(2 * y) * W + 2 * x) + c, b = a + 4 * (size_t)W;
+				out[4 * ((size_t)y * w + x) + c] = (uint8_t)((bgra[a] + bgra[a + 4] + bgra[b] + bgra[b + 4] + 2) / 4);
+			}
+		}
+	}
+	return out;
+}
+
+struct FgErrors {
+	std::vector<float> all, detail, edge, uncovered, fence;
+	void Add(const FgFrame& f, const std::vector<float>& vx, const std::vector<float>& vy)
+	{
+		for (size_t i = 0; i < f.known.size(); i++) {
+			const uint8_t k = f.known[i];
+			if (!k) {
+				continue;
+			}
+			const float e = std::hypot(vx[i] - f.truthX[i], vy[i] - f.truthY[i]);
+			if (k & FgCounted) {
+				all.push_back(e);
+			}
+			if (k & FgDetail) {
+				detail.push_back(e);
+			}
+			if (k & FgEdge) {
+				edge.push_back(e);
+			}
+			if (k & FgUncovered) {
+				uncovered.push_back(e);
+			}
+			if (k & FgInFence) {
+				fence.push_back(e);
+			}
+		}
+	}
+	static double Mean(const std::vector<float>& e)
+	{
+		double s = 0;
+		for (float v : e) {
+			s += v;
+		}
+		return e.empty() ? -1 : s / e.size();
+	}
+	static double Off(const std::vector<float>& e)
+	{
+		size_t n = 0;
+		for (float v : e) {
+			n += v > 1.0f;
+		}
+		return e.empty() ? -1 : 100.0 * n / e.size();
+	}
+};
+
+void FgCell(double v)
+{
+	if (v < 0) {
+		Out("%9s", "-");
+	} else {
+		Out("%9.3f", v);
+	}
+}
+
+// One configuration: the scenes at W x H, the sources measuring at mW x mH (the picture
+// halved when smaller, their vectors scaled back up), the pictures SDR or PQ.
+struct FgConfig {
+	const char* what;
+	int W, H, BW, BH, mW, mH;
+	UINT encoding;
+};
+
+struct FgSummary {
+	double mean[SrcCount] = {}, detail[SrcCount] = {}, edge[SrcCount] = {};
+	int n[SrcCount] = {};
+	double ms[SrcCount];
+	FgSummary() { std::fill(std::begin(ms), std::end(ms), -1.0); }
+};
+
+bool RunFgScenes(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFactory* factory, CStabilizerPasses& sp, CFgPasses& fp,
+	const FgConfig& cfg, FgSummary& sum)
+{
+	std::vector<float> big;
+	std::string error;
+	if (!LoadPicture(factory, L"upscale_refs\\4K1.png", cfg.BW, cfg.BH, big, error)) {
+		Check(false, ("the picture: " + error).c_str());
+		return false;
+	}
+	CFgSources src;
+	const bool bCreated = src.Create(dev, ctx, sp, cfg.mW, cfg.mH, cfg.encoding, error);
+	Check(bCreated, std::format("every source at {}x{}{}", cfg.mW, cfg.mH, bCreated ? "" : ": " + error).c_str());
+	if (!bCreated) {
+		return false;
+	}
+	if (!src.bFlow) {
+		Out("  Optical Flow: %S\n", src.raw.GetStatusLine().c_str());
+	}
+	const bool bScaled = cfg.mW != cfg.W;
+	FgField up;
+	if (bScaled && !up.Create(dev, cfg.W, cfg.H, DXGI_FORMAT_R16G16_FLOAT)) {
+		Check(false, "the scaled field");
+		return false;
+	}
+	Tex2D_t frames[2];
+	const DXGI_FORMAT format = cfg.encoding ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM;
+	for (Tex2D_t& t : frames) {
+		if (FAILED(t.Create(dev, format, cfg.mW, cfg.mH, Tex2D_DefaultShader))) {
+			Check(false, "the pictures' textures");
+			return false;
+		}
+	}
+
+	Out("\n  %s; endpoint error in pixels: the mean where the truth is known, the share more than a pixel off,\n"
+		"  the mean where there is detail, along the picture's edges, where an object uncovers and in the bars\n", cfg.what);
+	Out("  %-22s %-20s %9s %9s %9s %9s %9s %9s\n", "", "", "mean", "> 1 px %", "detail", "edges", "uncovered", "bars");
+	for (const FgScene& s : kFgScenes) {
+		FgErrors e[SrcCount];
+		src.Reset();
+		FgFrame f;
+		bool bRead = true;
+		for (int t = 0; t < kFgSteps && bRead; t++) {
+			MakeFgFrame(big, cfg.BW, cfg.BH, cfg.W, cfg.H, s, (float)t, f);
+			const std::vector<uint8_t> pic = bScaled ? HalfBgra(f.bgra, cfg.W, cfg.H) : f.bgra;
+			const int cur = t & 1;
+			if (cfg.encoding) {
+				const std::vector<uint32_t> pq = ToPq(pic);
+				ctx->UpdateSubresource(frames[cur].pTexture, 0, nullptr, pq.data(), 4 * cfg.mW, 0);
+			} else {
+				ctx->UpdateSubresource(frames[cur].pTexture, 0, nullptr, pic.data(), 4 * cfg.mW, 0);
+			}
+			src.Measure(dev, ctx, fp, frames[cur].pShaderResource, t ? frames[1 - cur].pShaderResource.p : nullptr);
+			if (t < kFgSettle) {
+				continue;
+			}
+			for (int k = 0; k < SrcCount && bRead; k++) {
+				ID3D11Texture2D* field = src.Field((FgSource)k);
+				if (!field) {
+					continue;
+				}
+				if (bScaled) {
+					CFgPasses::Constants c;
+					c.size[0] = cfg.W;
+					c.size[1] = cfg.H;
+					c.srcSize[0] = cfg.mW;
+					c.srcSize[1] = cfg.mH;
+					fp.Run(ctx, CFgPasses::Upscale, { nullptr, nullptr, src.View(dev, field) }, up.uav, 0, c);
+					field = up.tex;
+				}
+				std::vector<float> vx, vy;
+				bRead = ReadField(dev, ctx, field, cfg.W, cfg.H, vx, vy);
+				if (bRead) {
+					e[k].Add(f, vx, vy);
+				}
+			}
+		}
+		Check(bRead, (std::string("the vectors read back: ") + s.name).c_str());
+		const bool bMoving = s.vx != 0 || s.vy != 0 || s.bObject;
+		for (int k = 0; k < SrcCount; k++) {
+			if (!src.Field((FgSource)k)) {
+				continue;
+			}
+			Out("  %-22s %-20s", k == 0 ? s.name : "", kFgSourceNames[k]);
+			FgCell(FgErrors::Mean(e[k].all));
+			FgCell(FgErrors::Off(e[k].all));
+			FgCell(FgErrors::Mean(e[k].detail));
+			FgCell(FgErrors::Mean(e[k].edge));
+			FgCell(FgErrors::Mean(e[k].uncovered));
+			FgCell(FgErrors::Mean(e[k].fence));
+			Out("\n");
+			if (bMoving) {
+				sum.mean[k] += FgErrors::Mean(e[k].all);
+				sum.detail[k] += FgErrors::Mean(e[k].detail);
+				const double edge = FgErrors::Mean(e[k].edge);
+				sum.edge[k] += edge > 0 ? edge : 0;
+				sum.n[k]++;
+			}
+		}
+
+		// The cost, on the 48 px pan: the last two pictures in turn, each source alone.
+		if (s.vx == 48.0f) {
+			int turn = 0;
+			ID3D11ShaderResourceView* const pic[2] = { frames[0].pShaderResource, frames[1].pShaderResource };
+			if (src.bFlow) {
+				sum.ms[SrcRaw] = GpuMs(dev, ctx, 20, [&] { src.raw.PrepareMotion(ctx, pic[turn ^= 1]); });
+				sum.ms[SrcSR] = GpuMs(dev, ctx, 20, [&] { src.sr.PrepareMotion(ctx, pic[turn ^= 1]); });
+				sum.ms[SrcNR] = GpuMs(dev, ctx, 20, [&] { src.nr.PrepareMotion(ctx, pic[turn ^= 1]); });
+				sum.ms[SrcCombined] = GpuMs(dev, ctx, 20, [&] { turn ^= 1; src.Combine(dev, ctx, fp, pic[turn], pic[1 - turn]); });
+				sum.ms[SrcSRRF] = GpuMs(dev, ctx, 20, [&] {
+					turn ^= 1;
+					src.RefineFill(ctx, fp, pic[turn], pic[1 - turn], src.View(dev, src.sr.GetMotionVectors()), src.View(dev, src.srBack.GetMotionVectors()), src.rf[1]);
+				});
+				sum.ms[SrcRawRF] = sum.ms[SrcSRRF];
+			}
+			sum.ms[SrcEcho] = GpuMs(dev, ctx, 20, [&] { turn ^= 1; src.echo.Measure(ctx, pic[turn], pic[1 - turn], cfg.encoding, 203.0f); });
+			sum.ms[SrcEchoRF] = sum.ms[SrcSRRF];
+		}
+	}
+	return true;
+}
+
+void FgSummaryLines(const FgConfig& cfg, const FgSummary& sum)
+{
+	Out("\n  %s, over the scenes that move: mean error, where there is detail, along the edges; the GPU a picture\n", cfg.what);
+	for (int k = 0; k < SrcCount; k++) {
+		if (!sum.n[k]) {
+			continue;
+		}
+		Out("  %-20s %8.3f %8.3f %8.3f   ", kFgSourceNames[k], sum.mean[k] / sum.n[k], sum.detail[k] / sum.n[k], sum.edge[k] / sum.n[k]);
+		switch (k) {
+		case SrcCombined: Out("+%.2f ms (OF cleaned and EchoStorm, then this pass)\n", sum.ms[k]); break;
+		case SrcRawRF: case SrcSRRF: Out("+%.2f ms (the two passes; the backward field comes with the flow)\n", sum.ms[k]); break;
+		case SrcEchoRF: Out("+%.2f ms (the two passes) + EchoStorm once more, backward\n", sum.ms[k]); break;
+		case SrcZero: Out("\n"); break;
+		default: Out("%.2f ms\n", sum.ms[k]); break;
+		}
+	}
+}
+
+// ---- the film ---------------------------------------------------------------------------
+
+// PSNR of the colour channels of a (BGRA, or RGBA with bSwap) against b (BGRA), over the
+// whole picture, inside a band of `band` pixels along its edges, or within it.
+double FgPsnr(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b, int W, int H, bool bSwap, int region, int band)
+{
+	double sum = 0;
+	size_t n = 0;
+	for (int y = 0; y < H; y++) {
+		for (int x = 0; x < W; x++) {
+			const bool inBand = x < band || x >= W - band || y < band || y >= H - band;
+			if ((region == 1 && inBand) || (region == 2 && !inBand)) {
+				continue;
+			}
+			const size_t p = 4 * ((size_t)y * W + x);
+			for (int ch = 0; ch < 3; ch++) {
+				const double d = (double)a[p + (bSwap ? 2 - ch : ch)] - (double)b[p + ch];
+				sum += d * d;
+				n++;
+			}
+		}
+	}
+	const double mse = n ? sum / n : 0;
+	return mse > 0 ? 10.0 * std::log10(255.0 * 255.0 / mse) : 99.0;
+}
+
+std::vector<uint8_t> ToBgra(const std::vector<float>& rgba)
+{
+	std::vector<uint8_t> out(rgba.size());
+	for (size_t i = 0; i < rgba.size(); i += 4) {
+		for (int c = 0; c < 3; c++) {
+			out[i + 2 - c] = (uint8_t)std::lround(std::clamp(rgba[i + c], 0.0f, 1.0f) * 255);
+		}
+		out[i + 3] = 255;
+	}
+	return out;
+}
+
+struct FgFilmScore {
+	double made[3] = {}, edge[3] = {}, inner[3] = {}, warp = 0;
+	int n = 0;
+	double cutMade = 0;
+	int cuts = 0;
+};
+
+// The film at W x H, one picture in `step` given to the sources, EchoFG making the ones
+// between from each source's vectors.
+bool RunFgFilm(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFactory* factory, CStabilizerPasses& sp, CFgPasses& fp,
+	int W, int H, int step, const std::vector<FgSource>& which)
+{
+	const wchar_t* const root = L"upscale_refs\\fg_truth";
+	std::vector<std::wstring> segments;
+	for (int i = 1; i <= 16; i++) {
+		const std::wstring dir = std::format(L"{}\\seg{}", root, i);
+		if (GetFileAttributesW((dir + L"\\f001.png").c_str()) != INVALID_FILE_ATTRIBUTES) {
+			segments.push_back(dir);
+		}
+	}
+	if (segments.empty()) {
+		Out("\n  (no film: upscale_refs\\fg_truth\\seg1.. holds none)\n");
+		return true;
+	}
+	std::string error;
+	CFgSources src;
+	if (!src.Create(dev, ctx, sp, W, H, 0, error)) {
+		Check(false, ("the sources for the film: " + error).c_str());
+		return false;
+	}
+	std::vector<std::unique_ptr<CEchoSynth11>> synth(SrcCount);
+	for (FgSource k : which) {
+		synth[k] = std::make_unique<CEchoSynth11>();
+		if (!synth[k]->Init(dev) || !synth[k]->Ensure(dev, W, H)) {
+			Check(false, ("EchoFG: " + std::string(CW2A(synth[k]->Status().c_str()))).c_str());
+			return false;
+		}
+	}
+	Tex2D_t frames[2], out;
+	CComPtr<ID3D11UnorderedAccessView> outUav;
+	FgField warped;
+	bool ok = SUCCEEDED(frames[0].Create(dev, DXGI_FORMAT_B8G8R8A8_UNORM, W, H, Tex2D_DefaultShader))
+		&& SUCCEEDED(frames[1].Create(dev, DXGI_FORMAT_B8G8R8A8_UNORM, W, H, Tex2D_DefaultShader))
+		&& SUCCEEDED(out.Create(dev, DXGI_FORMAT_R8G8B8A8_UNORM, W, H, Tex2D_DefaultShaderRTargetUAV))
+		&& SUCCEEDED(dev->CreateUnorderedAccessView(out.pTexture, nullptr, &outUav))
+		&& warped.Create(dev, W, H, DXGI_FORMAT_R8G8B8A8_UNORM);
+	if (!ok) {
+		Check(false, "the film's textures");
+		return false;
+	}
+	const int truths = step - 1;
+	const int band = 64 * W / 1920;
+	FgFilmScore score[SrcCount], blend;
+	int pairs = 0, cutPairs = 0;
+	for (const std::wstring& dir : segments) {
+		// The pictures, and where a cut lies: a step of the mean luma difference past 20.
+		std::vector<std::vector<uint8_t>> pics;
+		for (int i = 1;; i++) {
+			const std::wstring path = std::format(L"{}\\f{:03}.png", dir, i);
+			if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+				break;
+			}
+			std::vector<float> rgba;
+			if (!LoadPicture(factory, path.c_str(), W, H, rgba, error)) {
+				Check(false, ("a film picture: " + error).c_str());
+				return false;
+			}
+			pics.push_back(ToBgra(rgba));
+		}
+		std::vector<bool> cutAfter(pics.size(), false);
+		for (size_t i = 0; i + 1 < pics.size(); i++) {
+			double d = 0;
+			for (size_t p = 0; p < pics[i].size(); p += 16) {
+				d += std::abs((int)pics[i][p + 1] - (int)pics[i + 1][p + 1]);
+			}
+			cutAfter[i] = d / (pics[i].size() / 16) > 20.0;
+		}
+		src.Reset();
+		for (size_t i = 0, n = 0; i < pics.size(); i += step, n++) {
+			const int cur = n & 1;
+			ctx->UpdateSubresource(frames[cur].pTexture, 0, nullptr, pics[i].data(), 4 * W, 0);
+			src.Measure(dev, ctx, fp, frames[cur].pShaderResource, n ? frames[1 - cur].pShaderResource.p : nullptr);
+			if (!n) {
+				continue;
+			}
+			const size_t a = i - step;
+			bool bCut = false;
+			for (size_t j = a; j < i; j++) {
+				bCut = bCut || cutAfter[j];
+			}
+			(bCut ? cutPairs : pairs)++;
+			for (int m = 1; m <= truths; m++) {
+				const float t = (float)m / step;
+				const std::vector<uint8_t>& truth = pics[a + m];
+				// The plain blend, weighted by where the picture lies between the two.
+				std::vector<uint8_t> mix(truth.size());
+				for (size_t p = 0; p < mix.size(); p++) {
+					mix[p] = (uint8_t)std::lround((1.0f - t) * pics[a][p] + t * pics[i][p]);
+				}
+				FgFilmScore& b = blend;
+				if (bCut) {
+					b.cutMade += FgPsnr(mix, truth, W, H, false, 0, band);
+				} else {
+					b.made[m - 1] += FgPsnr(mix, truth, W, H, false, 0, band);
+					b.edge[m - 1] += FgPsnr(mix, truth, W, H, false, 2, band);
+					b.inner[m - 1] += FgPsnr(mix, truth, W, H, false, 1, band);
+				}
+				for (FgSource k : which) {
+					ID3D11Texture2D* field = src.Field(k);
+					if (!field) {
+						continue;
+					}
+					std::vector<uint8_t> made;
+					const bool bMade = synth[k]->Make(ctx, frames[1 - cur].pShaderResource, frames[cur].pShaderResource, src.View(dev, field),
+						outUav, t, 0, 203.0f, 0.6f, 0.0f) && ReadTexture(dev, ctx, out.pTexture, 4, made);
+					if (!bMade) {
+						Check(false, (std::string("EchoFG from ") + kFgSourceNames[k]).c_str());
+						return false;
+					}
+					FgFilmScore& s = score[k];
+					if (bCut) {
+						s.cutMade += FgPsnr(made, truth, W, H, true, 0, band);
+						continue;
+					}
+					s.made[m - 1] += FgPsnr(made, truth, W, H, true, 0, band);
+					s.edge[m - 1] += FgPsnr(made, truth, W, H, true, 2, band);
+					s.inner[m - 1] += FgPsnr(made, truth, W, H, true, 1, band);
+					if (step == 2) {
+						CFgPasses::Constants c;
+						c.size[0] = W;
+						c.size[1] = H;
+						c.mode = 1;
+						fp.Run(ctx, CFgPasses::Warp, { frames[cur].pShaderResource, frames[1 - cur].pShaderResource, src.View(dev, field) }, warped.uav, 2, c);
+						std::vector<uint8_t> w;
+						if (ReadTexture(dev, ctx, warped.tex, 4, w)) {
+							s.warp += FgPsnr(w, truth, W, H, true, 0, band);
+						}
+					}
+				}
+			}
+		}
+	}
+	Out("\n  The film at %dx%d, one picture in %d played: %zu stretches, %d pairs (and %d a cut lies between, apart);\n"
+		"  luma and colour PSNR of the picture EchoFG makes from each source's vectors against the one truly there,\n"
+		"  over the whole picture, along its edges (%d px) and inside them%s\n", W, H, step, segments.size(), pairs, cutPairs, band,
+		step == 2 ? "; then the two pictures met half way along the vectors alone" : "");
+	Out("  %-20s", "");
+	for (int m = 1; m <= truths; m++) {
+		Out("   at %d/%d: whole    edges   inside", m, step);
+	}
+	Out("%s   across a cut\n", step == 2 ? "   half way" : "");
+	auto row = [&](const char* name, const FgFilmScore& s, bool bWarp) {
+		Out("  %-20s", name);
+		for (int m = 0; m < truths; m++) {
+			Out("        %8.2f %8.2f %8.2f", pairs ? s.made[m] / pairs : 0, pairs ? s.edge[m] / pairs : 0, pairs ? s.inner[m] / pairs : 0);
+		}
+		if (step == 2) {
+			if (bWarp) {
+				Out("   %8.2f", pairs ? s.warp / pairs : 0);
+			} else {
+				Out("   %8s", "");
+			}
+		}
+		Out("   %8.2f\n", cutPairs ? s.cutMade / (cutPairs * truths) : 0);
+	};
+	for (FgSource k : which) {
+		if (src.Field(k)) {
+			row(kFgSourceNames[k], score[k], true);
+		}
+	}
+	row("plain blend", blend, false);
+	return true;
+}
+
+} // namespace
+
+static int RunFgMotion(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool bFilmOnly)
+{
+	Head("The motion frame generation is given: every source against the truth, and where it is measured");
+	g_report = _wfopen(L"temporal_results_fgmotion.txt", L"w");
+	const HRESULT coInit = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+	CComPtr<IWICImagingFactory> factory;
+	CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory));
+	std::string error;
+	CStabilizerPasses sp;
+	CFgPasses fp;
+	const bool bReady = factory && sp.Init(dev, error) && fp.Init(dev, error);
+	Check(bReady, ("the stabilizer's and the bench's passes" + (bReady ? std::string() : ": " + error)).c_str());
+	int rc = bReady ? 0 : 1;
+	if (bReady && !bFilmOnly) {
+		const FgConfig configs[] = {
+			{ "1920x1080, SDR", 1920, 1080, 3840, 2160, 1920, 1080, 0 },
+			{ "1920x1080, PQ HDR10", 1920, 1080, 3840, 2160, 1920, 1080, 2 },
+			{ "3840x2160 (the frame enlarged 1.25 times)", 3840, 2160, 4800, 2700, 3840, 2160, 0 },
+			{ "3840x2160 measured at 1920x1080, scaled up", 3840, 2160, 4800, 2700, 1920, 1080, 0 },
+		};
+		FgSummary sums[std::size(configs)];
+		for (size_t c = 0; c < std::size(configs) && !rc; c++) {
+			rc = RunFgScenes(dev, ctx, factory, sp, fp, configs[c], sums[c]) ? 0 : 1;
+		}
+		for (size_t c = 0; c < std::size(configs) && !rc; c++) {
+			FgSummaryLines(configs[c], sums[c]);
+		}
+	}
+	if (!rc) {
+		const std::vector<FgSource> all = { SrcRaw, SrcSR, SrcNR, SrcEcho, SrcCombined, SrcRawRF, SrcSRRF, SrcEchoRF, SrcZero };
+		const std::vector<FgSource> main = { SrcSR, SrcEcho, SrcCombined, SrcSRRF, SrcZero };
+		rc = (RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 2, all) && RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 4, main)
+			&& RunFgFilm(dev, ctx, factory, sp, fp, 3840, 2160, 2, main)) ? 0 : 1;
+	}
+	if (g_report) {
+		fclose(g_report);
+		g_report = nullptr;
+	}
+	factory.Release();   // before COM goes: released after it, it took the harness down at its exit
+	if (SUCCEEDED(coInit)) {
+		CoUninitialize();
+	}
+	return rc;
+}
+
+} // namespace temporal

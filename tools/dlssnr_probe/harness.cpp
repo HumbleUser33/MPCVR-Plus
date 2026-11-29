@@ -1025,6 +1025,8 @@ static int RunOracle(ID3D11Device* dev, ID3D11DeviceContext* ctx, CDlssNR& dlss,
 #include "logo_suite.inl"
 #include "cadence_suite.inl"
 #include "echoperf_suite.inl"
+#include "fgmotion_suite.inl"
+#include "fggen_suite.inl"
 
 int wmain(int argc, wchar_t** argv)
 {
@@ -1171,6 +1173,23 @@ int wmain(int argc, wchar_t** argv)
 	const bool temporalCadence = hasArg(L"--tcadence");         // the cadence slips' schedule, simulated
 	const bool temporalCadenceMade = hasArg(L"--tcadencemade"); // the picture made for a forced slip
 	const bool temporalEchoPerf = hasArg(L"--techoperf");       // EchoFG's cost, pass by pass, against EchoStorm's own
+	const bool temporalFgMotion = hasArg(L"--tfgmotion");       // every source of motion for frame generation, against the truth
+	const bool temporalFgGen = hasArg(L"--tfggen");             // every frame generator on a film, against the truth
+	std::wstring fgGens, fgSource = L"sr";   // --fggens a,b,c: which generators (all found); --fgsource: the vectors they are given
+	int fgSize = 1080, fgStep = 2, fgVfgMode = 1;   // --fgsize 1080|2160, --fgstep 2|4, --fgvfgmode 0|1|2
+	for (int i = 1; i + 1 < argc; i++) {
+		if (!wcscmp(argv[i], L"--fggens")) {
+			fgGens = argv[i + 1];
+		} else if (!wcscmp(argv[i], L"--fgsource")) {
+			fgSource = argv[i + 1];
+		} else if (!wcscmp(argv[i], L"--fgsize")) {
+			fgSize = _wtoi(argv[i + 1]);
+		} else if (!wcscmp(argv[i], L"--fgstep")) {
+			fgStep = std::clamp(_wtoi(argv[i + 1]), 2, 8);
+		} else if (!wcscmp(argv[i], L"--fgvfgmode")) {
+			fgVfgMode = std::clamp(_wtoi(argv[i + 1]), 0, 2);
+		}
+	}
 	int echoRuns = 20;
 	std::wstring echoTriplet;   // --techotriplet PREFIX: three pictures of a film in a row (PREFIX_1.png ..)
 	for (int i = 1; i + 1 < argc; i++) {
@@ -1225,7 +1244,7 @@ int wmain(int argc, wchar_t** argv)
 		temporalStabBench, temporalUpscale, temporalUpscaleCost, temporalChroma, temporalSharpen, temporalClean, temporalMpvPort,
 		temporalDownPort, temporalDownscale, temporalDither, temporalToneMap, temporalHdrCurve, temporalHdrTune, temporalSR, temporalSRQuality, temporalSRStill, temporalSRPort,
 		temporalPipeline, temporalNRScale, temporalSRClip, temporalSRCut, temporalCutScan, temporalAutoMask, temporalLogo,
-		temporalCadence, temporalCadenceCut, temporalCadenceMade, temporalEchoPerf };
+		temporalCadence, temporalCadenceCut, temporalCadenceMade, temporalEchoPerf, temporalFgMotion, temporalFgGen };
 	if (std::count(std::begin(suites), std::end(suites), true) > 1) {
 		Head("Result");
 		printf("  more than one suite named: the harness runs one a call, give each its own\n");
@@ -1236,7 +1255,7 @@ int wmain(int argc, wchar_t** argv)
 	}
 	if (temporal || temporalOracle || temporalEffect || temporalFlow
 			|| temporalStab || temporalStabPort || temporalStabBench || temporalUpscale || temporalUpscaleCost || temporalChroma || temporalSharpen || temporalClean || temporalMpvPort || temporalDownPort || temporalDownscale || temporalDither || temporalToneMap || temporalHdrCurve || temporalHdrTune || temporalSR || temporalSRQuality || temporalSRStill || temporalSRPort || temporalPipeline || temporalNRScale || temporalSRClip || temporalSRCut || temporalCutScan || temporalAutoMask || temporalLogo
-			|| temporalCadence || temporalCadenceCut || temporalCadenceMade || temporalEchoPerf) {
+			|| temporalCadence || temporalCadenceCut || temporalCadenceMade || temporalEchoPerf || temporalFgMotion || temporalFgGen) {
 		int srRefs = 0;   // --srrefs N: only the first N references
 		for (int i = 1; i + 1 < argc; i++) {
 			if (!wcscmp(argv[i], L"--srrefs")) {
@@ -1247,6 +1266,8 @@ int wmain(int argc, wchar_t** argv)
 			: temporalCadenceCut ? temporal::RunCadenceCut(dev, ctx, cadenceCut.c_str(), cutFrom, cutFor, hasArg(L"--hdr"))
 			: temporalCadenceMade ? temporal::RunCadenceMade(dev, ctx, temporalImage.c_str())
 			: temporalEchoPerf ? temporal::RunEchoPerf(dev, ctx, temporalImage.c_str(), echoRuns, echoTriplet.c_str(), hasArg(L"--hdr"))
+			: temporalFgMotion ? temporal::RunFgMotion(dev, ctx, hasArg(L"--fgfilmonly"))
+			: temporalFgGen ? temporal::RunFgGen(dev, ctx, fgGens, fgSize, fgStep, fgSource, (unsigned)fgVfgMode)
 			: temporalLogo ? temporal::RunLogo(dev, ctx, hasArg(L"--real") ? 2 : hasArg(L"--study") ? 1 : 0, logoFilm.c_str())
 			: temporalAutoMask ? temporal::RunAutoMask(dev, ctx, dlss, autoMaskClip.c_str(), autoMaskSkin)
 			: temporalCutScan ? temporal::RunCutScan(dev, ctx, cutScan.c_str(), cutFrom, cutFor)

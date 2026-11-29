@@ -73,6 +73,11 @@ _nvngx.dll
 # generation branch keeps its SDKs here too)
 /external/framegen/
 
+# NVIDIA's Video Frame Generation runtime (the nvidia-vfx wheel) and Apex Compute's ANR FG
+# with the OptiScaler source it ships, fetched locally for fg_bench; none of it ours to ship
+/external/nvidia-vfx/
+/external/anr/
+
 # Third-party upscaler shaders and the Khronos translation tools, fetched locally for --tupscale
 /tools/dlssnr_probe/upscalers/
 
