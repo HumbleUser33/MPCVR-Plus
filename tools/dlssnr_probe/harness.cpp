@@ -1179,6 +1179,7 @@ int wmain(int argc, wchar_t** argv)
 	int fgSize = 1080, fgStep = 2, fgVfgMode = 1;   // --fgsize 1080|2160, --fgstep 2|4, --fgvfgmode 0|1|2
 	int fgSave = 0;                                 // --fgsave N: the pictures made for the first N pairs, as BMP
 	int fgAt = 0;                                   // --fgat 1080: with --fgsize 2160, made at 1080p and enlarged
+	int fgMotionAt = 0;                             // --fgmotionat 1080: with --fgsize 2160, the motion at 1080p, scaled up
 	for (int i = 1; i + 1 < argc; i++) {
 		if (!wcscmp(argv[i], L"--fggens")) {
 			fgGens = argv[i + 1];
@@ -1194,6 +1195,8 @@ int wmain(int argc, wchar_t** argv)
 			fgSave = _wtoi(argv[i + 1]);
 		} else if (!wcscmp(argv[i], L"--fgat")) {
 			fgAt = _wtoi(argv[i + 1]);
+		} else if (!wcscmp(argv[i], L"--fgmotionat")) {
+			fgMotionAt = _wtoi(argv[i + 1]);
 		}
 	}
 	int echoRuns = 20;
@@ -1273,7 +1276,7 @@ int wmain(int argc, wchar_t** argv)
 			: temporalCadenceMade ? temporal::RunCadenceMade(dev, ctx, temporalImage.c_str())
 			: temporalEchoPerf ? temporal::RunEchoPerf(dev, ctx, temporalImage.c_str(), echoRuns, echoTriplet.c_str(), hasArg(L"--hdr"))
 			: temporalFgMotion ? temporal::RunFgMotion(dev, ctx, hasArg(L"--fgfilmonly"))
-			: temporalFgGen ? temporal::RunFgGen(dev, ctx, fgGens, fgSize, fgStep, fgSource, (unsigned)fgVfgMode, fgSave, fgAt, hasArg(L"--fghdr"))
+			: temporalFgGen ? temporal::RunFgGen(dev, ctx, fgGens, fgSize, fgStep, fgSource, (unsigned)fgVfgMode, fgSave, fgAt, hasArg(L"--fghdr"), fgMotionAt)
 			: temporalLogo ? temporal::RunLogo(dev, ctx, hasArg(L"--real") ? 2 : hasArg(L"--study") ? 1 : 0, logoFilm.c_str())
 			: temporalAutoMask ? temporal::RunAutoMask(dev, ctx, dlss, autoMaskClip.c_str(), autoMaskSkin)
 			: temporalCutScan ? temporal::RunCutScan(dev, ctx, cutScan.c_str(), cutFrom, cutFor)

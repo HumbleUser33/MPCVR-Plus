@@ -850,6 +850,10 @@ private:
 		if (q->Get("DLSSG.MultiFrameCountMax", &maxCount) == 1 && maxCount) {
 			m_maxCount = maxCount;
 		}
+		// A feature evaluated at once after it was made refused its picture now and then (and
+		// in HDR every time); the frame generation branch's probe never did that: a moment for
+		// it first.
+		Sleep(static_cast<DWORD>(_wtoi(_wgetenv(L"MPCVR_FG_NGXSETTLE") ? _wgetenv(L"MPCVR_FG_NGXSETTLE") : L"100")));
 		m_W = W;
 		m_H = H;
 		m_name = std::format("{}, at most {} between two", m_bAnr ? "ANR FG" : "DLSS FG", m_maxCount);
@@ -926,7 +930,7 @@ private:
 					fflush(log);
 				}
 			};
-			fci.LoggingInfo.MinimumLoggingLevel = NGX_LOGGING_ON;
+			fci.LoggingInfo.MinimumLoggingLevel = _wgetenv(L"MPCVR_FG_NGXVERBOSE") ? NGX_LOGGING_VERBOSE : NGX_LOGGING_ON;
 			fci.LoggingInfo.DisableOtherLoggingSinks = true;
 			wchar_t temp[MAX_PATH] = {};
 			GetTempPathW(MAX_PATH, temp);
@@ -1077,7 +1081,7 @@ private:
 		p->Set("DLSSG.BidirectionalDistortionFieldLowPrecision.IsLowPrecision", 0u);
 		p->Set("DLSSG.BidirectionalDistortionFieldLowPrecision.Bias", 0.0f);
 		p->Set("DLSSG.BidirectionalDistortionFieldLowPrecision.Scale", 0.0f);
-		p->Set("DLSSG.MinRelativeLinearDepthObjectSeparation", 40.0f);
+		p->Set("DLSSG.MinRelativeLinearDepthObjectSeparation", 0.0f);
 
 		if (ms) {
 			m_d3d.Mark(0);
@@ -1722,18 +1726,24 @@ bool ScaleBgra(IWICImagingFactory* factory, const std::vector<uint8_t>& in, int 
 }
 
 static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstring& gens, int size, int step, const std::wstring& sourceName,
-	unsigned vfgMode, int save, int genAt, bool bHdr)
+	unsigned vfgMode, int save, int genAt, bool bHdr, int motionAt)
 {
 	const int W = size == 2160 ? 3840 : 1920, H = size == 2160 ? 2160 : 1080;
 	// --fgat 1080 with --fgsize 2160: the generators, and the motion they are given, at the
 	// film's own 1920x1080, their pictures enlarged to the 4K of the truth. Not with --fghdr.
 	const bool bAt = genAt == 1080 && size == 2160 && !bHdr;
+	// --fgmotionat 1080 with --fgsize 2160: the generators at 4K, their motion measured at
+	// 1920x1080 and its vectors scaled up -- one motion before the enlargement, a generator
+	// after it, as a chain with DLSS (which cannot be given made pictures) would have it.
+	const bool bMotionAt = motionAt == 1080 && size == 2160 && !bAt;
 	const int gW = bAt ? 1920 : W, gH = bAt ? 1080 : H;
+	const int mW = (bAt || bMotionAt) ? 1920 : W, mH = (bAt || bMotionAt) ? 1080 : H;   // where the motion is measured
 	const FgSource source = FgSourceByName(sourceName);
-	Head(std::format("Frame generators against the film's truth, {}x{}{}{}, one picture in {}, vectors from {}", W, H,
-		bAt ? " (made at 1920x1080, enlarged)" : "", bHdr ? ", PQ HDR10 (the SDR white at 203 nits), PSNR of the 10-bit codes" : "",
-		step, kFgSourceNames[source]).c_str());
-	g_report = _wfopen(std::format(L"temporal_results_fggen_{}_{}{}{}.txt", size, step, bAt ? L"_at1080" : L"", bHdr ? L"_hdr" : L"").c_str(), L"w");
+	Head(std::format("Frame generators against the film's truth, {}x{}{}{}{}, one picture in {}, vectors from {}", W, H,
+		bAt ? " (made at 1920x1080, enlarged)" : "", bMotionAt ? " (the motion measured at 1920x1080, scaled up)" : "",
+		bHdr ? ", PQ HDR10 (the SDR white at 203 nits), PSNR of the 10-bit codes" : "", step, kFgSourceNames[source]).c_str());
+	g_report = _wfopen(std::format(L"temporal_results_fggen_{}_{}{}{}{}.txt", size, step, bAt ? L"_at1080" : L"", bMotionAt ? L"_motion1080" : L"",
+		bHdr ? L"_hdr" : L"").c_str(), L"w");
 	const HRESULT coInit = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 	CComPtr<IWICImagingFactory> factory;
 	CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory));
@@ -1743,13 +1753,15 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 	std::vector<FgSegment> segments, inputs;
 	CFgSources src;
 	bool ok = factory && sp.Init(dev, error) && fp.Init(dev, error) && LoadFgSegments(factory, W, H, segments, error)
-		&& (!bAt || LoadFgSegments(factory, gW, gH, inputs, error)) && src.Create(dev, ctx, sp, gW, gH, bHdr ? 2 : 0, error);
+		&& (mW == W || LoadFgSegments(factory, mW, mH, inputs, error)) && src.Create(dev, ctx, sp, mW, mH, bHdr ? 2 : 0, error);
 	if (ok && bHdr) {
 		// The film as an HDR10 picture, R10G10B10A2 a pixel in the same four bytes.
-		for (FgSegment& seg : segments) {
-			for (std::vector<uint8_t>& pic : seg.pics) {
-				const std::vector<uint32_t> pq = ToPq(pic);
-				memcpy(pic.data(), pq.data(), pic.size());
+		for (std::vector<FgSegment>* list : { &segments, &inputs }) {
+			for (FgSegment& seg : *list) {
+				for (std::vector<uint8_t>& pic : seg.pics) {
+					const std::vector<uint32_t> pq = ToPq(pic);
+					memcpy(pic.data(), pq.data(), pic.size());
+				}
 			}
 		}
 	}
@@ -1795,8 +1807,17 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 	const int band = 64 * W / 1920;
 	Tex2D_t frames[2];
 	const DXGI_FORMAT frameFormat = bHdr ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM;
-	ok = ok && SUCCEEDED(frames[0].Create(dev, frameFormat, gW, gH, Tex2D_DefaultShader))
-		&& SUCCEEDED(frames[1].Create(dev, frameFormat, gW, gH, Tex2D_DefaultShader));
+	ok = ok && SUCCEEDED(frames[0].Create(dev, frameFormat, mW, mH, Tex2D_DefaultShader))
+		&& SUCCEEDED(frames[1].Create(dev, frameFormat, mW, mH, Tex2D_DefaultShader));
+	// With the motion measured small: the pictures the generators read, at their own size, and
+	// the vectors scaled up to it.
+	Tex2D_t genFrames[2];
+	FgField upField;
+	if (bMotionAt) {
+		ok = ok && SUCCEEDED(genFrames[0].Create(dev, frameFormat, gW, gH, Tex2D_DefaultShader))
+			&& SUCCEEDED(genFrames[1].Create(dev, frameFormat, gW, gH, Tex2D_DefaultShader))
+			&& upField.Create(dev, gW, gH, DXGI_FORMAT_R16G16_FLOAT);
+	}
 	auto psnr = [&](const std::vector<uint8_t>& made, const std::vector<uint8_t>& truth, int region) {
 		return bHdr ? FgPsnr10(made, truth, W, H, region, band) : FgPsnr(made, truth, W, H, false, region, band);
 	};
@@ -1806,11 +1827,16 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 			break;
 		}
 		const FgSegment& seg = segments[sIndex];
-		const FgSegment& in = bAt ? inputs[sIndex] : seg;   // what the generators are given
+		const FgSegment& measured = mW == W ? seg : inputs[sIndex];   // what the motion is measured on
+		const FgSegment& in = bAt ? measured : seg;                   // what the generators are given
+		Tex2D_t* const views = bMotionAt ? genFrames : frames;
 		src.Reset();
 		for (size_t i = 0, n = 0; i < seg.pics.size(); i += step, n++) {
 			const int cur = n & 1;
-			ctx->UpdateSubresource(frames[cur].pTexture, 0, nullptr, in.pics[i].data(), 4 * gW, 0);
+			ctx->UpdateSubresource(frames[cur].pTexture, 0, nullptr, measured.pics[i].data(), 4 * mW, 0);
+			if (bMotionAt) {
+				ctx->UpdateSubresource(genFrames[cur].pTexture, 0, nullptr, in.pics[i].data(), 4 * gW, 0);
+			}
 			src.Measure(dev, ctx, fp, frames[cur].pShaderResource, n ? frames[1 - cur].pShaderResource.p : nullptr);
 			if (!n) {
 				FgPair first;
@@ -1818,7 +1844,7 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 				first.H = gH;
 				first.bHdr = bHdr;
 				first.now = &in.pics[i];
-				first.nowView = frames[cur].pShaderResource;
+				first.nowView = views[cur].pShaderResource;
 				for (size_t g = 0; g < generators.size(); g++) {
 					if (!scores[g].bFailed && !generators[g]->Begin(dev, ctx, first, scores[g].why)) {
 						scores[g].bFailed = true;
@@ -1838,9 +1864,18 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 			p.bHdr = bHdr;
 			p.before = &in.pics[a];
 			p.now = &in.pics[i];
-			p.beforeView = frames[1 - cur].pShaderResource;
-			p.nowView = frames[cur].pShaderResource;
+			p.beforeView = views[1 - cur].pShaderResource;
+			p.nowView = views[cur].pShaderResource;
 			p.vectors = src.View(dev, src.Field(source));
+			if (bMotionAt) {
+				CFgPasses::Constants c;
+				c.size[0] = gW;
+				c.size[1] = gH;
+				c.srcSize[0] = mW;
+				c.srcSize[1] = mH;
+				fp.Run(ctx, CFgPasses::Upscale, { nullptr, nullptr, p.vectors }, upField.uav, 0, c);
+				p.vectors = upField.srv;
+			}
 			p.bReset = n == 1;
 			for (size_t g = 0; g < generators.size(); g++) {
 				Score& s = scores[g];
