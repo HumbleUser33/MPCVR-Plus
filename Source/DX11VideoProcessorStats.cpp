@@ -443,6 +443,28 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		}
 	}
 
+	// The frame generation: who makes the pictures and what one costs the GPU (made once for
+	// several refreshes, not in the total), the rate held, and what could not be made.
+	if (const int every = FgEvery(); every > 0) {
+		std::wstring who;
+		if (m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg && m_FrameMaker.VfgReady()) {
+			who = L"NVIDIA VFG, " + m_FrameMaker.VfgStatus();
+		} else {
+			who = L"EchoFG";
+			if (m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg) {
+				const std::wstring why = m_FrameMaker.VfgStatus();
+				who += std::format(L" (VFG {})", why.empty() ? std::wstring(L"not started") : why);
+			}
+		}
+		const double hz = m_dRefreshPeriodMs > 0 ? 1000.0 / m_dRefreshPeriodMs : 0.0;
+		const std::wstring rate = every == 1 ? std::wstring(L"every refresh")
+			: std::format(L"{} asked, {:.0f} Hz: {:.1f} held", m_iFrameGenCap, hz, hz / every);
+		Line(L"  Frame gen", std::format(L"{}, {}, a picture made", who, rate), m_FrameMaker.TimedCount() ? m_FrameMaker.MadeMs() : -1.0, false);
+		Line(L"    pictures", std::format(L"{} made, {} not made, {} late; the film {:.1f} ms behind each refresh",
+			m_PresentSchedule.FramesMade(), m_PresentSchedule.FramesNotMade(), m_PresentSchedule.FramesLate(),
+			m_PresentSchedule.FrameDelayMs()), -1, false);
+	}
+
 	// What the steps cost together, against the time a picture lasts: the first thing
 	// to look at when pictures come late.
 	const double frameMs = m_pFilter->m_FrameStats.GetAverageFrameDuration() / 10000.0 / (m_bDoubleFrames ? 2 : 1);

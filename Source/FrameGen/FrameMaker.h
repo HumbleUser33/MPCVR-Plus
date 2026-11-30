@@ -72,6 +72,7 @@ public:
 	unsigned VfgMode() const { return m_vfgMode; }
 	bool VfgReady() const { return m_vfgState.load() == kVfgReady; }
 	bool VfgLoading() const { return m_vfgState.load() == kVfgLoading; }
+	bool VfgFailed() const { return m_vfgState.load() == kVfgFailed; }
 	std::wstring VfgStatus() const;
 	void Release();
 	// The next picture follows nothing: a seek, another place, the slips back after a while.

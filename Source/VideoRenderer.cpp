@@ -126,6 +126,9 @@
 // upstream's name, saved here: it is on the HDR tab
 #define OPT_SdrPeakSceneCuts               L"SdrPeakSceneCuts"
 #define OPT_HdrCurveTuneKey                L"HdrCurveTuneKey"
+#define OPT_FrameGen                       L"FrameGen"
+#define OPT_FrameGenCapped                 L"FrameGenCapped"
+#define OPT_FrameGenCap                    L"FrameGenCap"
 
 static std::atomic_int g_nInstance = 0;
 
@@ -415,6 +418,15 @@ static void ReadSettings(CRegKey& key, Settings_t& sets)
 	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_HdrCurveStrength, dw)) {
 		sets.iHdrCurveStrength = discard<int>((int)dw, HdrCurve::kStrengthDef, HdrCurve::kStrengthMin, HdrCurve::kStrengthMax);
 	}
+	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_FrameGen, dw)) {
+		sets.iFrameGen = discard<int>((int)dw, FRAMEGEN_Off, FRAMEGEN_Off, FRAMEGEN_COUNT - 1);
+	}
+	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_FrameGenCapped, dw)) {
+		sets.bFrameGenCapped = !!dw;
+	}
+	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_FrameGenCap, dw)) {
+		sets.iFrameGenCap = discard<int>((int)dw, FRAMEGEN_CAP_DEF, FRAMEGEN_CAP_MIN, FRAMEGEN_CAP_MAX);
+	}
 }
 
 static void WriteSettings(CRegKey& key, const Settings_t& sets)
@@ -504,6 +516,9 @@ static void WriteSettings(CRegKey& key, const Settings_t& sets)
 	key.SetDWORDValue(OPT_HdrCurveRollOff,     sets.iHdrCurveRollOff);
 	key.SetDWORDValue(OPT_HdrCurvePeakCap,     sets.iHdrCurvePeakCap);
 	key.SetDWORDValue(OPT_HdrCurveStrength,    sets.iHdrCurveStrength);
+	key.SetDWORDValue(OPT_FrameGen,            sets.iFrameGen);
+	key.SetDWORDValue(OPT_FrameGenCapped,      sets.bFrameGenCapped);
+	key.SetDWORDValue(OPT_FrameGenCap,         sets.iFrameGenCap);
 }
 
 // The settings are this renderer's own. The original is often on the same machine -- MPC-HC

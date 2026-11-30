@@ -55,6 +55,7 @@ public:
 		SECTION_Present,
 		SECTION_Presets,
 		SECTION_HdrCurve,   // shown after HDR: the number is what the page remembers, the tabs keep their own order
+		SECTION_FrameGen,   // shown before Presentation, likewise
 		SECTION_COUNT
 	};
 
@@ -118,6 +119,7 @@ private:
 	void SetControls();
 	void EnableControls();
 	void ShowLogoStatus();   // what hiding the channel's logo is doing, read from the renderer
+	void ShowFrameGenStatus();   // whether NVIDIA VFG's runtime is there to be loaded
 	bool ShowLogoList();     // the logos kept for the film playing, and the one chosen
 	void HideLogoNow();      // the box ticked and applied at once, as Find the logo does
 	std::wstring m_strLogoMoved;   // the status as the list was last read for it, its numbers left out

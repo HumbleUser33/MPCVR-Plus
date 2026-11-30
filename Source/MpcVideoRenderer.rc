@@ -354,6 +354,21 @@ BEGIN
     LTEXT           "16 places of the film looked at, 30 s at most, then back where it was; kept as Custom.",IDC_STATIC_HDRCURVE_TUNE_NOTE,284,158,164,16
 END
 
+IDD_SECTION_FRAMEGEN DIALOGEX 0, 0, 460, 180
+STYLE DS_SETFONT | DS_CONTROL | WS_CHILD
+FONT 8, "MS Shell Dlg", 400, 0, 0x0
+BEGIN
+    LTEXT           "Pictures made between the film's own, so that every refresh of the screen shows the film at its own moment.",IDC_STATIC,7,4,446,8
+    GROUPBOX        "Frame generation",IDC_FRAMEGEN_GROUP,7,16,222,100
+    LTEXT           "Pictures made by",IDC_STATIC_FRAMEGEN,14,32,62,8
+    COMBOBOX        IDC_FRAMEGEN,80,30,142,80,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    CONTROL         "At most",IDC_FRAMEGEN_CAPPED,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,52,44,10
+    COMBOBOX        IDC_FRAMEGEN_CAP,60,50,44,120,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "pictures a second",IDC_STATIC_FRAMEGEN_CAP,108,52,114,8
+    LTEXT           "",IDC_FRAMEGEN_STATUS,14,70,208,18
+    LTEXT           "Nothing is made across a change of shot. With it on, no 60Hz hiccup is left to place: the Presentation tab's two boxes have nothing to do.",IDC_STATIC_FRAMEGEN_NOTE,14,90,208,24
+END
+
 IDD_SECTION_PRESENT DIALOGEX 0, 0, 460, 180
 STYLE DS_SETFONT | DS_CONTROL | WS_CHILD
 FONT 8, "MS Shell Dlg", 400, 0, 0x0

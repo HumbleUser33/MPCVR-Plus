@@ -236,6 +236,22 @@ enum : int {
     CADENCE_SLIPS_COUNT
 };
 
+// The frame generation (Settings_t::iFrameGen): who makes the pictures shown between two
+// drawn ones. Auto: NVIDIA VFG where its runtime is installed and the GPU takes it, EchoFG
+// elsewhere; NVIDIA VFG alone, none where it cannot run; EchoFG, on any card. Appended only.
+enum : int {
+    FRAMEGEN_Off = 0,
+    FRAMEGEN_Auto,
+    FRAMEGEN_Vfg,
+    FRAMEGEN_EchoFG,
+    FRAMEGEN_COUNT
+};
+// At most this many pictures a second (Settings_t::iFrameGenCap), the largest rate the
+// screen's divides that is not above it.
+constexpr inline auto FRAMEGEN_CAP_MIN = 24;
+constexpr inline auto FRAMEGEN_CAP_MAX = 240;
+constexpr inline auto FRAMEGEN_CAP_DEF = 60;
+
 // The picture delay, in milliseconds. Later is what a slow sound asks for; earlier is
 // there for a television that takes longer over the picture than the sound takes to
 // arrive. The step is the slider's: a picture moves by whole refreshes in any case.
@@ -421,6 +437,13 @@ struct Settings_t {
 	// Kept out of the presets.
 	int  iHdrCurveTuneKey;
 
+	// The frame generation: FRAMEGEN_*, and how often a picture is shown -- every refresh, the
+	// film at that refresh's own moment, or with bFrameGenCapped at most iFrameGenCap a second.
+	// Direct3D 11 and render ahead.
+	int  iFrameGen;
+	bool bFrameGenCapped;
+	int  iFrameGenCap;
+
 	Settings_t() {
 		SetDefault();
 	}
@@ -531,6 +554,9 @@ struct Settings_t {
 		iHdrCurvePeakCap                = 0;
 		iHdrCurveStrength               = 100;
 		iHdrCurveTuneKey                = 0;
+		iFrameGen                       = FRAMEGEN_Off;
+		bFrameGenCapped                 = false;
+		iFrameGenCap                    = FRAMEGEN_CAP_DEF;
 	}
 };
 

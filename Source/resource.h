@@ -32,7 +32,8 @@
 #define IDD_SECTION_HDR                 4007
 #define IDD_SECTION_PRESENT             4008
 #define IDD_SECTION_PRESETS             4009
-// 4010 is the frame generation branch's
+// The frame generation's tab, in the number the frame generation branch had for its own
+#define IDD_SECTION_FRAMEGEN            4010
 #define IDD_SECTION_HDRCURVE            4012
 #define IDS_SETTINGSPAGE_TITLE          4011
 #define IDF_DITHER_32X32_FLOAT16        401
@@ -431,7 +432,15 @@
 #define IDC_LOGO_MARGIN_TEXT               1368
 #define IDC_STATIC_LOGO_LIST               1369
 #define IDC_LOGO_LIST                      1370
-// 1371-1380 are the frame generation branch's
+// The frame generation's tab, in the frame generation branch's 1371-1380
+#define IDC_FRAMEGEN_GROUP                 1371
+#define IDC_STATIC_FRAMEGEN                1372
+#define IDC_FRAMEGEN                       1373
+#define IDC_FRAMEGEN_CAPPED                1374
+#define IDC_FRAMEGEN_CAP                   1375
+#define IDC_STATIC_FRAMEGEN_CAP            1376
+#define IDC_FRAMEGEN_STATUS                1377
+#define IDC_STATIC_FRAMEGEN_NOTE           1378
 #define IDC_CADENCE_CUT                    1381
 #define IDC_CADENCE_MADE                   1382
 #define IDC_SWAPCHAIN_RENEW                1383

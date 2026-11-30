@@ -156,6 +156,8 @@ static int g_filmSdrTm = -1;      // --sdrtm 0 Fixed, 1 Metadata, 2 Measured
 static int g_filmToSdr = -1;      // --tosdr 0|1
 static int g_filmPreferDovi = -1; // --prefdovi 0|1
 static int g_filmCadence = -1;    // --cadence 0..2: where the cadence slips go (CADENCE_SLIPS_*)
+static int g_filmFrameGen = -1;   // --framegen 0..3: the frame generation (FRAMEGEN_*)
+static int g_filmFrameGenCap = 0; // --fgcap N: and at most N pictures a second; 0, every refresh
 static int g_filmPeakCuts = -1;   // --peakcuts 0|1: the measured peak starts over at a cut
 // --hdrcurve N: the HDR curve with preset N (HdrCurve.h, 1..6) at 100 %; without it the curve
 // is off, whatever the registry holds. With --file, the same paused picture is read off the
@@ -1881,6 +1883,44 @@ static int ShowGreying()
 		: "The HDR curve's box is live with Direct3D 11 on Windows 10, its values with the box, and\n"
 		  "nothing else on the page moves with it.");
 	wrong += wrongCurve;
+
+	// The frame generation: its list with Direct3D 11 and render ahead, its rate with the list and
+	// a generator chosen; the hiccup boxes of the Presentation tab only with it off; and nothing
+	// else on the page moves with it.
+	printf("\nThe frame generation\n\n");
+	printf("%-9s %-9s %-9s %-8s %-8s %-8s %-6s\n", "D3D11", "ahead", "frame gen", "list", "rate", "hiccups", "others");
+	int wrongFg = 0;
+	for (const bool bD3D11 : { false, true }) {
+		for (const bool bAhead : { false, true }) {
+			for (const int fg : { (int)FRAMEGEN_Off, (int)FRAMEGEN_Auto, (int)FRAMEGEN_EchoFG }) {
+				Settings_t sets;
+				sets.bUseD3D11 = bD3D11;
+				sets.bDlssRenderAhead = bAhead;
+				sets.iFrameGen = fg;
+				const Greying g = GreyingFor(sets, true, true, false);
+				Settings_t plain = sets;
+				plain.iFrameGen = FRAMEGEN_Off;
+				const Greying p = GreyingFor(plain, true, true, false);
+				const bool bOthersKept = g.bUpscalingList == p.bUpscalingList && g.bDownscalingList == p.bDownscalingList
+					&& g.bSuperRes == p.bSuperRes && g.bChromaList == p.bChromaList && g.bCleaning == p.bCleaning
+					&& g.bDlssSRBox == p.bDlssSRBox && g.bDlaaAfterBox == p.bDlaaAfterBox && g.bHdrCurveBox == p.bHdrCurveBox;
+				const bool bList = bD3D11 && bAhead;
+				const bool bWrong = g.bFrameGenList != bList || g.bFrameGenCap != (bList && fg != FRAMEGEN_Off)
+					|| g.bCadenceSlips != (bList && fg == FRAMEGEN_Off) || !bOthersKept;
+				wrongFg += bWrong;
+				printf("%-9s %-9s %-9s %-8s %-8s %-8s %-6s%s\n", bD3D11 ? "yes" : "no", bAhead ? "on" : "off",
+					fg == FRAMEGEN_Off ? "off" : fg == FRAMEGEN_Auto ? "auto" : "EchoFG",
+					g.bFrameGenList ? "live" : "GREYED", g.bFrameGenCap ? "live" : "GREYED", g.bCadenceSlips ? "live" : "GREYED",
+					bOthersKept ? "kept" : "MOVED", bWrong ? "   <-- WRONG" : "");
+			}
+		}
+	}
+	printf("\n%s\n", wrongFg
+		? "The frame generation's list has to be live with Direct3D 11 and render ahead, its rate with a\n"
+		  "generator chosen, the hiccup boxes only with it off, and nothing else on the page may move with it."
+		: "The frame generation's list is live with Direct3D 11 and render ahead, its rate with a generator\n"
+		  "chosen, the hiccup boxes only with it off, and nothing else on the page moves with it.");
+	wrong += wrongFg;
 	printf("%d failure(s)\n", wrong);
 	return wrong ? 1 : 0;
 }
@@ -2110,6 +2150,13 @@ static Result RunConfig(HMODULE hFilter, HWND hwnd, const Config& config, SIZE s
 		if (g_filmCadence >= 0) {
 			sets.iCadenceSlips = g_filmCadence;
 		}
+		if (g_filmFrameGen >= 0) {
+			sets.iFrameGen = g_filmFrameGen;
+			sets.bFrameGenCapped = g_filmFrameGenCap > 0;
+			if (g_filmFrameGenCap > 0) {
+				sets.iFrameGenCap = g_filmFrameGenCap;
+			}
+		}
 		if (g_filmPeakCuts >= 0) {
 			sets.bSdrPeakSceneCuts = g_filmPeakCuts != 0;
 		}
@@ -2179,6 +2226,10 @@ static Result RunConfig(HMODULE hFilter, HWND hwnd, const Config& config, SIZE s
 		if (g_filmCadence >= 0) {
 			printf("   cadence kept : slips %d, swap chain renewal %d, logo margin %d\n", back.iCadenceSlips,
 				(int)back.bSwapChainRenew, back.iLogoMargin);
+		}
+		// The frame generation, the last fields of Settings_t now.
+		if (g_filmFrameGen >= 0) {
+			printf("   framegen kept: %d, capped %d at %d\n", back.iFrameGen, (int)back.bFrameGenCapped, back.iFrameGenCap);
 		}
 		if (g_filmPeakCuts >= 0) {
 			printf("   peak kept    : start over at a cut %d, dither moving %d\n", (int)back.bSdrPeakSceneCuts,
@@ -3667,6 +3718,10 @@ int wmain(int argc, wchar_t* argv[])
 			g_filmSdrTm = _wtoi(argv[i + 1]);
 		} else if (!wcscmp(argv[i], L"--peakcuts")) {
 			g_filmPeakCuts = _wtoi(argv[i + 1]);
+		} else if (!wcscmp(argv[i], L"--framegen") && i + 1 < argc) {
+			g_filmFrameGen = std::clamp(_wtoi(argv[i + 1]), 0, FRAMEGEN_COUNT - 1);
+		} else if (!wcscmp(argv[i], L"--fgcap") && i + 1 < argc) {
+			g_filmFrameGenCap = std::clamp(_wtoi(argv[i + 1]), 0, FRAMEGEN_CAP_MAX);
 		} else if (!wcscmp(argv[i], L"--cadence")) {
 			g_filmCadence = std::clamp(_wtoi(argv[i + 1]), 0, CADENCE_SLIPS_COUNT - 1);
 		} else if (!wcscmp(argv[i], L"--tosdr")) {

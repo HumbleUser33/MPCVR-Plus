@@ -28,6 +28,7 @@
 #include "Greying.h"
 #include "HostDialogTheme.h"
 #include "../HdrCurve.h"
+#include "../FrameGen/vfg/VfgGenerator.h"
 
 #pragma comment(lib, "uxtheme.lib")
 #pragma comment(lib, "comctl32.lib")
@@ -147,6 +148,7 @@ static const struct {
 	{ CVRSettingsPPage::SECTION_DlssNR,  IDD_SECTION_DLSSNR,  L"DLSS 5 NR"    },
 	{ CVRSettingsPPage::SECTION_Hdr,     IDD_SECTION_HDR,     L"HDR"          },
 	{ CVRSettingsPPage::SECTION_HdrCurve, IDD_SECTION_HDRCURVE, L"HDR curve"  },
+	{ CVRSettingsPPage::SECTION_FrameGen, IDD_SECTION_FRAMEGEN, L"Frame generation" },
 	{ CVRSettingsPPage::SECTION_Present, IDD_SECTION_PRESENT, L"Presentation" },
 	{ CVRSettingsPPage::SECTION_Presets, IDD_SECTION_PRESETS, L"Presets"      },
 };
@@ -637,6 +639,19 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"It costs the GPU about as much as a picture, once every few seconds, and asks for each "
 		"picture earlier while it waits. A frame not ready in time falls back to the plain hiccup. "
 		"Needs Direct3D feature level 11_1." },
+	{ IDC_FRAMEGEN,
+		L"Every refresh of the screen shows the film as it is at that refresh's own moment, a "
+		"picture made between the two drawn around it: a film at 24 fps on a 60Hz screen moves "
+		"evenly, without the 3:2 cadence's judder, and no hiccup is left to place.\n"
+		"Auto: NVIDIA VFG where its runtime is installed and the GPU takes it (RTX 40 and later), "
+		"EchoFG elsewhere. NVIDIA VFG: VFG alone, nothing where it cannot run. EchoFG: on any card.\n"
+		"Nothing is made across a change of shot. A picture with no time to be made shows the drawn "
+		"picture nearer it, and when that comes too often the renderer takes a cheaper model, then "
+		"EchoFG. Each picture is asked for a frame earlier. Needs Direct3D 11 and render ahead." },
+	{ IDC_FRAMEGEN_CAPPED,
+		L"At most this many pictures a second, the largest rate the screen's divides that is not "
+		"above it, each held for as many refreshes: 60 on a 120Hz screen is every second refresh, "
+		"50 asked on 60Hz holds 30. Less for the GPU to make. Unticked, every refresh." },
 	{ IDC_SWAPCHAIN_RENEW,
 		L"A bug in Windows, not in the renderer nor in the NVIDIA driver: after a while at "
 		"23.976Hz (often half an hour), Windows' graphics kernel loses its count of the screen's "
@@ -894,6 +909,15 @@ void CVRSettingsPPage::FillCombos()
 	Combo_AddData(Item(IDC_COMBO_SDRTM), L"Metadata", SDRTM_Metadata);
 	Combo_AddData(Item(IDC_COMBO_SDRTM), L"Measured", SDRTM_Measured);
 
+	// The frame generation: who makes the pictures, and the rates it may be held to.
+	Combo_AddData(Item(IDC_FRAMEGEN), L"Off",                     FRAMEGEN_Off);
+	Combo_AddData(Item(IDC_FRAMEGEN), L"Auto (VFG, else EchoFG)", FRAMEGEN_Auto);
+	Combo_AddData(Item(IDC_FRAMEGEN), L"NVIDIA VFG",              FRAMEGEN_Vfg);
+	Combo_AddData(Item(IDC_FRAMEGEN), L"EchoFG",                  FRAMEGEN_EchoFG);
+	for (const int rate : { 24, 25, 30, 48, 50, 60, 72, 90, 100, 120, 144, 240 }) {
+		Combo_AddData(Item(IDC_FRAMEGEN_CAP), std::to_wstring(rate).c_str(), rate);
+	}
+
 	// Veyra's presets, and the values as typed.
 	Combo_AddData(Item(IDC_HDRCURVE_PRESET), L"Dark lift",       HdrCurve::DarkLift);
 	Combo_AddData(Item(IDC_HDRCURVE_PRESET), L"Highlight guard", HdrCurve::HighlightGuard);
@@ -1073,6 +1097,10 @@ void CVRSettingsPPage::SetControls()
 	SetCheck(IDC_CADENCE_CUT, m_SetsPP.iCadenceSlips != CADENCE_SLIPS_Off);
 	SetCheck(IDC_CADENCE_MADE, m_SetsPP.iCadenceSlips == CADENCE_SLIPS_OnCutOrMade);
 	SetCheck(IDC_SWAPCHAIN_RENEW, m_SetsPP.bSwapChainRenew);
+	Combo_SelectData(Item(IDC_FRAMEGEN), m_SetsPP.iFrameGen);
+	SetCheck(IDC_FRAMEGEN_CAPPED, m_SetsPP.bFrameGenCapped);
+	Combo_SelectData(Item(IDC_FRAMEGEN_CAP), m_SetsPP.iFrameGenCap);
+	ShowFrameGenStatus();
 	Send(IDC_COMBO6, CB_SETCURSEL, m_SetsPP.iResizeStats, 0);
 	Send(IDC_SLIDER8, TBM_SETPOS, TRUE, (LPARAM)(m_SetsPP.iVideoDelay / VIDEO_DELAY_STEP));
 	SetText(IDC_EDIT10, DelayText(m_SetsPP.iVideoDelay).c_str());
@@ -1212,8 +1240,16 @@ void CVRSettingsPPage::EnableControls()
 	// The workarounds are render ahead's: its schedule places the cadence's hiccup and
 	// sees the pictures Windows holds back.
 	Enable(IDC_GROUP_WORKAROUNDS, !bUpstreamTiming);
-	Enable(IDC_CADENCE_CUT, !bUpstreamTiming);
-	Enable(IDC_CADENCE_MADE, !bUpstreamTiming && m_SetsPP.iCadenceSlips != CADENCE_SLIPS_Off);
+	// With the frame generation on, every refresh has its own picture and no hiccup is left.
+	Enable(IDC_CADENCE_CUT, grey.bCadenceSlips);
+	Enable(IDC_CADENCE_MADE, grey.bCadenceSlips && m_SetsPP.iCadenceSlips != CADENCE_SLIPS_Off);
+	for (const int id : { IDC_FRAMEGEN_GROUP, IDC_STATIC_FRAMEGEN, IDC_FRAMEGEN, IDC_FRAMEGEN_STATUS, IDC_STATIC_FRAMEGEN_NOTE }) {
+		Enable(id, grey.bFrameGenList);
+	}
+	Enable(IDC_FRAMEGEN_CAPPED, grey.bFrameGenCap);
+	for (const int id : { IDC_FRAMEGEN_CAP, IDC_STATIC_FRAMEGEN_CAP }) {
+		Enable(id, grey.bFrameGenCap && m_SetsPP.bFrameGenCapped);
+	}
 	Enable(IDC_SWAPCHAIN_RENEW, !bUpstreamTiming);
 
 	// DLSS. The path boxes stay live even when the feature is off, so a wrong path
@@ -1615,6 +1651,7 @@ INT_PTR CVRSettingsPPage::OnSectionMessage(HWND hDlg, UINT uMsg, WPARAM wParam, 
 				{ IDC_CHECK26, &m_SetsPP.bDlssRenderAhead,     true  },
 				{ IDC_CHECK27, &m_SetsPP.bVPReplaceChroma,     true  },
 				{ IDC_SWAPCHAIN_RENEW, &m_SetsPP.bSwapChainRenew, false },
+				{ IDC_FRAMEGEN_CAPPED, &m_SetsPP.bFrameGenCapped, true },
 			};
 			for (const auto& c : checks) {
 				if (nID == c.id) {
@@ -1818,6 +1855,8 @@ INT_PTR CVRSettingsPPage::OnSectionMessage(HWND hDlg, UINT uMsg, WPARAM wParam, 
 				{ IDC_COMBO_DVTM,  &m_SetsPP.iHdrDoviToneMappingType, false },
 				{ IDC_COMBO_SDRTM, &m_SetsPP.iSdrToneMappingType,     true  },
 				{ IDC_DEBLOCK,     &m_SetsPP.iDeblock,                true  },
+				{ IDC_FRAMEGEN,     &m_SetsPP.iFrameGen,              true  },   // the hiccup boxes follow it
+				{ IDC_FRAMEGEN_CAP, &m_SetsPP.iFrameGenCap,           false },
 			};
 			for (const auto& c : byData) {
 				if (nID == c.id) {
@@ -2086,6 +2125,19 @@ void CVRSettingsPPage::SeeCurve(const Settings_t& from)
 	m_curveSeen.iHdrCurvePreset = from.iHdrCurvePreset;
 	m_curveSeen.iHdrCurveStrength = from.iHdrCurveStrength;
 	HdrCurve::StoreValues(m_curveSeen, HdrCurve::ValuesOf(from));
+}
+
+// NVIDIA VFG's runtime is NVIDIA's and never comes with the filter: the page says whether it
+// is where the renderer looks for it.
+void CVRSettingsPPage::ShowFrameGenStatus()
+{
+#ifdef _WIN64
+	const bool bFound = !CVfgGenerator::FindRuntime().empty();
+	SetText(IDC_FRAMEGEN_STATUS, bFound ? L"NVIDIA VFG: its runtime is installed."
+		: L"NVIDIA VFG: its runtime is not installed (a folder nvidia-vfx beside the filter): Auto makes the pictures with EchoFG.");
+#else
+	SetText(IDC_FRAMEGEN_STATUS, L"NVIDIA VFG: in the 64-bit filter only. Auto makes the pictures with EchoFG.");
+#endif
 }
 
 void CVRSettingsPPage::ShowLogoStatus()

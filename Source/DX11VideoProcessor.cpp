@@ -480,8 +480,12 @@ CDX11VideoProcessor::CDX11VideoProcessor(CMpcVideoRenderer* pFilter, const Setti
 	// whatever the setting said: unticked, it stayed off until the next file.
 	m_bDlssRenderAhead     = config.bDlssRenderAhead;
 	m_iCadenceSlips        = config.iCadenceSlips;
-	m_PresentSchedule.SetCadenceSlips(m_iCadenceSlips);
 	m_bSwapChainRenew      = config.bSwapChainRenew;
+	m_iFrameGen            = config.iFrameGen;
+	m_bFrameGenCapped      = config.bFrameGenCapped;
+	m_iFrameGenCap         = config.iFrameGenCap;
+	// With the frame generation every refresh has its own picture: no slip to place.
+	m_PresentSchedule.SetCadenceSlips(m_iFrameGen == FRAMEGEN_Off ? m_iCadenceSlips : CADENCE_SLIPS_Off);
 
 	m_nCurrentAdapter = -1;
 
@@ -5641,7 +5645,20 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 	if (config.iCadenceSlips != m_iCadenceSlips) {
 		// The pictures keep the cadence they have; only where its next slip goes changes.
 		m_iCadenceSlips = config.iCadenceSlips;
-		m_PresentSchedule.SetCadenceSlips(m_iCadenceSlips);
+		m_PresentSchedule.SetCadenceSlips(m_iFrameGen == FRAMEGEN_Off ? m_iCadenceSlips : CADENCE_SLIPS_Off);
+		CadenceReset();
+		UpdateStatsPresent();
+	}
+	if (config.iFrameGen != m_iFrameGen || config.bFrameGenCapped != m_bFrameGenCapped || config.iFrameGenCap != m_iFrameGenCap) {
+		// Another generator is told the frame maker at the next picture, and the schedule takes
+		// the new rate from the picture shown next.
+		if (config.iFrameGen != m_iFrameGen) {
+			m_bMadeGeneratorSet = false;
+		}
+		m_iFrameGen = config.iFrameGen;
+		m_bFrameGenCapped = config.bFrameGenCapped;
+		m_iFrameGenCap = config.iFrameGenCap;
+		m_PresentSchedule.SetCadenceSlips(m_iFrameGen == FRAMEGEN_Off ? m_iCadenceSlips : CADENCE_SLIPS_Off);
 		CadenceReset();
 		UpdateStatsPresent();
 	}

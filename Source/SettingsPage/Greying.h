@@ -65,6 +65,9 @@ struct Greying {
 	bool bDlaaAfterNRBox;    // "Run it after DLSS 5 NR"
 	bool bHdrCurveBox;       // "Adjust the light of HDR pictures"
 	bool bHdrCurveValues;    // its preset, strength and values
+	bool bFrameGenList;      // Frame generation, and its label
+	bool bFrameGenCap;       // its "At most" box and rate
+	bool bCadenceSlips;      // the Presentation tab's two hiccup boxes
 };
 
 inline Greying GreyingFor(const Settings_t& s, bool bWin8, bool bWin10, bool bDoViNow)
@@ -135,5 +138,13 @@ inline Greying GreyingFor(const Settings_t& s, bool bWin8, bool bWin10, bool bDo
 	// and does nothing to one that leaves in SDR.
 	g.bHdrCurveBox = s.bUseD3D11 && bWin10;
 	g.bHdrCurveValues = g.bHdrCurveBox && s.bHdrCurve;
+
+	// The frame generation shows every refresh its own picture, which render ahead's schedule
+	// places, on Direct3D 11. With it on, no cadence slips at all: the two boxes that place
+	// them have nothing to place. They stay render ahead's otherwise, as before.
+	const bool bRenderAhead = s.bUseD3D11 && s.bDlssRenderAhead;
+	g.bFrameGenList = bRenderAhead;
+	g.bFrameGenCap = bRenderAhead && s.iFrameGen != FRAMEGEN_Off;
+	g.bCadenceSlips = bRenderAhead && s.iFrameGen == FRAMEGEN_Off;
 	return g;
 }
