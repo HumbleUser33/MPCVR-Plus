@@ -136,6 +136,26 @@ EchoFG on the film, PSNR of the whole picture; endpoint error over the synthetic
 - **FSR is the only one that knows a cut**: it shows the new shot (28 dB).
 - FRUC is the weakest and among the slowest, in 8 bits only: out.
 
+### VFG's own motion, at other sizes (30 November 2026)
+
+VFG measures its motion on 540 lines. Two variables of the environment its library reads, which
+its documentation does not name, change that: `FGX_FLOW_RESOLUTION` for the low model,
+`FGX_LARGE_FLOW_RESOLUTION` for the medium one (the other one changes nothing of it), so many
+lines, the picture's at most. The high model takes neither. The film one picture in two, PSNR of
+the whole picture and GPU a picture (`--tfggen --fggens vfg`, the variable set):
+
+| Lines | Low, 1080p | Medium, 1080p | Low, 4K | Medium, 4K |
+|---|---|---|---|---|
+| 270 | 37.93, 0.8 ms | 38.33, 1.9 ms | 38.21, 2.3 ms | 38.62, 3.4 ms |
+| 360 | 38.11, 0.9 ms | 38.63, 2.4 ms | 38.38, 2.6 ms | 38.93, 4.0 ms |
+| 540, its own | 38.44, 1.2 ms | 38.85, 4.5 ms | 38.71, 2.7 ms | 39.14, 6.0 ms |
+| 720 | 38.54, 1.8 ms | 38.90, 7.1 ms | 38.81, 3.2 ms | 39.19, 8.6 ms |
+| 1080 | 38.59, 3.5 ms | 38.92, 14.4 ms | 38.87, 4.8 ms | 39.18, 16.0 ms |
+
+They are read as the model is loaded and again as each picture is made: set only while it loads,
+the low model made pictures of nothing like the film (13.9 dB). `--tfgport` has the filter's own
+code change the number in one process, both ways, and finds its own again to the bit.
+
 ### x4 (1080p, the film one picture in four, Combined vectors)
 
 | Generator | at 1/4 | at 2/4 | at 3/4 |

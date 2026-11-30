@@ -127,8 +127,7 @@
 #define OPT_SdrPeakSceneCuts               L"SdrPeakSceneCuts"
 #define OPT_HdrCurveTuneKey                L"HdrCurveTuneKey"
 #define OPT_FrameGen                       L"FrameGen"
-#define OPT_FrameGenCapped                 L"FrameGenCapped"
-#define OPT_FrameGenCap                    L"FrameGenCap"
+#define OPT_FrameGenTarget                 L"FrameGenTarget"
 #define OPT_MotionDlss                     L"MotionForDlss"
 #define OPT_MotionMade                     L"MotionForMade"
 #define OPT_FrameGenVfgQuality             L"FrameGenVfgQuality"
@@ -424,11 +423,8 @@ static void ReadSettings(CRegKey& key, Settings_t& sets)
 	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_FrameGen, dw)) {
 		sets.iFrameGen = discard<int>((int)dw, FRAMEGEN_Off, FRAMEGEN_Off, FRAMEGEN_COUNT - 1);
 	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_FrameGenCapped, dw)) {
-		sets.bFrameGenCapped = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_FrameGenCap, dw)) {
-		sets.iFrameGenCap = discard<int>((int)dw, FRAMEGEN_CAP_DEF, FRAMEGEN_CAP_MIN, FRAMEGEN_CAP_MAX);
+	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_FrameGenTarget, dw)) {
+		sets.iFrameGenTarget = discard<int>((int)dw, FRAMEGEN_TARGET_Screen, FRAMEGEN_TARGET_MIN, FRAMEGEN_TARGET_MAX);
 	}
 	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_MotionDlss, dw)) {
 		sets.iMotionDlss = discard<int>((int)dw, MOTION_DLSS_Cleaned, MOTION_DLSS_Cleaned, MOTION_DLSS_COUNT - 1);
@@ -529,8 +525,7 @@ static void WriteSettings(CRegKey& key, const Settings_t& sets)
 	key.SetDWORDValue(OPT_HdrCurvePeakCap,     sets.iHdrCurvePeakCap);
 	key.SetDWORDValue(OPT_HdrCurveStrength,    sets.iHdrCurveStrength);
 	key.SetDWORDValue(OPT_FrameGen,            sets.iFrameGen);
-	key.SetDWORDValue(OPT_FrameGenCapped,      sets.bFrameGenCapped);
-	key.SetDWORDValue(OPT_FrameGenCap,         sets.iFrameGenCap);
+	key.SetDWORDValue(OPT_FrameGenTarget,      sets.iFrameGenTarget);
 	key.SetDWORDValue(OPT_MotionDlss,          sets.iMotionDlss);
 	key.SetDWORDValue(OPT_MotionMade,          sets.iMotionMade);
 	key.SetDWORDValue(OPT_FrameGenVfgQuality,  sets.iFrameGenVfgQuality);
@@ -1621,6 +1616,13 @@ STDMETHODIMP CMpcVideoRenderer::Run(REFERENCE_TIME rtStart)
 STDMETHODIMP CMpcVideoRenderer::Pause()
 {
 	DLog(L"CMpcVideoRenderer::Pause()");
+
+	// The film starts: the screen in the frame generation's rate first, before the streaming
+	// begins and the graph picks the moment it runs from, and with none of our locks held, as
+	// the mode change sends messages to our own windows.
+	if (m_State == State_Stopped) {
+		m_VideoProcessor->FilmStarts();
+	}
 
 	m_filterState = State_Paused;
 

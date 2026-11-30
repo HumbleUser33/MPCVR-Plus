@@ -436,9 +436,9 @@
 #define IDC_FRAMEGEN_GROUP                 1371
 #define IDC_STATIC_FRAMEGEN                1372
 #define IDC_FRAMEGEN                       1373
-#define IDC_FRAMEGEN_CAPPED                1374
-#define IDC_FRAMEGEN_CAP                   1375
-#define IDC_STATIC_FRAMEGEN_CAP            1376
+#define IDC_STATIC_FRAMEGEN_TARGET         1374
+#define IDC_FRAMEGEN_TARGET                1375
+#define IDC_FRAMEGEN_TARGET_NOTE           1376
 #define IDC_FRAMEGEN_STATUS                1377
 #define IDC_STATIC_FRAMEGEN_NOTE           1378
 // Its motion vectors' group, the last two of that range, then the second band.

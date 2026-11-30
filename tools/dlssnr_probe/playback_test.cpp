@@ -157,7 +157,9 @@ static int g_filmToSdr = -1;      // --tosdr 0|1
 static int g_filmPreferDovi = -1; // --prefdovi 0|1
 static int g_filmCadence = -1;    // --cadence 0..2: where the cadence slips go (CADENCE_SLIPS_*)
 static int g_filmFrameGen = -1;   // --framegen 0..3: the frame generation (FRAMEGEN_*)
-static int g_filmFrameGenCap = 0; // --fgcap N: and at most N pictures a second; 0, every refresh
+static int g_filmFrameGenTarget = 0; // --fgtarget N: at N pictures a second, the screen put in that rate; 0, its own
+static int g_filmFrameGenTargetTo = -1; // --fgtargetto N: and changed to N three seconds in, as Apply does
+static int g_filmFrameGenTo = -1;       // --framegento N: or the frame generation itself
 static int g_filmVfgQuality = -1; // --vfgquality 0..2: NVIDIA VFG's model (FRAMEGEN_VFG_*)
 static int g_filmMotionDlss = -1; // --motiondlss 0|1: the vectors DLSS is given (MOTION_DLSS_*)
 static int g_filmMotionMade = -1; // --motionmade 0..3: what EchoFG's pictures stand on (MOTION_MADE_*)
@@ -236,10 +238,18 @@ static bool SetDisplayHz(int hz)
 	return true;
 }
 
+static unsigned ScreenHz()
+{
+	DEVMODEW now = {};
+	now.dmSize = sizeof(now);
+	return EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &now) ? (unsigned)now.dmDisplayFrequency : 0;
+}
+
 // --playerhz: what a player that switches the display for each film does -- MPC-HC, from its
 // fullscreen options -- once the graph is built and before it runs: the film's rate asked for,
-// with ChangeDisplaySettingsExW and the flag MPC-HC gives it. With the frame generation on the
-// renderer raises it (ScreenRate.h); what the screen is at then is printed. Put back after.
+// with ChangeDisplaySettingsExW and the flag MPC-HC gives it. With a target for the frame
+// generation the renderer gives that instead (ScreenRate.h); what the screen is at then is
+// printed. Put back after.
 static void PlayerSwitchesMode(const int hz)
 {
 	if (!g_bModeChanged) {
@@ -263,10 +273,7 @@ static void PlayerSwitchesMode(const int hz)
 		atexit(RestoreDisplayMode);
 	}
 	Sleep(2500);   // the screen takes its time over a mode change
-	DEVMODEW now = {};
-	now.dmSize = sizeof(now);
-	EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &now);
-	printf("   player's mode: %d Hz asked (%ld), the screen at %lu Hz\n", hz, ret, now.dmDisplayFrequency);
+	printf("   player's mode: %d Hz asked (%ld), the screen at %u Hz\n", hz, ret, ScreenHz());
 }
 static bool g_bGreying = false;        // --greying: the rules alone, without a film
 static std::vector<int> g_hoverIds;     // --hover <id>: put the pointer on it and read the tip
@@ -1944,13 +1951,13 @@ static int ShowGreying()
 					&& g.bSuperRes == p.bSuperRes && g.bChromaList == p.bChromaList && g.bCleaning == p.bCleaning
 					&& g.bDlssSRBox == p.bDlssSRBox && g.bDlaaAfterBox == p.bDlaaAfterBox && g.bHdrCurveBox == p.bHdrCurveBox;
 				const bool bList = bD3D11 && bAhead;
-				const bool bWrong = g.bFrameGenList != bList || g.bFrameGenCap != (bList && fg != FRAMEGEN_Off)
+				const bool bWrong = g.bFrameGenList != bList || g.bFrameGenTarget != (bList && fg != FRAMEGEN_Off)
 					|| g.bFrameGenVfg != (bList && (fg == FRAMEGEN_Auto || fg == FRAMEGEN_Vfg))
 					|| g.bCadenceSlips != (bList && fg == FRAMEGEN_Off) || !bOthersKept;
 				wrongFg += bWrong;
 				printf("%-9s %-9s %-9s %-8s %-8s %-9s %-8s %-6s%s\n", bD3D11 ? "yes" : "no", bAhead ? "on" : "off",
 					fg == FRAMEGEN_Off ? "off" : fg == FRAMEGEN_Auto ? "auto" : fg == FRAMEGEN_Vfg ? "VFG" : "EchoFG",
-					g.bFrameGenList ? "live" : "GREYED", g.bFrameGenCap ? "live" : "GREYED", g.bFrameGenVfg ? "live" : "GREYED",
+					g.bFrameGenList ? "live" : "GREYED", g.bFrameGenTarget ? "live" : "GREYED", g.bFrameGenVfg ? "live" : "GREYED",
 					g.bCadenceSlips ? "live" : "GREYED", bOthersKept ? "kept" : "MOVED", bWrong ? "   <-- WRONG" : "");
 			}
 		}
@@ -1967,7 +1974,8 @@ static int ShowGreying()
 	// The motion vectors: what DLSS is given, with any DLSS step; what EchoFG's pictures stand
 	// on, where EchoFG may make them (the frame generation but NVIDIA VFG alone, or with it off
 	// the hiccups' made pictures), which MeasureMotion and CadenceTakePicture hand it; Optical
-	// Flow's resolution with either; and nothing else on the page moves with them.
+	// Flow's resolution with either, and with NVIDIA VFG, which measures its own motion at it
+	// (CVfgGenerator); and nothing else on the page moves with them.
 	printf("\nThe motion vectors\n\n");
 	printf("%-6s %-6s %-6s %-9s %-8s %-8s %-8s %-11s %-6s\n", "D3D11", "DLSS", "ahead", "frame gen", "hiccups", "DLSS's", "EchoFG's", "resolution", "others");
 	int wrongMotion = 0;
@@ -1993,15 +2001,16 @@ static int ShowGreying()
 						const bool bOthersKept = g.bUpscalingList == p.bUpscalingList && g.bDownscalingList == p.bDownscalingList
 							&& g.bSuperRes == p.bSuperRes && g.bChromaList == p.bChromaList && g.bCleaning == p.bCleaning
 							&& g.bDlssSRBox == p.bDlssSRBox && g.bDlaaAfterBox == p.bDlaaAfterBox && g.bHdrCurveBox == p.bHdrCurveBox
-							&& g.bFrameGenList == p.bFrameGenList && g.bFrameGenCap == p.bFrameGenCap && g.bFrameGenVfg == p.bFrameGenVfg
+							&& g.bFrameGenList == p.bFrameGenList && g.bFrameGenTarget == p.bFrameGenTarget && g.bFrameGenVfg == p.bFrameGenVfg
 							&& g.bCadenceSlips == p.bCadenceSlips
 							&& g.bMotionDlss == p.bMotionDlss && g.bMotionMade == p.bMotionMade && g.bMotionResolution == p.bMotionResolution;
 						const bool bDlss = bD3D11 && dlss != 0;
 						const bool bList = bD3D11 && bAhead;
 						const bool bMade = bList && (fg == FRAMEGEN_Auto || fg == FRAMEGEN_EchoFG
 							|| (fg == FRAMEGEN_Off && slips == CADENCE_SLIPS_OnCutOrMade));
-						const bool bWrong = g.bMotionDlss != bDlss || g.bMotionMade != bMade || g.bMotionResolution != (bDlss || bMade)
-							|| !bOthersKept;
+						const bool bVfg = bList && (fg == FRAMEGEN_Auto || fg == FRAMEGEN_Vfg);
+						const bool bWrong = g.bMotionDlss != bDlss || g.bMotionMade != bMade
+							|| g.bMotionResolution != (bDlss || bMade || bVfg) || !bOthersKept;
 						wrongMotion += bWrong;
 						if (bWrong || (bD3D11 && bAhead)) {
 							printf("%-6s %-6s %-6s %-9s %-8s %-8s %-8s %-11s %-6s%s\n", bD3D11 ? "yes" : "no",
@@ -2018,10 +2027,10 @@ static int ShowGreying()
 	}
 	printf("\n%s\n", wrongMotion
 		? "The vectors DLSS is given have to be live with a DLSS step, EchoFG's where EchoFG may make pictures,\n"
-		  "the resolution with either, and nothing else on the page may move with them."
+		  "the resolution with either or VFG, and nothing else on the page may move with them."
 		: "The vectors DLSS is given are live with a DLSS step, EchoFG's where EchoFG may make pictures, the\n"
-		  "resolution with either, and nothing else on the page moves with them (the rows with Direct3D 11\n"
-		  "and render ahead shown).");
+		  "resolution with either or VFG, and nothing else on the page moves with them (the rows with\n"
+		  "Direct3D 11 and render ahead shown).");
 	wrong += wrongMotion;
 	printf("%d failure(s)\n", wrong);
 	return wrong ? 1 : 0;
@@ -2254,10 +2263,7 @@ static Result RunConfig(HMODULE hFilter, HWND hwnd, const Config& config, SIZE s
 		}
 		if (g_filmFrameGen >= 0) {
 			sets.iFrameGen = g_filmFrameGen;
-			sets.bFrameGenCapped = g_filmFrameGenCap > 0;
-			if (g_filmFrameGenCap > 0) {
-				sets.iFrameGenCap = g_filmFrameGenCap;
-			}
+			sets.iFrameGenTarget = g_filmFrameGenTarget;
 		}
 		if (g_filmVfgQuality >= 0) {
 			sets.iFrameGenVfgQuality = g_filmVfgQuality;
@@ -2346,7 +2352,7 @@ static Result RunConfig(HMODULE hFilter, HWND hwnd, const Config& config, SIZE s
 		}
 		// The frame generation, the last fields of Settings_t now.
 		if (g_filmFrameGen >= 0) {
-			printf("   framegen kept: %d, capped %d at %d\n", back.iFrameGen, (int)back.bFrameGenCapped, back.iFrameGenCap);
+			printf("   framegen kept: %d, target %d\n", back.iFrameGen, back.iFrameGenTarget);
 		}
 		// The motion vectors.
 		if (g_filmMotionDlss >= 0 || g_filmMotionMade >= 0 || g_filmFlowDivider >= 0) {
@@ -2411,7 +2417,15 @@ static Result RunConfig(HMODULE hFilter, HWND hwnd, const Config& config, SIZE s
 	if (g_playerHz > 0) {
 		PlayerSwitchesMode(g_playerHz);
 	}
-	pMC->Run();
+	if (g_filmFile && g_filmFrameGen > 0) {
+		LARGE_INTEGER before;
+		QueryPerformanceCounter(&before);
+		const unsigned hz = ScreenHz();
+		pMC->Run();
+		printf("   screen       : %u Hz before Run, %u Hz as it returned %.1f s later\n", hz, ScreenHz(), SinceMs(before) / 1000.0);
+	} else {
+		pMC->Run();
+	}
 	result.bRan = true;
 
 	// Sessions, features and Optical Flow settle first.
@@ -2664,6 +2678,23 @@ static Result RunConfig(HMODULE hFilter, HWND hwnd, const Config& config, SIZE s
 			moved.iVideoDelay = g_videoDelayTo;
 			pVR->SetSettings(moved);
 			printf("   %4.1f s  -- Video delay changed from %d to %d ms --\n", i / 10.0, g_videoDelay, g_videoDelayTo);
+		}
+		if ((g_filmFrameGenTargetTo >= 0 || g_filmFrameGenTo >= 0) && (i == 30 || i == 70)) {
+			if (i == 30) {
+				Settings_t moved;
+				pVR->GetSettings(moved);
+				if (g_filmFrameGenTargetTo >= 0) {
+					moved.iFrameGenTarget = g_filmFrameGenTargetTo;
+				}
+				if (g_filmFrameGenTo >= 0) {
+					moved.iFrameGen = g_filmFrameGenTo;
+				}
+				printf("   %4.1f s  -- the screen at %u Hz; frame generation %d target %d asked --\n", i / 10.0, ScreenHz(),
+					moved.iFrameGen, moved.iFrameGenTarget);
+				pVR->SetSettings(moved);
+			} else {
+				printf("   %4.1f s  -- the screen at %u Hz --\n", i / 10.0, ScreenHz());
+			}
 		}
 		if (g_nrScaleTo && i == 30) {
 			// Apply on the page: the network starts again at the new size while the film plays.
@@ -3850,8 +3881,12 @@ int wmain(int argc, wchar_t* argv[])
 			g_filmPeakCuts = _wtoi(argv[i + 1]);
 		} else if (!wcscmp(argv[i], L"--framegen") && i + 1 < argc) {
 			g_filmFrameGen = std::clamp(_wtoi(argv[i + 1]), 0, FRAMEGEN_COUNT - 1);
-		} else if (!wcscmp(argv[i], L"--fgcap") && i + 1 < argc) {
-			g_filmFrameGenCap = std::clamp(_wtoi(argv[i + 1]), 0, FRAMEGEN_CAP_MAX);
+		} else if (!wcscmp(argv[i], L"--fgtargetto") && i + 1 < argc) {
+			g_filmFrameGenTargetTo = std::clamp(_wtoi(argv[i + 1]), 0, FRAMEGEN_TARGET_MAX);
+		} else if (!wcscmp(argv[i], L"--framegento") && i + 1 < argc) {
+			g_filmFrameGenTo = std::clamp(_wtoi(argv[i + 1]), 0, FRAMEGEN_COUNT - 1);
+		} else if (!wcscmp(argv[i], L"--fgtarget") && i + 1 < argc) {
+			g_filmFrameGenTarget = std::clamp(_wtoi(argv[i + 1]), 0, FRAMEGEN_TARGET_MAX);
 		} else if (!wcscmp(argv[i], L"--vfgquality") && i + 1 < argc) {
 			g_filmVfgQuality = std::clamp(_wtoi(argv[i + 1]), 0, FRAMEGEN_VFG_COUNT - 1);
 		} else if (!wcscmp(argv[i], L"--motiondlss") && i + 1 < argc) {
@@ -4553,6 +4588,12 @@ int wmain(int argc, wchar_t* argv[])
 			// a PQ-to-SDR correction in front on purpose so the picture is viewable.
 			// Tone mapping and Super Resolution are both invisible to it.
 			wprintf(L"   screen       : %s\n", r.screenLine.c_str());
+		}
+		if (g_filmFile && g_filmFrameGen > 0 && (g_filmFrameGenTarget > 0 || g_filmFrameGenTargetTo > 0)) {
+			// The film closed: the filter puts the screen back three seconds later.
+			const unsigned closed = ScreenHz();
+			Pump(6000);
+			printf("   screen       : %u Hz as the film was closed, %u Hz six seconds later\n", closed, ScreenHz());
 		}
 		if ((g_bAsIs || g_filmFile) && !r.statsAll.empty()) {
 			// Whatever this renderer says about itself: the only way to read a filter

@@ -88,9 +88,9 @@ static LONG WINAPI pNewSetWindowLongADX11(
 	return pOrigSetWindowLongADX11(hWnd, nIndex, dwNewLong);
 }
 
-// The player's display mode at the film's own rate, where the frame generation would have
-// nothing to make, given the fastest one of the same size that holds a whole number of
-// refreshes a picture (ScreenRate.h). A copy of the player's mode is changed, never its own.
+// The display mode a player asks for, at the film's own rate as they do, given the rate the
+// frame generation's target wants instead (ScreenRate.h). A copy of the player's mode is
+// changed, never its own.
 typedef LONG(WINAPI* pChangeDisplaySettingsExW)(
 	_In_opt_ LPCWSTR lpszDeviceName,
 	_In_opt_ DEVMODEW* lpDevMode,
@@ -115,8 +115,8 @@ static LONG WINAPI pNewChangeDisplaySettingsExWDX11(
 		std::vector<BYTE> copy(std::max(bytes, sizeof(DEVMODEW)));
 		memcpy(copy.data(), lpDevMode, bytes);
 		DEVMODEW& mode = *reinterpret_cast<DEVMODEW*>(copy.data());
-		if (ScreenRate::Raise(lpszDeviceName, mode)) {
-			DLog(L"ChangeDisplaySettingsExW() : the player's {} Hz given as {} Hz for the frame generation",
+		if (ScreenRate::OnPlayerCall(lpszDeviceName, mode)) {
+			DLog(L"ChangeDisplaySettingsExW() : the player's {} Hz given as {} Hz, the frame generation's target",
 				lpDevMode->dmDisplayFrequency, mode.dmDisplayFrequency);
 			if (ScreenRate::IsCurrent(lpszDeviceName, mode)) {
 				return DISP_CHANGE_SUCCESSFUL;
@@ -524,11 +524,9 @@ CDX11VideoProcessor::CDX11VideoProcessor(CMpcVideoRenderer* pFilter, const Setti
 	m_iCadenceSlips        = config.iCadenceSlips;
 	m_bSwapChainRenew      = config.bSwapChainRenew;
 	m_iFrameGen            = config.iFrameGen;
-	m_bFrameGenCapped      = config.bFrameGenCapped;
-	m_iFrameGenCap         = config.iFrameGenCap;
+	m_iFrameGenTarget      = config.iFrameGenTarget;
 	m_iFrameGenVfgQuality  = config.iFrameGenVfgQuality;
-	// With the frame generation every refresh has its own picture: no slip to place.
-	m_PresentSchedule.SetCadenceSlips(m_iFrameGen == FRAMEGEN_Off ? m_iCadenceSlips : CADENCE_SLIPS_Off);
+	m_PresentSchedule.SetCadenceSlips(CadenceSlips());
 
 	m_nCurrentAdapter = -1;
 
@@ -555,7 +553,6 @@ CDX11VideoProcessor::CDX11VideoProcessor(CMpcVideoRenderer* pFilter, const Setti
 		ret = HookFunc(&pOrigChangeDisplaySettingsExWDX11, pNewChangeDisplaySettingsExWDX11);
 		DLogIf(!ret, L"CDX11VideoProcessor::CDX11VideoProcessor() : hook for ChangeDisplaySettingsExW() fail");
 	}
-	FgTellScreenRate();
 
 	MH_EnableHook(MH_ALL_HOOKS);
 
@@ -605,7 +602,10 @@ CDX11VideoProcessor::~CDX11VideoProcessor()
 	MH_RemoveHook(SetWindowLongA);
 	if (--g_nChangeDisplayHooked == 0) {
 		MH_RemoveHook(ChangeDisplaySettingsExW);
-		ScreenRate::SetWanted(false, 0, 0);
+		// The film is closed: the screen goes back, in three seconds, unless the next film of a
+		// playlist wants it where it is. A television takes as long over a mode, twice.
+		ScreenRate::Want(0, nullptr, false);
+		ScreenRate::SettleSoon(3000);
 	}
 }
 
@@ -1965,6 +1965,7 @@ HRESULT CDX11VideoProcessor::SetDevice(ID3D11Device *pDevice, ID3D11DeviceContex
 	// One picture waiting is all a renderer that times its own presents needs.
 	if (CComQIPtr<IDXGIDevice1> pDXGIDevice1 = pDXGIDevice.p) {
 		pDXGIDevice1->SetMaximumFrameLatency(1);
+		m_frameLatency = 1;
 	}
 
 	CComPtr<IDXGIAdapter> pDXGIAdapter;
@@ -2204,14 +2205,17 @@ HRESULT CDX11VideoProcessor::InitSwapChain(bool bWindowChanged)
 	// of 517 left out and 44 repeated, against 2 and none. A shader prescaler pays it
 	// too without waiting for anything: FSRCNNX 16 was ready in 39.2 ms and counted late
 	// on every picture, in 17.7 with the third buffer. With nothing heavy in the chain
-	// the two play the same. HDR output keeps upstream's six.
+	// the two play the same. HDR output keeps upstream's six, and the frame generation takes six:
+	// at 100 and 120 Hz it has some of them wait (CPresentSchedule::FrameQueue).
 	// MPCVR_SWAPCHAIN_BUFFERS=n in the environment forces the count, to measure it again.
 	static const UINT s_buffersAsked = [] {
 		wchar_t value[16] = {};
 		const DWORD length = GetEnvironmentVariableW(L"MPCVR_SWAPCHAIN_BUFFERS", value, (DWORD)std::size(value));
 		return (length && length < std::size(value)) ? (UINT)std::clamp(_wtoi(value), 0, 16) : 0u;
 	}();
-	const UINT flipBuffers = s_buffersAsked >= 2 ? s_buffersAsked : (bHdrOutput ? 6u : 3u);
+	const UINT flipBuffers = s_buffersAsked >= 2 ? s_buffersAsked : (bHdrOutput || m_iFrameGen != FRAMEGEN_Off ? 6u : 3u);
+	m_flipBuffers = bFlipModel ? flipBuffers : 0;
+	m_bFlipHdr = bHdrOutput;
 
 	HRESULT hr = S_OK;
 	DXGI_SWAP_CHAIN_DESC1 desc1 = {};
@@ -2494,7 +2498,7 @@ bool CDX11VideoProcessor::ToggleHDR(const DisplayConfig_t& displayConfig, const 
 						 beforeMode.dmPelsWidth, beforeMode.dmPelsHeight, beforeMode.dmDisplayFrequency,
 						 afterMode.dmPelsWidth, afterMode.dmPelsHeight, afterMode.dmDisplayFrequency);
 
-					ScreenRate::OwnCall own;   // the mode it was, not one raised for the frame generation
+					ScreenRate::OwnCall own;   // the mode it was, not the frame generation's
 					auto ret = ChangeDisplaySettingsExW(displayConfig.displayName, &beforeMode, nullptr, CDS_FULLSCREEN, nullptr);
 					DLogIf(DISP_CHANGE_SUCCESSFUL != ret, L"ToggleHDR() : ChangeDisplaySettingsExW() failed with error {}", HR2Str(HRESULT_FROM_WIN32(ret)));
 
@@ -2557,7 +2561,7 @@ BOOL CDX11VideoProcessor::InitMediaType(const CMediaType* pmt)
 
 	m_pFilter->m_FrameStats.SetStartFrameDuration(m_rtAvgTimePerFrame);
 	m_pFilter->m_bValidBuffer = false;
-	FgTellScreenRate();   // the film's rate, which the player's display mode is chosen for next
+	FgWantScreen();   // before the player asks for a display mode of its own
 
 	UINT biWidth  = pBIH->biWidth;
 	UINT biHeight = labs(pBIH->biHeight);
@@ -3948,13 +3952,16 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 			const double drawMs = std::max((double)(tickNow - (long long)tick1) * 1000.0 / GetPreciseTicksPerSecond(),
 				m_RenderAhead.MaxLatencyMs());
 			// What a made picture would take now, with the margin CadencePresentMade allows it.
-			m_PresentSchedule.SetMadeMs(m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade && m_FrameMaker.Ready() ? m_FrameMaker.MadeMs() + 1.0 : 0.0);
+			m_PresentSchedule.SetMadeMs(CadenceSlips() == CADENCE_SLIPS_OnCutOrMade && m_FrameMaker.Ready() ? m_FrameMaker.MadeMs() + 1.0 : 0.0);
 			// The frame generation's frames once the film has settled; Choose's plan until then,
-			// and wherever it has nothing to make.
+			// and wherever it has nothing to make, which the screen's rate says.
 			m_PresentSchedule.SetFrameGeneration(FgEvery());
+			m_PresentSchedule.SetFrameQueueMost((int)m_flipBuffers - 3);   // one shown, one drawn into, one waiting anyhow
+			m_PresentSchedule.SetCadenceSlips(CadenceSlips());
 			nFrames = field ? m_PresentSchedule.ChooseFrames(tickNow, tickDue, frameMs, m_fgFrames, kMaxFrames) : 0;
 			tickPictureDue = tickDue;
 			plan = nFrames > 0 ? m_fgFrames[nFrames - 1] : m_PresentSchedule.Choose(tickNow, tickDue, frameMs, drawMs);
+			SetFrameLatency(nFrames > 0 ? 1 + m_PresentSchedule.FrameQueue() : 1);
 			CadenceUpdateAhead();
 			// A second field belongs to its sample, and the sample is all that can be left out.
 			if (plan.bSkipNext && !m_bDoubleFrames) {
@@ -5737,36 +5744,46 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 		m_RenderAhead.Reset();
 		m_DlssNRTimes.Reset();
 	}
+	bool bScreenWanted = false;   // what the frame generation wants of the screen may have changed
+	bool changeBuffers = false;   // and of the swap chain
 	if (m_bDlssRenderAhead != bRenderAheadBefore) {
 		// So does the step the pictures were keeping, and the line that says how they are timed.
 		m_PresentSchedule.Flush();
 		m_bScheduled = false;
 		UpdateStatsPresent();
-		FgTellScreenRate();
+		bScreenWanted = true;
 	}
 	m_bSwapChainRenew = config.bSwapChainRenew;   // read at the next stuck flip
 	if (config.iCadenceSlips != m_iCadenceSlips) {
 		// The pictures keep the cadence they have; only where its next slip goes changes.
 		m_iCadenceSlips = config.iCadenceSlips;
-		m_PresentSchedule.SetCadenceSlips(m_iFrameGen == FRAMEGEN_Off ? m_iCadenceSlips : CADENCE_SLIPS_Off);
+		m_PresentSchedule.SetCadenceSlips(CadenceSlips());
 		CadenceReset();
 		UpdateStatsPresent();
 	}
-	if (config.iFrameGen != m_iFrameGen || config.bFrameGenCapped != m_bFrameGenCapped || config.iFrameGenCap != m_iFrameGenCap
+	if (config.iFrameGen != m_iFrameGen || config.iFrameGenTarget != m_iFrameGenTarget
 			|| config.iFrameGenVfgQuality != m_iFrameGenVfgQuality) {
 		// Another generator, or VFG's model, is told the frame maker at the next picture, and the
 		// schedule takes the new rate from the picture shown next.
 		if (config.iFrameGen != m_iFrameGen || config.iFrameGenVfgQuality != m_iFrameGenVfgQuality) {
 			m_bMadeGeneratorSet = false;
 		}
+		changeBuffers = (m_iFrameGen == FRAMEGEN_Off) != (config.iFrameGen == FRAMEGEN_Off);
 		m_iFrameGen = config.iFrameGen;
-		m_bFrameGenCapped = config.bFrameGenCapped;
-		m_iFrameGenCap = config.iFrameGenCap;
+		m_iFrameGenTarget = config.iFrameGenTarget;
 		m_iFrameGenVfgQuality = config.iFrameGenVfgQuality;
-		m_PresentSchedule.SetCadenceSlips(m_iFrameGen == FRAMEGEN_Off ? m_iCadenceSlips : CADENCE_SLIPS_Off);
+		m_PresentSchedule.SetCadenceSlips(CadenceSlips());
 		CadenceReset();
 		UpdateStatsPresent();
-		FgTellScreenRate();
+		bScreenWanted = true;
+	}
+	if (bScreenWanted) {
+		// The screen follows at once while a film is open, on a thread of its own: this one holds
+		// the renderer's lock.
+		FgWantScreen();
+		if (m_pFilter->m_filterState != State_Stopped) {
+			ScreenRate::SettleSoon(0);
+		}
 	}
 
 	if (config.iTexFormat != m_iTexFormat) {
@@ -6035,6 +6052,10 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 		if (bCleanVP != m_bCleanVP) {
 			changeVP = true;
 		}
+	}
+
+	if (changeBuffers && m_pDXGISwapChain1 && m_flipBuffers && !m_bFlipHdr) {
+		InitSwapChain(false);   // HDR output's has them already
 	}
 
 	if (changeVP) {
@@ -6309,7 +6330,9 @@ void CDX11VideoProcessor::UpdateStatsPresent()
 				m_strStatsPresent.append(L"\nFrame sync    : a refresh chosen for each picture");
 				// Where the cadence slips (iCadenceSlips), within the 80 columns of the rules: the
 				// pipeline's EchoFG line says why there are no interpolated frames, when there are none.
-				if (m_iCadenceSlips == CADENCE_SLIPS_OnCut || (m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade && m_FrameMaker.Failed())) {
+				if (FgAsked() > 0) {
+					m_strStatsPresent.append(L", hiccups interpolated");
+				} else if (m_iCadenceSlips == CADENCE_SLIPS_OnCut || (m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade && m_FrameMaker.Failed())) {
 					m_strStatsPresent.append(L", hiccups hidden");
 				} else if (m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade) {
 					m_strStatsPresent.append(L", hiccups hidden/interpolated");

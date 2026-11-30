@@ -55,7 +55,7 @@
 class CFrameMaker
 {
 public:
-	static constexpr int kMaxMade = 8;       // pictures made between two drawn ones, at most
+	static constexpr int kMaxMade = 10;      // pictures made between two drawn ones, at most: 24 fps on 240Hz, and a hiccup's
 	static constexpr float kWhiteNits = 203.0f;   // the SDR white an HDR picture is compared and made under
 	enum class Motion { None, Stage, OpticalFlow, EchoStorm, Vfg };
 	enum class Generator { EchoFG, Vfg };
@@ -80,6 +80,9 @@ public:
 	// step down.
 	void SetGenerator(Generator generator, unsigned vfgMode);
 	Generator Wanted() const { return m_wanted; }
+	// The lines VFG measures its motion on, 0 for its own: its model is loaded again for others,
+	// as another model is.
+	void SetVfgFlow(UINT lines);
 	// One step cheaper, when the GPU has no room for what is made: VFG's model one lower, high
 	// to medium to low, then EchoFG. False when nothing is cheaper.
 	bool StepDown();
@@ -154,6 +157,7 @@ private:
 	unsigned m_vfgAsked = CVfgGenerator::Medium;   // the model the settings ask for
 	unsigned m_vfgMode = CVfgGenerator::Medium;    // the one loaded, lower after a step down
 	bool m_bSteppedOffVfg = false;
+	UINT m_vfgFlow = 0;
 	CVfgGenerator m_Vfg;
 	std::thread m_vfgThread;
 	std::atomic<int> m_vfgState = kVfgNone;

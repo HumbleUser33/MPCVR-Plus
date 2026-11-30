@@ -318,6 +318,7 @@ public:
 		bool bBetween = false;
 		bool bFrame = false;       // one of the frame generation's (ChooseFrames): the step is its own
 		float t = 1.0f;            // and where it falls between the last picture (0) and this one (1)
+		int interval = 1;          // the sync interval to give Present (kFgLeadMs)
 		long long refresh = 0;     // the refresh it is for
 		long long tickCall = 0;    // when to call Present
 		long long tickWanted = 0;  // when it would have been called, had the picture come in time
@@ -358,25 +359,73 @@ public:
 	Plan MadePlan(long long tickNow, const Plan& next, double& t) const;
 
 	// Frame generation: every refresh -- or every `every`-th, a rate the screen's divides --
-	// shows the film as it is at that refresh's own moment, a constant delay after it, and
-	// no refresh repeats the one before. The delay is set where the film has settled, the last
-	// picture's own refresh against its time; where a frame lasts a whole number of refreshes
-	// it follows the drift between the film's clock and the screen's, so that the drawn
-	// pictures keep falling on refreshes of their own, and where one more or one less refresh
-	// is owed the pictures made between two take it in their spacing, and nothing slips. 0:
-	// off, the schedule is Choose's alone. Kept across Reset and Flush.
+	// shows the film as it is at that refresh's own moment, a delay after it, and no refresh
+	// repeats the one before. The delay is set where the film has settled, the last picture's
+	// own refresh against its time, and brought back to where the cadence keeps a film if it
+	// started late.
+	//
+	// A film and a screen that nearly fit -- a whole number of refreshes a frame, the 3:2
+	// cadence's 2.5, 30 fps at 50 Hz's 5/3... (kFgNear) -- are held to the fit, so that the drawn
+	// pictures keep refreshes of their own: one refresh in five at 24 fps on 60 Hz. What the
+	// two rates are apart then moves the film against its clock a little every picture, 0.1% for
+	// 23.976 fps on 60 or 120 Hz: the refresh owed for it is the cadence's hiccup, and it is
+	// interpolated. Once the delay is past half a notch (kFgSlip) from where it was set -- a
+	// notch: from one delay that fits to the next, a refresh, half one in a 3:2 cadence -- it
+	// glides one notch back, the film shown kFgGlide slower or faster meanwhile, every refresh
+	// of that stretch a picture made between two drawn ones. Half a second of it every 8.3 s
+	// for 23.976 fps on 60 Hz, and the film never further from its time than that half notch.
+	//
+	// The frames between two pictures need the second drawn, from the moment the render thread has
+	// presented the next to last frame of the interval before: the queue's depth and some
+	// kFgLeadRefreshes to the last moment the first of them can be ready, 39.5 ms at 60 Hz and
+	// half that at 120, where a chain that takes 15 ms to draw has no time left for it. Full
+	// screen in MPC-HC at 120 Hz that frame was shown a refresh late every interval or two, with
+	// the GPU idle a quarter of the time. So the frames are presented earlier, where there is one
+	// for every refresh: kFrameQueue of them wait in the swap chain, each for the refresh after
+	// the one before it (Plan::interval, which counts a refresh left without one), and the render
+	// thread is that much ahead.
+	//
+	// A frame shown on another refresh than its own -- the GPU came late with it, the desktop
+	// missed one, the film started on a burst -- moves every one after it by as much, for as long
+	// as the film plays: they follow one another, and no step is left to call them later. Seen so
+	// for kFgOff frames in a row, as many are left out, or the next held that much longer. Should
+	// they be off again soon, a GPU that cannot do them or a film whose start is not over, twice
+	// as many before the next correction, up to kFgOffMost, until kFgOnTime in a row were right.
+	// It keeps being tried: late, the render thread waits in Present for the frames before to go,
+	// and has that much less time for the picture that made them late. 2 and 3 refreshes late was
+	// as stable as on time, at 120 Hz, for the GPU that kept up once it was put right.
+	//
+	// 0: off, the schedule is Choose's alone. Kept across Reset and Flush.
+	static constexpr double kFgNear = 0.0015;
+	static constexpr double kFgSlip = 0.6;     // notch
+	static constexpr double kFgGlide = 0.02;
+	static constexpr double kFgLeadMs = 39.5;
+	static constexpr double kFgLeadRefreshes = 2.37;
+	static constexpr int kFrameQueueMost = 3;
+	static constexpr int kFgOff = 12;
+	static constexpr int kFgOffMost = 600;
+	static constexpr int kFgOnTime = 150;
 	void SetFrameGeneration(int every);
 	int FrameGeneration() const { return m_fgEvery; }
+	// How many frames may wait in the swap chain beyond the one, which its buffers bound, and how
+	// many do (SetMaximumFrameLatency: one more).
+	void SetFrameQueueMost(int most) { m_fgQueueMost = most < 0 ? 0 : most > kFrameQueueMost ? kFrameQueueMost : most; }
+	int FrameQueue() const;
 	// For the picture with this stamp, once the film has settled: the plans of every refresh
 	// from the last one shown up to it, in order, each with its t (Plan::t) -- 1, this picture
 	// itself; 0, the one before as it was drawn; between, a picture to make. At most max.
 	// 0 when frame generation has nothing to do here (off, not settled, a film at the
 	// screen's rate or faster, a refresh time DXGI has not given): Choose then, for this
-	// picture. A frame whose refresh can no longer be had is left out (FramesLate).
+	// picture. A frame whose refresh can no longer be had is left out, and one for frames that are
+	// shown off their refreshes (FramesLate).
 	int ChooseFrames(long long tickNow, long long tickStamp, double frameMs, Plan* out, int max);
 	double FrameDelayMs() const;   // that delay; 0 until it is set
+	unsigned FrameSlips() const { return m_fgSlips; }   // hiccups interpolated, a notch each
+	// The film and the screen fit closely enough for hiccups to be owed, and often enough to be
+	// seen (kSlipsOften): what the statistics say of them.
+	bool FrameSlipsOwed() const { return m_bFgSlipsOwed; }
 	unsigned FramesMade() const { return m_fgMade; }    // shown, made between two
-	unsigned FramesLate() const { return m_fgLate; }    // left out, their refresh passed
+	unsigned FramesLate() const { return m_fgLate; }    // left out: their refresh passed, or to be on it again
 	// A frame planned as made was shown as the drawn picture nearest it instead: a cut, or no
 	// time to make it.
 	void FrameNotMade() { if (m_sinceFlush >= kSettling) m_fgNotMade++; }
@@ -457,6 +506,7 @@ private:
 		bool bSafe = false;        // called far enough from both refreshes to tell the depth by
 		bool bCounted = false;     // presented once the film had settled: late counts if it is
 		bool bReady = false;       // the GPU had finished it when Present was called
+		bool bFrame = false;       // the frame generation's
 	};
 	// Room for every frame the frame generation presents between two drawn pictures, a few
 	// pictures' worth, while DXGI catches up with what reached the screen.
@@ -496,8 +546,26 @@ private:
 	int m_fgEvery = 0;
 	bool m_bFgLocked = false;      // its delay set since the last flush
 	double m_fgDelta = 0;          // ticks: a refresh shows the film as it was this long before it
-	long long m_fgPhase = 0;       // every > 1: the refreshes it presents on are those of this phase
-	unsigned m_fgMade = 0, m_fgLate = 0, m_fgNotMade = 0;
+	double m_fgHome = 0;           // what it was set to, which it stays within kFgSlip of
+	double m_fgGlide = 0;          // ticks it still has to move: a hiccup being interpolated
+	long long m_fgPhase = 0;       // the refreshes the delay fits on, and with every > 1 is presented on
+	bool m_bFgSlipsOwed = false;
+	int m_fgQueueMost = 0;
+	long long m_fgPrev = 0;        // the refresh of the frame planned last, or of the picture before them
+	// Frames seen on another refresh than their own (FrameSeen): by how many, from which Present
+	// on, and how many of them have it put right; the Presents before m_fgSeenFrom went in before
+	// the last time it was.
+	void FrameSeen(unsigned id, int by);
+	int m_fgOffBy = 0;
+	int m_fgOffRecent[3] = {};
+	unsigned m_fgOffSeen = 0;
+	unsigned m_fgOffFirst = 0, m_fgOffLast = 0;
+	int m_fgOffNeeded = kFgOff;
+	bool m_bFgOnTime = false;
+	unsigned m_fgOnTimeFirst = 0;
+	unsigned m_fgSeenFrom = 0;
+	unsigned m_lastPresentId = 0;
+	unsigned m_fgMade = 0, m_fgLate = 0, m_fgNotMade = 0, m_fgSlips = 0;
 
 	// The pictures' times as the schedule goes by them (kDueGain).
 	bool m_bDue = false;

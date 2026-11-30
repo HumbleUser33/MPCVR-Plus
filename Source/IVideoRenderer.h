@@ -247,11 +247,12 @@ enum : int {
     FRAMEGEN_EchoFG,
     FRAMEGEN_COUNT
 };
-// At most this many pictures a second (Settings_t::iFrameGenCap), the largest rate the
-// screen's divides that is not above it.
-constexpr inline auto FRAMEGEN_CAP_MIN = 24;
-constexpr inline auto FRAMEGEN_CAP_MAX = 240;
-constexpr inline auto FRAMEGEN_CAP_DEF = 60;
+// The pictures a second asked for (Settings_t::iFrameGenTarget): the screen is put in that rate
+// while a film plays, and every refresh has its picture. FRAMEGEN_TARGET_Screen: the rate the
+// screen is in, left alone.
+constexpr inline auto FRAMEGEN_TARGET_Screen = 0;
+constexpr inline auto FRAMEGEN_TARGET_MIN = 24;
+constexpr inline auto FRAMEGEN_TARGET_MAX = 240;
 // NVIDIA VFG's model (Settings_t::iFrameGenVfgQuality), as its SDK numbers them. Against the
 // pictures truly between two of a film at 1080p, on the RTX 4060 (tools/dlssnr_probe/FG_BENCH.md):
 // low 38.44 dB for 1.1 ms of GPU a picture, medium 38.85 for 4.4 ms, high 38.93 for 31.6 ms.
@@ -469,12 +470,11 @@ struct Settings_t {
 	// Kept out of the presets.
 	int  iHdrCurveTuneKey;
 
-	// The frame generation: FRAMEGEN_*, and how often a picture is shown -- every refresh, the
-	// film at that refresh's own moment, or with bFrameGenCapped at most iFrameGenCap a second.
-	// Direct3D 11 and render ahead.
+	// The frame generation: FRAMEGEN_*, and the pictures a second it shows, the film at each
+	// one's own moment: iFrameGenTarget, which the screen is put in, or the screen's own
+	// (FRAMEGEN_TARGET_*). Direct3D 11 and render ahead.
 	int  iFrameGen;
-	bool bFrameGenCapped;
-	int  iFrameGenCap;
+	int  iFrameGenTarget;
 
 	// The motion vectors: what DLSS is given, MOTION_DLSS_*, and what EchoFG's pictures stand
 	// on, MOTION_MADE_*. With iDlssNRFlowDivider, on the frame generation's tab.
@@ -596,8 +596,7 @@ struct Settings_t {
 		iHdrCurveStrength               = 100;
 		iHdrCurveTuneKey                = 0;
 		iFrameGen                       = FRAMEGEN_Off;
-		bFrameGenCapped                 = false;
-		iFrameGenCap                    = FRAMEGEN_CAP_DEF;
+		iFrameGenTarget                 = FRAMEGEN_TARGET_Screen;
 		iMotionDlss                     = MOTION_DLSS_Cleaned;
 		iMotionMade                     = MOTION_MADE_Auto;
 		iFrameGenVfgQuality             = FRAMEGEN_VFG_Medium;

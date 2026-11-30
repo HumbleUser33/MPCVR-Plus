@@ -2947,11 +2947,8 @@ shown as it is; the others, four refreshes of five at 24 fps on 60Hz, are made.
 
 It is a step of the schedule (*A refresh chosen for every picture*), and needs render ahead and the
 flip model. The film first settles as it always did; the delay is then the one it settled on, the
-last picture's refresh against its time. Where a frame lasts a whole number of refreshes -- 25 fps
-at 50Hz, 24 at 120 -- the delay follows the drift between the film's clock and the screen's, so
-that the drawn pictures keep refreshes of their own, and where the drift owes one refresh more or
-less, the pictures between take it in their spacing: nothing slips, and the cadence slips of the
-Presentation tab have nothing left to place.
+last picture's refresh against its time, which the film then stays near (*A film that does not fit
+the screen's rate*, below): the cadence slips of the Presentation tab have nothing left to place.
 
 **Who makes them.** The bench measured every frame generator there is on a film at 1080p and 4K,
 its pictures one in two against the ones truly between (`tools/dlssnr_probe/FG_BENCH.md`, RTX 4060):
@@ -2969,6 +2966,27 @@ window under DLSS 5 NR and DLSS SR, where the drawn picture took 22 ms of GPU, a
 with the low model, 4.5 with the medium and 27.7 with the high: the high one left 192 pictures of
 241 without time, and the renderer took the medium, which missed the first picture of an interval
 by less than half a millisecond, 26 times in 241, and gave way to the low one in turn.
+
+**VFG's own motion** is measured on 540 lines. Its runtime has a setting for that which its
+documentation says nothing of, two variables of the environment it reads as it loads its model and
+as it makes each picture (`FGX_FLOW_RESOLUTION` for the low model, `FGX_LARGE_FLOW_RESOLUTION` for
+the medium one), and *Optical Flow resolution* sets them for as long as VFG is held: the film's
+picture at that fraction, 540 lines at Auto. The high model has one size. On the film of the bench,
+one picture in two (`dlssnr_harness --tfggen`, the variables set; `--tfgport` checks that the
+filter's own code changes it in one process and that its own comes back to the bit):
+
+| Lines | Low, 1080p | GPU | Medium, 1080p | GPU | Low, 4K | GPU | Medium, 4K | GPU |
+|---|---|---|---|---|---|---|---|---|
+| 270 | 37.93 | 0.8 ms | 38.33 | 1.9 ms | 38.21 | 2.3 ms | 38.62 | 3.4 ms |
+| 360 | 38.11 | 0.9 ms | 38.63 | 2.4 ms | 38.38 | 2.6 ms | 38.93 | 4.0 ms |
+| 540, its own | 38.44 | 1.2 ms | 38.85 | 4.5 ms | 38.71 | 2.7 ms | 39.14 | 6.0 ms |
+| 720 | 38.54 | 1.8 ms | 38.90 | 7.1 ms | 38.81 | 3.2 ms | 39.19 | 8.6 ms |
+| 1080 | 38.59 | 3.5 ms | 38.92 | 14.4 ms | 38.87 | 4.8 ms | 39.18 | 16.0 ms |
+
+The medium model on 360 lines is the one between the low and the medium as they come, in what it
+makes and in what it costs. A quarter of a small film's lines is taken too, and makes what it can:
+on 120 lines of the 1080p film 36.12 dB with the low model and 36.31 with the medium, on 60 34.46
+and 34.84.
 
 **Its runtime is NVIDIA's** and never comes with the filter. It is NVIDIA's Video Effects SDK, as
 NVIDIA publishes it for Python: the `nvidia-vfx` package of `pypi.nvidia.com`, a zip whose
@@ -2990,58 +3008,102 @@ then shows the drawn picture nearer its moment, which the bench found better tha
 (28 dB where the best made 16). A picture with no time left to be made before its refresh shows
 the drawn picture nearer it too, and when that comes to one in twenty, the renderer takes VFG's
 model below the one asked for, down to the low one, then EchoFG; the statistics say which makes the
-pictures and which had no time. Each picture is asked for a frame, a refresh and the pictures made
-between earlier, so that it is there before the first refresh after the one before it.
+pictures and which had no time. Each picture is asked for a frame, some two refreshes, the frames
+waiting in the swap chain and a picture's making earlier, so that it is there before the first
+refresh after the one before it.
 
 **Measured**, the test film at 23.976 fps on 60Hz under DLSS 5 NR and DLSS SR, the pacing trace:
 1652 pictures in 27.5 s with EchoFG, one for every refresh, none repeated or dropped, on the screen
 from −5.0 to +1.2 ms of their moment where the 3:2 cadence gave +11.7 to +32.9; with VFG, 1280 in
 21.3 s; capped at 30, 703 in 23.4 s.
 
-*At most N pictures a second* shows only every k-th refresh, the largest rate the screen's divides
-that is not above N, each picture at that refresh's moment: 60 on a 120Hz screen is every second
-refresh; 50 asked on 60Hz holds 30. Less for the GPU to make.
+**The target framerate** is the screen's rate. *Target framerate*, 60 fps for example, puts the
+screen at 60Hz as the film starts, and every refresh has its picture; 120 fps puts it at 120Hz.
+The renderer makes the change itself, whatever the player does about display modes, before the
+film runs; it puts the screen back as it was three seconds after the film is closed, so that the
+next film of a playlist finds it where it wants it, and at once when the frame generation or the
+target is turned off during a film. A player that switches the display mode for each film --
+MPC-HC, from its fullscreen options, asks for 24Hz for a 24 fps film once the film is open -- is
+given the target's rate instead, so that the screen is switched once; with the frame generation
+turned off during the film the screen goes to the mode the player had asked for. Where the screen
+has no such mode it is put in its slowest multiple, each picture held as many refreshes (30 on a
+monitor of 60Hz, every second one), and where it has none of those either it is left as it is and
+every refresh has its picture: the tab says which beside the list. A film faster than the target
+leaves the screen alone. *Screen's own*, the default, never touches it. A target that is too much
+for the GPU makes the picture stutter: choose a lower one. The change takes 0.5 s to 120Hz and 1.1 s
+to 24Hz on the machine here, the film waiting for it.
+
+**A film that does not fit the screen's rate** -- 23.976 fps on 60Hz, 29.97 on 60, 23.976 on
+120 -- owes it a refresh now and then, the cadence's hiccup (*Cadence slips*), and it is
+interpolated. The film and the screen are held to the rate that would fit, 24 fps on 60Hz, so
+that the drawn pictures keep refreshes of their own, one in five; the film moves 0.1% against its
+clock meanwhile, and once it is past half a notch -- a notch is what takes it from one fit to the
+next, a refresh, half one in a 3:2 cadence -- it glides a notch back, shown 2% slower over half a
+second or so, every refresh of that stretch a picture made between two drawn ones. Every 8.3 s
+for 23.976 fps on 60 or 120Hz. Nothing is seen of it, and the film stays with its sound. Where
+the two do not come near a fit, 24 fps at 50Hz, each refresh is simply of its own instant and
+nothing is owed. `dlssnr_harness --tcadence` plays five minutes of thirty-four pairs of a film and
+a screen through the schedule, 24 to 240Hz, each check of it a frame for every refresh, none
+late, the film within a notch of its time and as many hiccups as the two rates owe. The first
+version of the frame generation drew the film towards the fit and never gave the refresh back:
+29.97 fps on 60Hz, 23.976 on 120 and the like left their sound by a millisecond a second there,
+138 and 124 ms by the time pictures began to be lost. The film strays 17 and 8.6 ms in all on the
+same two now.
 
 **On a screen at the film's own rate nothing is made**: every refresh already shows a picture of its
 own. The frame generation then stands aside: no motion is measured for it, no picture kept, no
 model loaded, no sample asked for earlier, and the statistics' *Frame gen* line says *nothing to
-make* with the two rates. Measured in a window under DLSS 5 NR and DLSS SR, EchoFG, 12 s each: a
-test film at 25 fps made 1041 pictures and left 10 at 60Hz, made 475 and left 4 at 50Hz, and at
-25Hz said *nothing to make*, its *Motion* step measuring for the stabilizer alone; one at 24 fps
-made 930 and left 6 at 60Hz; none late, none repeated or dropped.
+make* with the two rates. A hiccup owed there -- the target 24 and a 23.976 fps film, one every
+42 s -- is interpolated too, as *Otherwise, show an interpolated frame* does it, whatever the
+Presentation tab's two boxes say.
 
-**So a player's display mode at the film's own rate is raised.** A player that switches the display
-mode for each film asks for that rate -- MPC-HC, from its fullscreen options, asks for 24Hz for a
-24 fps film and 25Hz for a 25 fps one, once the film is open and before it plays. With the frame
-generation on, the renderer gives that call the fastest mode of the same size that holds a whole
-number of refreshes a picture: 120Hz for 24 fps, 100 for 25, 119 for 23.976 and 29.97. A whole
-number first, because the pictures drawn then keep refreshes of their own and the film does not
-judder should the frame generation be turned off; then the most pictures a second held, *At most*
-counted (with 60: 120Hz for 24 fps, 60 held; 50Hz for 25, which holds as many as 100 would); then
-the slower screen. A screen with no such mode is given the fastest that leaves something to make,
-60Hz for 24 fps. A mode that already leaves something to make -- 60Hz asked for 24 fps -- is the
-player's, as is every mode with the frame generation off. The screen changes once, when the player
-changes it, and the mode the player puts back as it leaves full screen is its own: the renderer
-changes no mode by itself. The statistics say it under *Frame gen* (*screen: the player asked for
-24 Hz, given 120 Hz*), and the pacing trace's swap chain note. A screen left at the film's rate by
-other means, or the frame generation turned on during a film, still makes nothing until the next
-film the player switches for.
+**At 100 and 120Hz some frames wait in the swap chain.** The pictures made between two drawn ones
+need the second drawn, and the render thread is free to draw it once it has presented the next to
+last frame of the interval before: the frame held back leaves it 2.37 refreshes to the last moment
+the first of them can be ready, 39.5 ms at 60Hz and under 20 at 120. Full screen in the MPC-HC copy,
+at 4K with the machine's own settings (FSRCNNX 16 AR, RTX Video HDR), that first frame came a refresh
+late in nearly every interval and every frame after it with it; put back on its time it was late
+again at the next one, 31 refreshes of 2065 without a frame of their own at 120Hz and 28 of 1708 at
+100Hz. Two things gave it the time. Where every refresh has a frame they are presented earlier, two
+of them waiting at 100 and 120Hz, three at 144 and more, each told how many refreshes after the one
+before it (`Present`'s sync interval): the time of 60Hz, or near it, at every rate. And each picture
+is made once the one before has been presented: the GPU does them in the order they are asked for,
+and with all of them made first the first waited for the last, 17 ms of drawing and five times 4.
+The swap chain has six buffers with the frame generation on.
 
-Measured with `playback_test --playerhz`, which asks for the rate as MPC-HC does once the graph is
-built, in a 1280x720 window under DLSS 5 NR and DLSS SR, EchoFG, 12 s: a 25 fps test film asking
-for 25Hz was given 100Hz and made 474 pictures, and with *At most 60* was given 50Hz and made 473,
-leaving 4; a 24 fps one asking for 23Hz was given 120Hz and made 1156; with the frame generation off
-the 25Hz asked for stayed, and 60Hz asked for stayed. In the real MPC-HC, its fullscreen display
-modes switched on, the 24 fps film in full screen at 4K, EchoFG, *At most 60*: its 24Hz given as
-120Hz, one mode change, 1143 pictures in 19.0 s of which 909 made, on the screen a median 1.5 ms
-before their moment and at most 0.5 ms after it, 1139 of them one refresh after their Present; two
-repeated and one left out in the first 0.3 s.
+Full screen in the copy since, the refreshes DXGI gives the frames over 20 s:
 
-At 100 and 120Hz a picture that takes long to draw leaves the first picture made after it little
-time: the frame held back gives it 2.37 refreshes, under 20 ms at 120Hz. Under DLSS 5 NR and DLSS SR
-in the bench's window, the drawn picture taking 22 ms of GPU, that first picture had no time in
-nearly every interval -- 475 times at 120Hz, 480 at 100Hz -- and showed the drawn picture nearer
-it, while the others were made.
+| Film | Target | Refreshes with a frame of their own | The film against its time |
+|---|---|---|---|
+| 24 fps | 60 | 1019 of 1019 | 2.7 to 3.0 ms after |
+| 24 fps | 120 | 2380 of 2380 | 4.0 to 3.6 ms before |
+| 25 fps | 100 | 1900 of 1900 | 3.4 to 3.8 ms after |
+| 25 fps | 120 | 2324 of 2330 | 0.5 ms before to 8.2 after |
+| 23.976 fps | 60 | 1195 of 1195 | 3.4 ms before to 5.3 after |
+| 23.976 fps | 120 | 2748 of 2748 | 6.1 ms before to 2.6 after |
+
+The 25 fps film at 120Hz is as far as the GPU goes there: busy 75 to 93% of the time, and every 2.6 s
+some pictures of that film take it more than 30 ms, which shows as a repeat and a frame left out. In
+the bench's window under DLSS 5 NR and DLSS SR, the drawn picture taking 22 ms of GPU, the first
+picture of an interval had no time 475 times at 120Hz and 480 at 100Hz in 12 s; since, 21 and 6 in
+the whole run, as the film starts and starts again after a pause.
+
+**A frame shown on another refresh than its own** moves every one after it by as much, as each
+follows the one before: the screen in another mode as the film starts, or a refresh the desktop
+misses, left every frame a refresh late for as long as the film played -- 16.7 ms at 60Hz -- and the
+render thread waiting in every `Present`, 2401 of 2560 of them at 120Hz. Seen so for a tenth of a
+second or two, as many frames are left out, and the film is back on its time; should the GPU be the
+one that cannot, it is tried less often, down to every five seconds at 120Hz, and the film is that
+refresh late between. `dlssnr_harness --tcadence` plays both. A film that starts late, the screen
+having changed mode under it, is brought back to its time the way a hiccup is, 2% at a time.
+
+**Measured**, the target and the screen, the bench's window on an HDR desktop, EchoFG, the frames
+counted on the refreshes DXGI gives them: every target from 24 to 120Hz put the screen in its rate
+before the film ran and back after it was closed, and the player's own 24 and 25Hz were given as 60,
+100 or 120. The test film at 23.976 fps was shown on every refresh for a minute at 60 and 120Hz with
+seven hiccups interpolated on the way, one every 8.3 s, none late: from its moment to 7.2 ms after at
+60Hz (5 and 95%), 4.3 before to 3.1 after at 120. At the target 24 it owed two in 70 s, both hidden on
+a change of shot. VFG's medium model took 3.9 ms a picture, and 2.1 with its motion on 360 lines.
 
 ### Optical Flow, once
 
@@ -3065,7 +3127,8 @@ every step at once: *Optical Flow resolution*, which was DLSS 5 NR's own until t
 fraction of the film's picture; *Given to DLSS*, the vectors DLSS 5 NR's network, DLSS SR and the
 DLAA after scaling take, cleaned or raw (raw ones leave the picture on a cut as the cleaned ones
 do, through `ps_motion_view.hlsl`); and *EchoFG stands on*, the frame generation's and the hiccups'
-made pictures. The stabilizer always takes the raw vectors, and VFG none.
+made pictures. The stabilizer always takes the raw vectors, and VFG none: it measures its own, at
+*Optical Flow resolution* too.
 
 What else the motion could be was measured before the list was made (`dlssnr_harness --tfgmotion
 --fgvariants`, RTX 4060, the film of *Frame generation* one picture in two and in four, EchoFG
@@ -3279,10 +3342,10 @@ See *Frame generation*. Direct3D 11 and render ahead.
 
 | Setting | Default | What it does |
 |---|---|---|
-| Pictures made by | Off | *Auto*: NVIDIA VFG where its runtime is installed and the GPU takes it, EchoFG elsewhere. *NVIDIA VFG*: VFG alone, nothing where it cannot run. *EchoFG*: on any card. With any of them on, the Presentation tab's two hiccup boxes are greyed: no hiccup is left to place. Registry `FrameGen` |
+| Pictures made by | Off | *Auto*: NVIDIA VFG where its runtime is installed and the GPU takes it, EchoFG elsewhere. *NVIDIA VFG*: VFG alone, nothing where it cannot run. *EchoFG*: on any card. With any of them on, the Presentation tab's two hiccup boxes are greyed: the hiccups are interpolated. Registry `FrameGen` |
 | VFG model | Medium | *Low*, *Medium*, *High*: NVIDIA VFG's model, with *Auto* or *NVIDIA VFG*; 64-bit only. On the film at 1080p, RTX 4060: 38.44 dB for 1.1 ms of GPU a picture, 38.85 for 4.4 ms, 38.93 for 31.6 ms. When the GPU has no time for it, the renderer takes the one below, then EchoFG, and the statistics say so. Registry `FrameGenVfgQuality` |
-| At most | off, 60 | Unticked, every refresh. Ticked, at most this many pictures a second, the largest rate the screen's divides that is not above it. Registry `FrameGenCapped`, `FrameGenCap` |
-| Motion vectors: Optical Flow resolution | Auto | 1/4, 1/3, 1/2, 2/3, Full or Auto: the fraction of the film's picture Optical Flow measures the motion on, once a picture, for DLSS 5 NR, DLSS SR, the DLAA after scaling and EchoFG. Auto is as fine as the finest of those that run asks for (*Optical Flow, once*). Was DLSS 5 NR's own, on its working picture; the saved value is kept and means the film's picture now. Applies on the next picture. Registry `DlssNRFlowDivider` |
+| Target framerate | Screen's own | 24 to 240 fps: the screen is put in that rate as the film starts and back three seconds after it is closed, and every refresh has its picture; a display mode the player asks for meanwhile is given that rate instead. A screen without it: its slowest multiple, or left as it is. *Screen's own* leaves it alone. Registry `FrameGenTarget`, 0 for the screen's own |
+| Motion vectors: Optical Flow resolution | Auto | 1/4, 1/3, 1/2, 2/3, Full or Auto: the fraction of the film's picture Optical Flow measures the motion on, once a picture, for DLSS 5 NR, DLSS SR, the DLAA after scaling and EchoFG, and that NVIDIA VFG's low and medium models measure their own on. Auto is as fine as the finest of those that run asks for (*Optical Flow, once*), and VFG's 540 lines. Was DLSS 5 NR's own, on its working picture; the saved value is kept and means the film's picture now. Applies on the next picture. Registry `DlssNRFlowDivider` |
 | Motion vectors: Given to DLSS | Cleaned | *Cleaned*: each block drawn to the picture's global motion within its noise, the moving ones steadied. *Raw*: Optical Flow as it comes, which made DLSS SR shimmer more (*DLSS Super Resolution*). For DLSS 5 NR's network, DLSS SR and the DLAA after scaling; both leave the picture on a cut for DLSS SR. Registry `MotionForDlss` |
 | Motion vectors: EchoFG stands on | Auto | *Auto*: Optical Flow raw where it runs, EchoStorm elsewhere. *Optical Flow, raw*, *Optical Flow, cleaned*, *EchoStorm*. For the frame generation's and the hiccups' made pictures; NVIDIA VFG measures its own. Registry `MotionForMade` |
 
@@ -3400,7 +3463,7 @@ steps work in.
 | DLAA | *Apply DLAA after scaling*: DLSS's DLAA at the size the picture is shown at, its mode and preset, with where its vectors come from as *motion* under it. Before DLSS 5 NR after the upscaling, or after it with *Run it after DLSS 5 NR*. Asked for and not running, it says why |
 | Finish | What runs at the size the picture is shown at: a correction, the tone mapping, the sharpening and its level, the player's shaders, the dither |
 | Cadence | With *Hide the 60Hz hiccup on scene changes*: the picture copied out of the back buffer and measured for a scene change, every picture while a hiccup may come. Under it, *EchoFG* is the interpolated frame (*Otherwise, show an interpolated frame*): the median of its last five times on the GPU, each brought to the GPU's clock of the moment, which decides whether one is made, and not in the total, since it is made every few seconds and not for every picture |
-| Frame gen | With *Frame generation*: who makes the pictures (VFG and its model, the one asked for when it had no time, or EchoFG and why not VFG), the rate held, and what a picture made costs the GPU, not in the total. Under it, how many were made, how many a cut or the time left had shown as the drawn picture nearer them, how many were late, and how far behind each refresh the film is shown; and *screen*, the player's display mode at the film's rate and the one it was given instead, while the screen is in it. On a screen no faster than the film, *nothing to make* and the two rates |
+| Frame gen | With *Frame generation*: who makes the pictures (VFG and its model, the one asked for when it had no time, the lines its motion is measured on when they are not its own, or EchoFG and why not VFG), the target, *every refresh* without one or *no N Hz mode* on a screen that has none for it, and what a picture made costs the GPU, not in the total. Under it, how many were made, how many a cut or the time left had shown as the drawn picture nearer them, how many were left out, and how long after its time the film is shown on each refresh; and *screen*, the display mode the player asked for and was given the target's rate instead of. On a screen no faster than the film, *nothing to make* and the two rates |
 
 Each time is the mean of the last 32 pictures, measured on the GPU with timestamps read back
 later, never waited for, and only while the statistics are shown. A step whose text does not
@@ -3449,7 +3512,9 @@ as they change:
   not finished by its refresh: shown, it would have come a refresh late and made it worse, so it
   was left out (`too late`). The others had no time to be made at all. With *Otherwise, show
   an interpolated frame* unticked there are no interpolated ones:
-  `Hiccups : 9 on scene changes, 1 interpolated, 1 visible`.
+  `Hiccups : 9 on scene changes, 1 interpolated, 1 visible`. With the frame generation making
+  pictures, how many of them it interpolated, none of them ever visible (*A film that does not
+  fit the screen's rate*), or `none owed at this rate`.
 - *Frames*: the samples received, those the renderer left undrawn for coming too late, the
   second fields of a deinterlaced picture left out, and the pictures that failed; *turns lost*
   and *turns late* when a picture's turn in the renderer was taken away or came late, the
@@ -3924,9 +3989,9 @@ playback_test.exe --toggle --file <mkv> --seek 1740   a real film, split and dec
 playback_test.exe --file <film> --cadence N   the cadence slips: 0 where they fall, 1 on a cut, 2 else made
 playback_test.exe --file <film> --peakcuts 0|1   the measured peak starts over at a cut or not (pacing_report.py --peak)
 playback_test.exe --nrscale 70 --nrscaleto 100   DLSS 5 NR's working size, and another taken while it plays
-playback_test.exe --file <film> --framegen N --fgcap N   the frame generation (0 off .. 3 EchoFG), at most N pictures a second
+playback_test.exe --file <film> --framegen N --fgtarget N   the frame generation (0 off .. 3 EchoFG), the screen put at N Hz for it
 playback_test.exe --file <film> --framegen 2 --vfgquality N   NVIDIA VFG's model, 0 low .. 2 high (--hz N: the screen at N Hz for the run)
-playback_test.exe --file <film> --framegen 3 --playerhz N   N Hz asked for as a player does, the graph built: the mode the renderer gave, put back after
+playback_test.exe --file <film> --framegen 3 --fgtarget 60 --playerhz N   N Hz asked for as a player does, the graph built: the mode the renderer gave, put back after
 playback_test.exe --file <film> --motiondlss N --motionmade N --flowdivider N   the motion vectors: DLSS's, EchoFG's, Optical Flow's resolution (--nrstab N: the stabilizer)
 dlssnr_harness.exe --tfgmotion --fgvariants   Optical Flow run otherwise and the combined vectors, on the scenes and EchoFG on the film
 playback_test.exe --filter <ax>   any of the above with another build of the x64 filter

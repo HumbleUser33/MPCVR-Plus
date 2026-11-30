@@ -596,6 +596,10 @@ private:
 	// it once in a long while, placed on a scene cut, or shown as a picture made between
 	// two (CPresentSchedule::SetCadenceSlips, DX11VideoProcessorCadence.cpp).
 	int m_iCadenceSlips = CADENCE_SLIPS_Off;   // user setting
+	// The one in force: the setting's; with the frame generation on, none where it makes pictures,
+	// its schedule interpolating the hiccups itself (CPresentSchedule::ChooseFrames), and the
+	// interpolated ones where the screen is at the film's own rate, whatever the setting.
+	int CadenceSlips() const;
 	bool m_bSwapChainRenew = true;             // user setting: RenewSwapChainIfStuck may rebuild it
 	// The pictures made between two drawn ones: the last two finished pictures and what is
 	// made from them (Source/FrameGen/FrameMaker.h).
@@ -615,19 +619,19 @@ private:
 
 	// Frame generation: every refresh, or every k-th, shows the film at its own moment
 	// (CPresentSchedule::ChooseFrames, DX11VideoProcessorCadence.cpp). FgAsked: what the settings
-	// ask for, 0 off, 1 every refresh, k the rate asked for at most, the largest the screen's
-	// divides. FgEvery: the same, and 0 where there is nothing to make (FgNothingBetween).
+	// ask for, 0 off, 1 every refresh, k where the screen's rate is k times the target.
+	// FgEvery: the same, and 0 where there is nothing to make (FgNothingBetween).
 	int FgAsked() const;
 	int FgEvery() const;
 	// No refresh between two pictures of the film at that rate: a player that puts the screen at
 	// the film's own rate, 24 fps on 24Hz.
 	bool FgNothingBetween(int every) const;
-	// What the player's display mode at the film's own rate is raised to depends on: the frame
-	// generation on or off, its "at most", the film's rate (ScreenRate.h). Told as they change.
-	void FgTellScreenRate();
+	// The rate the screen is wanted in, told as the settings and the film change (ScreenRate.h);
+	// the screen itself is put there as the film starts (FilmStarts), or as a setting is changed
+	// while one plays.
+	void FgWantScreen();
 	int  m_iFrameGen = FRAMEGEN_Off;           // user settings
-	bool m_bFrameGenCapped = false;
-	int  m_iFrameGenCap = FRAMEGEN_CAP_DEF;
+	int  m_iFrameGenTarget = FRAMEGEN_TARGET_Screen;
 	int  m_iFrameGenVfgQuality = FRAMEGEN_VFG_Medium;
 	CFrameMaker::Generator FgGenerator() const;   // the generator the setting asks the frame maker for
 	static constexpr int kMaxFrames = CFrameMaker::kMaxMade + 1;
@@ -646,6 +650,12 @@ private:
 	void FgCompose(ID3D11Texture2D* pTarget, const CPresentSchedule::Plan& f, int madeIndex, ID3D11Texture2D* pDrawn, REFERENCE_TIME rt);
 	// The back buffer presented for f, on its refresh, and the next one taken.
 	bool FgPresent(const CPresentSchedule::Plan& f, CComPtr<ID3D11Texture2D>& pBackBuffer, bool bTrace, CPacingTrace::Picture row);
+	// How many pictures may wait for a refresh: one, and the frames the frame generation keeps
+	// ahead (CPresentSchedule::FrameQueue).
+	void SetFrameLatency(UINT frames);
+	UINT m_frameLatency = 1;
+	UINT m_flipBuffers = 0;                    // the flip model's, of this swap chain,
+	bool m_bFlipHdr = false;                   // made for HDR output
 	Tex2D_t m_TexFgDraw;                       // the picture drawn beside the back buffer, which holds the held frame
 	Tex2D_t m_TexFgHeld;                       // the last frame of the last interval, composed
 	bool m_bFgHeld = false;
@@ -872,6 +882,7 @@ public:
 
 	// Settings
 	void Configure(const Settings_t& config) override;
+	void FilmStarts() override;
 
 	void SetRotation(int value) override;
 	void SetStereo3dTransform(int value) override;

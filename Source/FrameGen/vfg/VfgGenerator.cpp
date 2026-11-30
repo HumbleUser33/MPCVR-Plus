@@ -48,6 +48,36 @@ std::wstring Environment(const wchar_t* name)
 	return s;
 }
 
+// The lines VFG measures its motion on, in the environment (the class's note), 0 putting back what
+// was there. It reads them with the C runtime's getenv, of the runtime in Windows: the filter's own,
+// linked in, keeps another environment, and SetEnvironmentVariable reaches neither. It reads them
+// as its model is loaded and again as each picture is made: taken back between the two, its low
+// model made pictures of nothing like the film (harness --tfgport), so they stay until another
+// number is asked for or VFG is let go.
+void PutFlowLines(const UINT lines)
+{
+	static constexpr const char* kNames[2] = { "FGX_FLOW_RESOLUTION", "FGX_LARGE_FLOW_RESOLUTION" };
+	static std::string s_before[2];
+	static bool s_bPut = false;
+	const HMODULE hCrt = lines || s_bPut ? GetModuleHandleW(L"ucrtbase.dll") : nullptr;
+	if (!hCrt) {
+		return;
+	}
+	const auto put = reinterpret_cast<int (__cdecl*)(const char*, const char*)>(GetProcAddress(hCrt, "_putenv_s"));
+	const auto get = reinterpret_cast<char* (__cdecl*)(const char*)>(GetProcAddress(hCrt, "getenv"));
+	if (!put || !get) {
+		return;
+	}
+	for (int i = 0; i < 2; i++) {
+		if (!s_bPut) {
+			const char* before = get(kNames[i]);
+			s_before[i] = before ? before : "";
+		}
+		put(kNames[i], lines ? std::to_string(lines).c_str() : s_before[i].c_str());   // "" takes it out
+	}
+	s_bPut = lines > 0;
+}
+
 } // namespace
 
 // MPCVR_VFX_DIR, for the measuring tools, names a folder of its own; then the folder
@@ -247,6 +277,7 @@ void CVfgGenerator::Release()
 			cuDevicePrimaryCtxRelease(m_device);
 			m_ctx = nullptr;
 		}
+		PutFlowLines(0);
 	}
 	m_registered.clear();
 	m_bTimed = false;
@@ -254,15 +285,16 @@ void CVfgGenerator::Release()
 	// in one process well, and a second Init finds them where they are.
 }
 
-bool CVfgGenerator::Ensure(const UINT w, const UINT h, const DXGI_FORMAT format, const unsigned mode)
+bool CVfgGenerator::Ensure(const UINT w, const UINT h, const DXGI_FORMAT format, const unsigned mode, const UINT flowLines)
 {
 	if (!m_ctx) {
 		return false;
 	}
-	if (m_effect && w == m_w && h == m_h && format == m_format && mode == m_mode) {
+	if (m_effect && w == m_w && h == m_h && format == m_format && mode == m_mode && flowLines == m_flowLines) {
 		return true;
 	}
 	ReleaseEffect();
+	PutFlowLines(flowLines);
 	int pixelFormat = 0, componentType = 0;
 	unsigned char layout = 0;
 	if (format == DXGI_FORMAT_R10G10B10A2_UNORM) {
@@ -306,6 +338,7 @@ bool CVfgGenerator::Ensure(const UINT w, const UINT h, const DXGI_FORMAT format,
 	m_h = h;
 	m_format = format;
 	m_mode = mode;
+	m_flowLines = flowLines;
 	return true;
 }
 

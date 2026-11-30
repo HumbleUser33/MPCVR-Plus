@@ -41,6 +41,12 @@
 // Direct3D 11 was asked to do with them before, the unmap makes Direct3D 11 wait for CUDA.
 //
 // Its own test for a cut is off: the renderer decides, and makes nothing across one.
+//
+// It measures the motion itself, on a picture of 540 lines. Its runtime lets that be chosen, and
+// its documentation says nothing of it: two variables of the environment, FGX_FLOW_RESOLUTION for
+// the low model and FGX_LARGE_FLOW_RESOLUTION for the medium one, so many lines, the picture's own
+// at most. The high model has one size. They are put for as long as VFG is held (harness
+// --tfgport says they are taken, and that its own number comes back to the bit).
 
 class CVfgGenerator
 {
@@ -60,9 +66,9 @@ public:
 	bool IsReady() const { return m_ctx != nullptr; }
 
 	// The effect for pictures of w x h in format (B8G8R8A8, R8G8B8A8 or R10G10B10A2) and this
-	// model, made and loaded when it is not; false when it cannot be. Loading the model takes
-	// the time LoadMs() says, once.
-	bool Ensure(UINT w, UINT h, DXGI_FORMAT format, unsigned mode);
+	// model, its motion measured on flowLines lines (0: its own 540), made and loaded when it is
+	// not; false when it cannot be. Loading the model takes the time LoadMs() says, once.
+	bool Ensure(UINT w, UINT h, DXGI_FORMAT format, unsigned mode, UINT flowLines = 0);
 	double LoadMs() const { return m_loadMs; }
 
 	// The picture at t in (0, 1) between pBefore (0) and pNow (1), w x h in the format above,
@@ -128,6 +134,7 @@ private:
 	UINT m_w = 0, m_h = 0;
 	DXGI_FORMAT m_format = DXGI_FORMAT_UNKNOWN;
 	unsigned m_mode = Medium;
+	UINT m_flowLines = 0;
 	double m_loadMs = 0;
 	std::map<ID3D11Texture2D*, CUgraphicsResource> m_registered;
 	std::wstring m_status;

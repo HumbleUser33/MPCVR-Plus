@@ -230,9 +230,12 @@ void CDX11VideoProcessor::NoteSwapChainForTrace()
 		m_dRefreshPeriodMs, m_bVBlankBeforePresent ? 1 : 0, m_bAdjustPresentTime ? 1 : 0, RenderAheadActive() ? 1 : 0,
 		m_bExclusiveScreen ? 1 : 0, m_rtVideoDelay / 10000,
 		m_DwmKeepAlive.Now() == CDwmKeepAlive::Drawing ? L"yes" : m_DwmKeepAlive.Now() == CDwmKeepAlive::Waiting ? L"no, not in a window" : L"no");
-	// The display mode the player asked for, raised for the frame generation (ScreenRate.h).
-	if (const ScreenRate::Raised raised = ScreenRate::LastRaised(); raised.count) {
-		note += std::format(L", the player's {} Hz last given as {} Hz", raised.askedHz, raised.givenHz);
+	// The frame generation's target, and the display mode it took the place of (ScreenRate.h).
+	if (const ScreenRate::State state = ScreenRate::Now(); state.target > 0) {
+		note += std::format(L", frame generation target {}{}", state.target, state.bNone ? L", no such mode on this screen" : L"");
+		if (state.askedHz > 0) {
+			note += std::format(L", the player's {} Hz given as it", state.askedHz);
+		}
 	}
 	if (note != m_strTraceNote) {
 		m_strTraceNote = note;

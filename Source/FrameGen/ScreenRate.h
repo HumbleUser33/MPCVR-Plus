@@ -22,53 +22,60 @@
 
 #include <windows.h>
 
-// The screen's rate for the frame generation. On a screen at the film's own rate there is
-// nothing to make: every refresh already has its picture. A player that switches the display
-// mode for each film puts it there -- MPC-HC, from its fullscreen options, gives a 24 fps film
-// 24Hz -- once the graph is built and before it runs, pausing for the screen to settle if it
-// is told to. With the frame generation on, the renderer gives that call the fastest mode of
-// the same size that holds a whole number of refreshes a picture instead: 120Hz for 24 fps,
-// 100 for 25, 119 for 23.976. The player's own switch is then the only one, the screen goes
-// dark once as it would have anyway, and the mode the player puts back as it leaves full
-// screen is its own. The renderer changes no mode by itself.
+// The screen's rate for the frame generation's target (Settings_t::iFrameGenTarget): 60 pictures
+// a second on a screen at 60Hz, 120 on one at 120Hz. The renderer puts the screen in it as the
+// film starts, and back once the film is closed.
 //
-// The call is the player's ChangeDisplaySettingsExW, which the renderer hooks as it already
-// hooks SetWindowPos (CDX11VideoProcessor).
+// A player that switches the display mode for each film asks for the film's own rate -- MPC-HC,
+// from its fullscreen options, asks for 24Hz for a 24 fps film once the graph is built -- and
+// would undo it, or have it done twice. While a target is wanted, any mode the player asks for
+// is given the target's rate instead, through the ChangeDisplaySettingsExW hook the renderer
+// makes beside its SetWindowPos one: the screen is switched once.
+//
+// The mode is made as a temporary one (CDS_FULLSCREEN): a player that ends without closing its
+// film leaves Windows to put the desktop's own back.
 namespace ScreenRate {
 
-// The real rate behind a mode's whole number of hertz: 23, 29, 47, 59, 119 are the NTSC
-// rates, 24, 30, 48, 60, 120 over 1.001.
-double RealHz(int hz);
+// Of a screen's rates at one size, the one for a target: the target itself; where the screen
+// has no such mode, its slowest whole multiple of it, each picture then held as many
+// refreshes; 0 where it has neither.
+int Pick(const int* rates, int count, int target);
 
-// Of a screen's rates at one size, the one to give a film of filmFps when the player asks for
-// askedHz, or 0 to leave the player's: only a rate that leaves nothing to make is replaced,
-// and only by one that leaves something. A whole number of refreshes a picture first -- the
-// pictures drawn then keep refreshes of their own, and the film does not judder should the
-// frame generation be switched off --, then the most pictures a second held, then the slower
-// screen. capHz: the frame generation's "at most", 0 for every refresh.
-int Pick(const int* rates, int count, int askedHz, double filmFps, int capHz);
+// The refreshes a picture is held for on a screen at hz: how many times the target goes in it,
+// where that is a whole number; otherwise 1, a picture for every refresh, as with no target.
+int Every(double hz, int target);
 
-// What the renderer wants, set as its settings and its media type change: the film's rate and
-// the frame generation's "at most" (0 for every refresh), with bOn false where it is off.
-void SetWanted(bool bOn, double filmFps, int capHz);
+// The rate a screen would be given for a target at the size it is in; 0, it has none.
+int PickFor(LPCWSTR device, int target);
 
-struct Raised {
-	int askedHz = 0;      // what the player asked for, last time
-	int givenHz = 0;      // what it was given
-	unsigned count = 0;   // modes raised since the renderer was loaded
+// What the renderer wants from here on: a target for the screen `device`, 0 for none. bFilm: a
+// film is open still, so that with no target the screen goes to the mode the player last asked
+// for, and not to the one it was in before the film. The screen is not touched here.
+void Want(int target, LPCWSTR device, bool bFilm);
+
+// The screen put where Want left it: now, on this thread, or ms from now on one of its own. The
+// second is for a caller that holds a lock, or that closes the film: the next film of a playlist
+// may want the same rate, and finds the screen in it.
+void Settle();
+void SettleSoon(DWORD ms);
+
+struct State {
+	int target = 0;        // wanted now
+	bool bNone = false;    // the screen has no rate for it, and was left as it was
+	int askedHz = 0;       // what the player last asked for, and was given the target's rate instead; 0, nothing
 };
-Raised LastRaised();
+State Now();
 
-// The hook's work: the mode the player asks for, its rate raised in place where it should be.
+// The hook's work: the mode the player asks for on device, its rate made the target's in place.
 // True when it was. The renderer's own calls (OwnCall) are left alone.
-bool Raise(LPCWSTR device, DEVMODEW& mode);
+bool OnPlayerCall(LPCWSTR device, DEVMODEW& mode);
 
 // True when the screen is already in that mode: the call is then not made again, as the
 // player would not have made it had it asked for that mode itself.
 bool IsCurrent(LPCWSTR device, const DEVMODEW& mode);
 
-// The renderer's own mode changes -- ToggleHDR putting back the mode Windows changed --
-// while one of these lives on the thread.
+// The renderer's own mode changes -- ToggleHDR putting back the mode Windows changed, the ones
+// made here -- while one of these lives on the thread.
 class OwnCall {
 public:
 	OwnCall();

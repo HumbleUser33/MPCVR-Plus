@@ -83,6 +83,18 @@ void CFrameMaker::SetGenerator(const Generator generator, const unsigned vfgMode
 	m_madeCount = m_madeNext = 0;
 }
 
+void CFrameMaker::SetVfgFlow(const UINT lines)
+{
+	if (lines == m_vfgFlow) {
+		return;
+	}
+	m_vfgFlow = lines;
+	if (m_wanted == Generator::Vfg) {
+		StopVfg();
+		m_madeCount = m_madeNext = 0;   // another cost
+	}
+}
+
 const wchar_t* CFrameMaker::ModeName(const unsigned mode)
 {
 	return mode == CVfgGenerator::Low ? L"low" : mode == CVfgGenerator::High ? L"high" : L"medium";
@@ -135,7 +147,8 @@ std::wstring CFrameMaker::VfgStatus() const
 	switch (m_vfgState.load()) {
 	case kVfgLoading: return L"loading its model";
 	case kVfgReady:   return m_Vfg.Status() + L", " + ModeName(m_vfgMode)
-		+ (m_vfgMode != m_vfgAsked ? std::format(L" ({} had no time)", ModeName(m_vfgAsked)) : std::wstring());
+		+ (m_vfgMode != m_vfgAsked ? std::format(L" ({} had no time)", ModeName(m_vfgAsked)) : std::wstring())
+		+ (m_vfgFlow && m_vfgMode < CVfgGenerator::High ? std::format(L", motion on {} lines", std::min(m_vfgFlow, Height())) : std::wstring());
 	case kVfgFailed:  return m_Vfg.Status();
 	default:          return {};
 	}
@@ -159,9 +172,9 @@ void CFrameMaker::StartVfg()
 	}
 	m_vfgState.store(kVfgLoading);
 	CComPtr<ID3D11Device> pDevice = m_pDevice;
-	const UINT w = Width(), h = Height(), mode = m_vfgMode;
-	m_vfgThread = std::thread([this, pDevice, w, h, format, mode]() {
-		const bool ok = m_Vfg.Init(pDevice) && m_Vfg.Ensure(w, h, format, mode);
+	const UINT w = Width(), h = Height(), mode = m_vfgMode, flow = m_vfgFlow;
+	m_vfgThread = std::thread([this, pDevice, w, h, format, mode, flow]() {
+		const bool ok = m_Vfg.Init(pDevice) && m_Vfg.Ensure(w, h, format, mode, flow);
 		m_vfgState.store(ok ? kVfgReady : kVfgFailed);
 	});
 }

@@ -29,6 +29,7 @@
 #include "HostDialogTheme.h"
 #include "../HdrCurve.h"
 #include "../FrameGen/vfg/VfgGenerator.h"
+#include "../FrameGen/ScreenRate.h"
 
 #pragma comment(lib, "uxtheme.lib")
 #pragma comment(lib, "comctl32.lib")
@@ -419,12 +420,16 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 	{ IDC_SLIDER10,
 		L"Resolution at which NVIDIA Optical Flow measures the motion, once a picture, for every "
 		"step that follows it: DLSS 5 NR (its network and its stabilizer), DLSS Super Resolution, "
-		"the DLAA after scaling and EchoFG. 1/4, 1/3, 1/2 or 2/3 of the film's picture, or Full "
-		"size.\n"
+		"the DLAA after scaling and EchoFG; and at which NVIDIA VFG measures its own. 1/4, 1/3, 1/2 "
+		"or 2/3 of the film's picture, or Full size.\n"
 		"Auto, the default, gives each what it was tuned with: about 540 lines, half size for a "
 		"1080p film, a quarter for a 4K one. Full size costs about twice as much at 1080p and six "
 		"times at 4K, and measured at most 0.1 dB better for EchoFG on a film and no better for "
-		"DLSS Super Resolution." },
+		"DLSS Super Resolution.\n"
+		"NVIDIA VFG has 540 lines at Auto. On a film at 1080p its medium model made 38.3 dB on 270 "
+		"lines for 1.9 ms of GPU a picture, 38.6 on 360 for 2.4, 38.85 on 540 for 4.5 and 38.9 on "
+		"1080 for 14; its low model 37.9 for 0.8, 38.1 for 0.9, 38.4 for 1.2 and 38.6 for 3.5. Its "
+		"high model has one size." },
 	{ IDC_MOTION_DLSS,
 		L"The motion vectors DLSS 5 NR's network, DLSS Super Resolution and the DLAA after scaling "
 		"are given.\n"
@@ -670,23 +675,26 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"Nothing is made across a change of shot. A picture with no time to be made shows the drawn "
 		"picture nearer it, and when that comes too often the renderer takes VFG's model below, then "
 		"EchoFG. Each picture is asked for a frame earlier. Needs Direct3D 11 and render ahead.\n"
-		"On a screen at the film's own rate every refresh already has its picture. A player that "
-		"switches the display mode for each film asks for that rate -- 24Hz for 24 fps --, and is "
-		"given instead the fastest mode of the same size that holds a whole number of refreshes a "
-		"picture: 120Hz for 24 fps, 100 for 25, 119 for 23.976 (with At most 60: 120, 50, 119). "
-		"The screen changes once, when the player changes it. A screen left at the film's rate "
-		"otherwise makes nothing, and the statistics say so." },
+		"Where the film and the screen nearly fit -- 23.976 fps on 60 or 120Hz, 29.97 on 60 -- the "
+		"drawn pictures keep refreshes of their own, and the hiccup the two rates owe is "
+		"interpolated: the film shown 2% slower over half a second or so. On a screen at the film's "
+		"own rate every refresh already has its picture, and only that hiccup is made." },
 	{ IDC_FRAMEGEN_VFG,
 		L"NVIDIA VFG's model. Against the pictures truly between two of a film at 1080p, on an "
 		"RTX 4060: low 38.44 dB for 1.1 ms of GPU a picture, medium 38.85 for 4.4 ms, high 38.93 "
-		"for 31.6 ms -- longer than a 60Hz refresh, which only small pictures, or few of them a "
-		"second (At most), leave time for.\n"
+		"for 31.6 ms -- longer than a 60Hz refresh, which only small pictures, or a low target, "
+		"leave time for.\n"
 		"When the GPU has no time for the model asked for, the renderer takes the one below, then "
 		"EchoFG, and the statistics say so. Another model is loaded while EchoFG makes the pictures." },
-	{ IDC_FRAMEGEN_CAPPED,
-		L"At most this many pictures a second, the largest rate the screen's divides that is not "
-		"above it, each held for as many refreshes: 60 on a 120Hz screen is every second refresh, "
-		"50 asked on 60Hz holds 30. Less for the GPU to make. Unticked, every refresh." },
+	{ IDC_FRAMEGEN_TARGET,
+		L"The pictures a second the frame generation shows. The screen is put in that rate as the "
+		"film starts -- 60 fps is 60Hz, 120 fps 120Hz -- and back three seconds after it is closed; "
+		"a player that asks for a display mode of its own meanwhile is given this rate instead.\n"
+		"A screen without that rate is put in its slowest multiple, each picture held as many "
+		"refreshes, and left as it is when it has none. A film faster than the target leaves the "
+		"screen alone.\n"
+		"Too much for the GPU, and the picture stutters: choose a lower one. Screen's own: the "
+		"screen is left as it is, and every refresh has its picture." },
 	{ IDC_SWAPCHAIN_RENEW,
 		L"A bug in Windows, not in the renderer nor in the NVIDIA driver: after a while at "
 		"23.976Hz (often half an hour), Windows' graphics kernel loses its count of the screen's "
@@ -952,8 +960,9 @@ void CVRSettingsPPage::FillCombos()
 	Combo_AddData(Item(IDC_FRAMEGEN_VFG), L"Low",                  FRAMEGEN_VFG_Low);
 	Combo_AddData(Item(IDC_FRAMEGEN_VFG), L"Medium (recommended)", FRAMEGEN_VFG_Medium);
 	Combo_AddData(Item(IDC_FRAMEGEN_VFG), L"High",                 FRAMEGEN_VFG_High);
+	Combo_AddData(Item(IDC_FRAMEGEN_TARGET), L"Screen's own", FRAMEGEN_TARGET_Screen);
 	for (const int rate : { 24, 25, 30, 48, 50, 60, 72, 90, 100, 120, 144, 240 }) {
-		Combo_AddData(Item(IDC_FRAMEGEN_CAP), std::to_wstring(rate).c_str(), rate);
+		Combo_AddData(Item(IDC_FRAMEGEN_TARGET), std::format(L"{} fps", rate).c_str(), rate);
 	}
 	// The motion vectors: what DLSS is given, what EchoFG's pictures stand on.
 	Combo_AddData(Item(IDC_MOTION_DLSS), L"Cleaned",                            MOTION_DLSS_Cleaned);
@@ -1144,8 +1153,7 @@ void CVRSettingsPPage::SetControls()
 	SetCheck(IDC_SWAPCHAIN_RENEW, m_SetsPP.bSwapChainRenew);
 	Combo_SelectData(Item(IDC_FRAMEGEN), m_SetsPP.iFrameGen);
 	Combo_SelectData(Item(IDC_FRAMEGEN_VFG), m_SetsPP.iFrameGenVfgQuality);
-	SetCheck(IDC_FRAMEGEN_CAPPED, m_SetsPP.bFrameGenCapped);
-	Combo_SelectData(Item(IDC_FRAMEGEN_CAP), m_SetsPP.iFrameGenCap);
+	Combo_SelectData(Item(IDC_FRAMEGEN_TARGET), m_SetsPP.iFrameGenTarget);
 	ShowFrameGenStatus();
 	Combo_SelectData(Item(IDC_MOTION_DLSS), m_SetsPP.iMotionDlss);
 	Combo_SelectData(Item(IDC_MOTION_MADE), m_SetsPP.iMotionMade);
@@ -1303,10 +1311,10 @@ void CVRSettingsPPage::EnableControls()
 	for (const int id : { IDC_STATIC_FRAMEGEN_VFG, IDC_FRAMEGEN_VFG }) {
 		Enable(id, bVfgModel);
 	}
-	Enable(IDC_FRAMEGEN_CAPPED, grey.bFrameGenCap);
-	for (const int id : { IDC_FRAMEGEN_CAP, IDC_STATIC_FRAMEGEN_CAP }) {
-		Enable(id, grey.bFrameGenCap && m_SetsPP.bFrameGenCapped);
+	for (const int id : { IDC_STATIC_FRAMEGEN_TARGET, IDC_FRAMEGEN_TARGET, IDC_FRAMEGEN_TARGET_NOTE }) {
+		Enable(id, grey.bFrameGenTarget);
 	}
+	ShowFrameGenTarget();
 	// The motion vectors, with what takes them.
 	for (const int id : { IDC_STATIC_MOTION_DLSS, IDC_MOTION_DLSS }) {
 		Enable(id, grey.bMotionDlss);
@@ -1714,7 +1722,6 @@ INT_PTR CVRSettingsPPage::OnSectionMessage(HWND hDlg, UINT uMsg, WPARAM wParam, 
 				{ IDC_CHECK26, &m_SetsPP.bDlssRenderAhead,     true  },
 				{ IDC_CHECK27, &m_SetsPP.bVPReplaceChroma,     true  },
 				{ IDC_SWAPCHAIN_RENEW, &m_SetsPP.bSwapChainRenew, false },
-				{ IDC_FRAMEGEN_CAPPED, &m_SetsPP.bFrameGenCapped, true },
 			};
 			for (const auto& c : checks) {
 				if (nID == c.id) {
@@ -1919,7 +1926,7 @@ INT_PTR CVRSettingsPPage::OnSectionMessage(HWND hDlg, UINT uMsg, WPARAM wParam, 
 				{ IDC_COMBO_SDRTM, &m_SetsPP.iSdrToneMappingType,     true  },
 				{ IDC_DEBLOCK,     &m_SetsPP.iDeblock,                true  },
 				{ IDC_FRAMEGEN,     &m_SetsPP.iFrameGen,              true  },   // the hiccup boxes follow it
-				{ IDC_FRAMEGEN_CAP, &m_SetsPP.iFrameGenCap,           false },
+				{ IDC_FRAMEGEN_TARGET, &m_SetsPP.iFrameGenTarget,     true  },   // the note beside it
 				{ IDC_FRAMEGEN_VFG, &m_SetsPP.iFrameGenVfgQuality,    false },
 				{ IDC_MOTION_DLSS,  &m_SetsPP.iMotionDlss,            false },
 				{ IDC_MOTION_MADE,  &m_SetsPP.iMotionMade,            false },
@@ -2204,6 +2211,22 @@ void CVRSettingsPPage::ShowFrameGenStatus()
 #else
 	SetText(IDC_FRAMEGEN_STATUS, L"NVIDIA VFG: in the 64-bit filter only. Auto makes the pictures with EchoFG.");
 #endif
+}
+
+// What the target asks of the screen the page is on.
+void CVRSettingsPPage::ShowFrameGenTarget()
+{
+	std::wstring text;
+	if (m_SetsPP.iFrameGenTarget > 0) {
+		MONITORINFOEXW mi = {};
+		mi.cbSize = sizeof(mi);
+		GetMonitorInfoW(MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST), &mi);
+		const int hz = ScreenRate::PickFor(mi.szDevice, m_SetsPP.iFrameGenTarget);
+		text = !hz ? std::wstring(L"no such mode here: screen's own")
+			: hz == m_SetsPP.iFrameGenTarget ? std::format(L"the screen at {}Hz", hz)
+			: std::format(L"the screen at {}Hz, every {}", hz, hz / m_SetsPP.iFrameGenTarget);
+	}
+	SetText(IDC_FRAMEGEN_TARGET_NOTE, text.c_str());
 }
 
 void CVRSettingsPPage::ShowLogoStatus()

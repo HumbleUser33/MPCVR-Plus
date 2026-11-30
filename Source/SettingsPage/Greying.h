@@ -66,7 +66,7 @@ struct Greying {
 	bool bHdrCurveBox;       // "Adjust the light of HDR pictures"
 	bool bHdrCurveValues;    // its preset, strength and values
 	bool bFrameGenList;      // Frame generation, and its label
-	bool bFrameGenCap;       // its "At most" box and rate
+	bool bFrameGenTarget;    // its target rate, and its label and note
 	bool bFrameGenVfg;       // NVIDIA VFG's model, and its label
 	bool bCadenceSlips;      // the Presentation tab's two hiccup boxes
 	bool bMotionDlss;        // the vectors DLSS is given, and their label
@@ -148,17 +148,17 @@ inline Greying GreyingFor(const Settings_t& s, bool bWin8, bool bWin10, bool bDo
 	// them have nothing to place. They stay render ahead's otherwise, as before.
 	const bool bRenderAhead = s.bUseD3D11 && s.bDlssRenderAhead;
 	g.bFrameGenList = bRenderAhead;
-	g.bFrameGenCap = bRenderAhead && s.iFrameGen != FRAMEGEN_Off;
+	g.bFrameGenTarget = bRenderAhead && s.iFrameGen != FRAMEGEN_Off;
 	g.bFrameGenVfg = bRenderAhead && (s.iFrameGen == FRAMEGEN_Auto || s.iFrameGen == FRAMEGEN_Vfg);
 	g.bCadenceSlips = bRenderAhead && s.iFrameGen == FRAMEGEN_Off;
 
 	// The motion vectors, measured once for all who take them (MeasureMotion): DLSS's with any
 	// DLSS step asked for; EchoFG's where EchoFG may make pictures -- the frame generation
-	// unless NVIDIA VFG alone is asked for, or with it off the hiccups' made pictures; Optical
-	// Flow's resolution with either. NVIDIA VFG measures its own.
+	// unless NVIDIA VFG alone is asked for, or with it off the hiccups' made pictures. Optical
+	// Flow's resolution with either, and with VFG, which measures its own motion at it too.
 	g.bMotionDlss = s.bUseD3D11 && (s.bDlssNR || s.bDlssSR || s.bDlaaAfterScaling);
 	g.bMotionMade = bRenderAhead && (s.iFrameGen == FRAMEGEN_Auto || s.iFrameGen == FRAMEGEN_EchoFG
 		|| (s.iFrameGen == FRAMEGEN_Off && s.iCadenceSlips == CADENCE_SLIPS_OnCutOrMade));
-	g.bMotionResolution = g.bMotionDlss || g.bMotionMade;
+	g.bMotionResolution = g.bMotionDlss || g.bMotionMade || g.bFrameGenVfg;
 	return g;
 }

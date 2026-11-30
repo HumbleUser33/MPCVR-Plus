@@ -420,9 +420,10 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 	// for. That one is made every few seconds and not for every picture: its time is
 	// EchoFG's own, timed on the GPU and brought to the GPU's pace of the moment (the median
 	// of the last five, which decides whether one is made), and is not in the total.
-	if (m_iCadenceSlips != CADENCE_SLIPS_Off && (m_PresentSchedule.SlipsPlaced() || Ms(CGpuStageTimes::Cadence) >= 0)) {
+	const int cadenceSlips = CadenceSlips();
+	if (cadenceSlips != CADENCE_SLIPS_Off && (m_PresentSchedule.SlipsPlaced() || Ms(CGpuStageTimes::Cadence) >= 0)) {
 		Step(L"Cadence", L"picture copied, scene change detector", Ms(CGpuStageTimes::Cadence));
-		if (m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade) {
+		if (cadenceSlips == CADENCE_SLIPS_OnCutOrMade) {
 			std::wstring text;
 			double ms = -1;
 			if (m_FrameMaker.Failed()) {
@@ -460,26 +461,26 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 			}
 		}
 		const double hz = m_dRefreshPeriodMs > 0 ? 1000.0 / m_dRefreshPeriodMs : 0.0;
-		const std::wstring rate = every == 1 ? std::wstring(L"every refresh")
-			: std::format(L"{} asked, {:.0f} Hz: {:.1f} held", m_iFrameGenCap, hz, hz / every);
-		Line(L"  Frame gen", std::format(L"{}, {}, a picture made", who, rate), m_FrameMaker.TimedCount() ? m_FrameMaker.MadeMs() : -1.0, false);
-		Line(L"    pictures", std::format(L"{} made, {} not made, {} late; the film {:.1f} ms behind each refresh",
+		const ScreenRate::State screen = ScreenRate::Now();
+		const std::wstring rate = screen.target <= 0 ? std::wstring(L"every refresh")
+			: screen.bNone ? std::format(L"no {} Hz mode, every refresh", screen.target)
+			: every == 1 ? std::format(L"target {}", screen.target)
+			: std::format(L"target {}, {:.0f} Hz: every {}", screen.target, hz, every);
+		Line(L"  Frame gen", std::format(L"{}, {}", who, rate), m_FrameMaker.TimedCount() ? m_FrameMaker.MadeMs() : -1.0, false);
+		Line(L"    pictures", std::format(L"{} made, {} not made, {} left out; shown {:+.1f} ms",
 			m_PresentSchedule.FramesMade(), m_PresentSchedule.FramesNotMade(), m_PresentSchedule.FramesLate(),
 			m_PresentSchedule.FrameDelayMs()), -1, false);
-		// The player's display mode raised for it, while the screen is in the mode given.
-		if (const ScreenRate::Raised raised = ScreenRate::LastRaised(); raised.count && std::abs(ScreenRate::RealHz(raised.givenHz) - hz) < 0.5) {
-			Line(L"    screen", std::format(L"the player asked for {} Hz, given {} Hz", raised.askedHz, raised.givenHz), -1, false);
+		// The player's own display mode, which the target took the place of.
+		if (screen.askedHz > 0) {
+			Line(L"    screen", std::format(L"{:.0f} Hz, the player asked for {} Hz", hz, screen.askedHz), -1, false);
 		}
 	} else if (const int asked = FgAsked(); asked > 0 && FgNothingBetween(asked)) {
-		// Asked for, and no refresh between two pictures: the screen at the film's own rate, as a
-		// player that switches the display mode for each film puts it. Said, since nothing else
-		// on the screen does.
+		// Asked for, and no refresh between two pictures: the screen at the film's own rate. Said,
+		// since nothing else on the screen does.
 		const double hz = 1000.0 / m_dRefreshPeriodMs;
 		const double filmMs = m_pFilter->m_FrameStats.GetAverageFrameDuration() / 10000.0 / (m_bDoubleFrames ? 2 : 1);
-		Line(L"  Frame gen", asked == 1
-			? std::format(L"nothing to make: {:.3f} fps on {:.3f} Hz, every refresh has its picture", 1000.0 / filmMs, hz)
-			: std::format(L"nothing to make: {:.3f} fps, {:.1f} held ({} asked, {:.0f} Hz)", 1000.0 / filmMs, hz / asked,
-				m_iFrameGenCap, hz), -1.0, false);
+		Line(L"  Frame gen", std::format(L"nothing to make: {:.3f} fps on {:.3f} Hz{}", 1000.0 / filmMs, hz,
+			asked == 1 ? std::wstring(L", every refresh has its picture") : std::format(L", every {}", asked)), -1.0, false);
 	}
 
 	// What the steps cost together, against the time a picture lasts: the first thing
@@ -623,16 +624,24 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		// a refresh more -- with how many of those had an interpolated frame that came too
 		// late to be shown. "Elsewhere" read as a place on the screen, and "7 not (6
 		// interpolated)" as a picture lost, the one left to be worked out.
-		if (m_iCadenceSlips != CADENCE_SLIPS_Off && !m_PresentSchedule.SlipsPlaced()
+		const int cadenceSlips = CadenceSlips();
+		if (FgEvery() > 0) {
+			// The frame generation's own (CPresentSchedule::ChooseFrames): each taken by the pictures
+			// made, none seen.
+			str += m_PresentSchedule.FrameSlipsOwed() || m_PresentSchedule.FrameSlips()
+				? std::format(L"\nHiccups       : {} interpolated", m_PresentSchedule.FrameSlips())
+				: std::wstring(L"\nHiccups       : none owed at this rate");
+		} else
+		if (cadenceSlips != CADENCE_SLIPS_Off && !m_PresentSchedule.SlipsPlaced()
 				&& !m_PresentSchedule.SlipsOnCut() && !m_PresentSchedule.SlipsForced()) {
 			// 24 fps at 60Hz, 25 at 50Hz, a film at the screen's own rate: nothing owed often
 			// enough to be watched for (CPresentSchedule::kSlipsOften), nothing copied.
 			str += L"\nHiccups       : none owed at this rate";
-		} else if (m_iCadenceSlips != CADENCE_SLIPS_Off) {
+		} else if (cadenceSlips != CADENCE_SLIPS_Off) {
 			// Short enough for three-digit counts, two hours of film, within the box.
 			const unsigned forced = m_PresentSchedule.SlipsForced();
 			str += std::format(L"\nHiccups       : {} on scene changes", m_PresentSchedule.SlipsOnCut());
-			if (m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade) {
+			if (cadenceSlips == CADENCE_SLIPS_OnCutOrMade) {
 				// A made picture is presented before the drawn one that counts its slip: for that
 				// moment the made ones are one ahead.
 				const unsigned made = std::min(m_PresentSchedule.MadeShown(), forced);

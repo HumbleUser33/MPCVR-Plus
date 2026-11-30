@@ -465,7 +465,7 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 	// What each consumer takes, for the statistics: DLSS one shape, EchoFG another, the
 	// stabilizer raw. EchoStorm is measured by the frame maker on its pair, not here.
 	const bool bMade = (bFG && FgGenerator() == CFrameMaker::Generator::EchoFG)
-		|| (m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade && CadenceActive());
+		|| (CadenceSlips() == CADENCE_SLIPS_OnCutOrMade && CadenceActive());
 	const bool bMadeStage = bMade && m_iMotionMade != MOTION_MADE_EchoStorm;
 	const bool bMadeCleaned = bMadeStage && m_iMotionMade == MOTION_MADE_Cleaned;
 	const bool bDlssCleaned = m_iMotionDlss == MOTION_DLSS_Cleaned;

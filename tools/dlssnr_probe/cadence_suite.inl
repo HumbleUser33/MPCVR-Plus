@@ -189,6 +189,172 @@ void ReportSchedule(const char* name, const CadenceResult& r, bool ok)
 	Check(ok, name);
 }
 
+// ---- the frame generation's schedule ---------------------------------------------------
+
+struct FramesResult {
+	unsigned frames = 0;            // shown after the film settled
+	unsigned drawn = 0;             // of them, pictures as they were drawn
+	unsigned pictures = 0;          // the film's pictures in that time
+	unsigned gaps = 0;              // two frames not `every` refreshes apart
+	unsigned late = 0, slips = 0;
+	double delayMin = 1e9, delayMax = -1e9;   // ms: each refresh against the film's time it shows
+	double paceMin = 1e9, paceMax = -1e9;     // the film's time between two frames, over the screen's
+	double worstSnapMs = 0;         // a drawn picture shown this far from the moment asked for
+	unsigned waited = 0;            // Presents that waited for the one before to be taken
+	unsigned waitedAtEnd = 0;       // of them, in the last hundred pictures
+	double delayEndMax = -1e9;      // ms: the most in those
+	unsigned lateAtEnd = 0;         // shown after their own refresh, in those
+	double leadMin = 1e9;           // ms from the render thread being free to the first frame's last moment
+	int queue = 0;                  // frames waiting in the swap chain beyond the one
+};
+
+// CPresentSchedule::ChooseFrames against a screen of periodMs: a film of frameMs, its clock
+// clockPpm off the screen's, every refresh or every `every`-th. What each refresh shows of the
+// film -- the instant a made picture is of, the stamp of a drawn one -- against the refresh.
+// The last frame of each interval is held until the next picture's frames are chosen, as the
+// renderer holds it. At picture missAt the desktop takes a frame one refresh late. Present holds
+// one back while as many as may wait have not been taken, and lets it in as that changes, a fifth
+// of a refresh before it. The first lateUntil pictures come 40 ms after their time. With bGpuLate
+// the GPU is a refresh late with the first frame of every picture.
+FramesResult RunFrames(double frameMs, double periodMs, int every, int pictures, double clockPpm = 0, int missAt = -1,
+	int lateUntil = 0, bool bGpuLate = false)
+{
+	CPresentSchedule s;
+	s.SetFrameGeneration(every);
+	s.SetFrameQueueMost(CPresentSchedule::kFrameQueueMost);
+	LARGE_INTEGER f;
+	QueryPerformanceFrequency(&f);
+	const double tpm = f.QuadPart / 1000.0;
+	const long long t0 = 10000000000LL;
+	auto refreshTime = [&](long long r) { return t0 + (long long)(r * periodMs * tpm); };
+	auto refreshIndex = [&](long long tick) { return (double)(tick - t0) / (periodMs * tpm); };
+	const unsigned sync0 = 1000;
+	unsigned id = 0, lastShownId = 0;
+	long long lastShownRefresh = 0, reported = -1;
+	std::vector<std::pair<unsigned, long long>> shown;
+	auto seeUntil = [&](long long tick) {
+		const long long upTo = (long long)std::floor(refreshIndex(tick));
+		for (long long r = reported + 1; r <= upTo; r++) {
+			while (!shown.empty() && shown.front().second <= r) {
+				lastShownId = shown.front().first;
+				lastShownRefresh = shown.front().second;
+				shown.erase(shown.begin());
+			}
+			DXGI_FRAME_STATISTICS st = {};
+			st.PresentCount = lastShownId;
+			st.PresentRefreshCount = sync0 + (unsigned)lastShownRefresh;
+			st.SyncRefreshCount = sync0 + (unsigned)r;
+			st.SyncQPCTime.QuadPart = refreshTime(r);
+			s.Seen(lastShownId, st, periodMs);
+			reported = r;
+		}
+	};
+	FramesResult res;
+	const double frame = frameMs * (1.0 + clockPpm * 1e-6);
+	const long long due0 = refreshTime(40) + (long long)(3.1 * tpm);
+	long long now = refreshTime(2);
+	long long lastRefresh = -1, duePrevious = 0;
+	double lastFilm = 0;
+	std::vector<long long> taken;   // the refreshes the Presents were taken by
+	seeUntil(now);
+	// A Present called at `now`: the refresh it is taken by, `now` moved to its return, and whether
+	// it waited. The swap chain takes them in order, each its interval after the one before.
+	auto present = [&](const CPresentSchedule::Plan& plan, const bool bMiss, const bool bLate) {
+		double inside = 0.07;
+		const long long called = now;
+		const size_t latency = 1 + (plan.bFrame ? s.FrameQueue() : 0);
+		if (taken.size() >= latency && taken[taken.size() - latency] >= (long long)std::ceil(refreshIndex(now))) {
+			now = std::max(called, refreshTime(taken[taken.size() - latency]) - (long long)(0.2 * periodMs * tpm));
+			inside = std::max((now - called) / tpm, 0.07);
+		}
+		long long on = (long long)std::ceil(refreshIndex(now));
+		if (!taken.empty()) {
+			on = std::max(on, taken.back() + plan.interval);
+		}
+		on = bLate ? std::max(on, plan.refresh + 1) : on;
+		on += bMiss ? 1 : 0;
+		taken.push_back(on);
+		s.Presented(++id, plan, called, inside, true);
+		shown.push_back({ id, on });
+		return std::pair{ on, inside > 1.0 };
+	};
+	// One frame on the screen, of picture k at due, the one before it at before.
+	auto show = [&](const CPresentSchedule::Plan& p, const int k, const long long before, const long long due, const bool bMiss,
+			const bool bLate) {
+		now = std::max(now, p.tickCall);
+		const auto [on, bWaited] = present(p, bMiss, bLate);
+		res.lateAtEnd += k >= pictures - 100 && on > p.refresh ? 1 : 0;
+		seeUntil(now);
+		res.waited += bWaited ? 1 : 0;
+		res.waitedAtEnd += bWaited && k >= pictures - 100 ? 1 : 0;
+		if (k <= 120) {
+			lastRefresh = -1;
+			return;
+		}
+		// The film's time on this refresh, ms from its start: a made picture is of t between the
+		// two drawn ones, as the generator is told.
+		const double film = ((double)(before - due0) + p.t * (double)(due - before)) / tpm;
+		const double delay = (double)(refreshTime(on) - due0) / tpm - film;
+		res.frames++;
+		res.drawn += p.t <= 0.0f || p.t >= 1.0f ? 1 : 0;
+		res.delayMin = std::min(res.delayMin, delay);
+		res.delayMax = std::max(res.delayMax, delay);
+		res.delayEndMax = k >= pictures - 100 ? std::max(res.delayEndMax, delay) : res.delayEndMax;
+		if (lastRefresh >= 0) {
+			res.gaps += on - lastRefresh == every ? 0 : 1;
+			const double pace = (film - lastFilm) / ((double)(on - lastRefresh) * periodMs);
+			res.paceMin = std::min(res.paceMin, pace);
+			res.paceMax = std::max(res.paceMax, pace);
+		}
+		lastRefresh = on;
+		lastFilm = film;
+	};
+	struct Held { CPresentSchedule::Plan plan; long long before = 0, due = 0; int k = -1; } held;
+	CPresentSchedule::Plan frames[16];
+	for (int k = 0; k < pictures; k++) {
+		const long long due = due0 + (long long)(k * frame * tpm);
+		const double lead = frameMs + 3 * periodMs + 60;
+		now = std::max(now + (long long)(1 * tpm), due - (long long)(lead * tpm));
+		if (k < lateUntil) {
+			now = std::max(now, due + (long long)(40 * tpm));
+		}
+		const long long tickFree = now;
+		seeUntil(now);
+		const int n = s.ChooseFrames(now, due, frameMs, frames, (int)std::size(frames));
+		if (held.k >= 0) {
+			show(held.plan, held.k, held.before, held.due, false, false);
+			held.k = -1;
+		}
+		if (!n) {
+			CPresentSchedule::Plan plan = s.Choose(now, due, frameMs, 8.0);
+			if (plan.bValid && !plan.bDrop) {
+				now = std::max(now, plan.tickCall);
+				present(plan, false, false);
+				seeUntil(now);
+			}
+			lastRefresh = -1;
+			duePrevious = due;
+			continue;
+		}
+		res.pictures += k > 120 ? 1 : 0;
+		if (k > 120) {
+			res.leadMin = std::min(res.leadMin, (s.ReadyBy(frames[0]) - tickFree) / tpm);
+		}
+		for (int i = 0; i + 1 < n; i++) {
+			show(frames[i], k, duePrevious, due, k == missAt && i == 0, bGpuLate && i == 0);
+		}
+		held.plan = frames[n - 1];
+		held.before = duePrevious;
+		held.due = due;
+		held.k = k;
+		duePrevious = due;
+	}
+	res.late = s.FramesLate();
+	res.slips = s.FrameSlips();
+	res.queue = s.FrameQueue();
+	return res;
+}
+
 // ---- the made picture -----------------------------------------------------------------
 
 #ifdef HAVE_ECHOSTORM
@@ -592,47 +758,172 @@ static int RunCadence()
 		Check(w.bWanted ? r.later > 0 && r.watched == r.later : r.watched == 0, w.name);
 	}
 
-	// The display mode a player asks for at the film's own rate, which the frame generation
-	// would have nothing to make on, and the one the renderer gives it (ScreenRate::Pick): of
-	// the rates a 4K television offers, and of a monitor's. A whole number of refreshes a
-	// picture first, then the most held, then the slower screen; a mode that leaves something
-	// to make is the player's.
+	// The frame generation's schedule: five minutes of each film on each screen.
+	{
+		const double f25 = 40.0, f24 = 1000.0 / 24.0, p50 = 20.0, p100 = 10.0;
+		const double p90 = 1000.0 / 90.0, p240 = 1000.0 / 240.0, p30 = 1000.0 / 30.0, p72 = 1000.0 / 72.0, p48 = 1000.0 / 48.0;
+		struct Case { const char* name; double frameMs, periodMs; int every; double ppm; int slips; double drawn; };
+		const Case cases[] = {
+			{ "24@30", f24, p30, 1, 0, 0, 19 },
+			{ "23.976@30", f23, p30, 1, 0, 36, 18 },
+			{ "24@48", f24, p48, 1, 0, 0, 49 },
+			{ "23.976@48", f23, p48, 1, 0, 14, 45 },
+			{ "24@50", f24, p50, 1, 0, 0, 0 },
+			{ "23.976@50", f23, p50, 1, 0, 0, 0 },
+			{ "25@50", f25, p50, 1, 0, 0, 49 },
+			{ "25@50 +30 ppm", f25, p50, 1, 30, 0, 49 },
+			{ "25@50 -30 ppm", f25, p50, 1, -30, 0, 49 },
+			{ "25@50 +300 ppm", f25, p50, 1, 300, 4, 45 },
+			{ "25@50 -300 ppm", f25, p50, 1, -300, 4, 45 },
+			{ "29.97@50", f29, p50, 1, 0, 44, 18 },
+			{ "30@50", 1000.0 / 30.0, p50, 1, 0, 0, 19 },
+			{ "24@60", f24, p60, 1, 0, 0, 19 },
+			{ "23.976@60", f23, p60, 1, 0, 36, 18 },
+			{ "25@60", f25, p60, 1, 0, 0, 8 },
+			{ "29.97@60", f29, p60, 1, 0, 18, 45 },
+			{ "23.976@72", f23, p72, 1, 0, 22, 29 },
+			{ "23.976@90", f23, p90, 1, 0, 108, 5 },
+			{ "25@100", f25, p100, 1, 0, 0, 24 },
+			{ "23.976@100", f23, p100, 1, 0, 0, 0 },
+			{ "24@120", f24, p120, 1, 0, 0, 19 },
+			{ "23.976@120", f23, p120, 1, 0, 36, 17 },
+			{ "25@120", f25, p120, 1, 0, 0, 0 },
+			{ "29.97@120", f29, p120, 1, 0, 36, 22 },
+			{ "50@100", p50, p100, 1, 0, 0, 49 },
+			{ "59.94@120", f59, p120, 1, 0, 36, 43 },
+			{ "23.976@144", f23, p144, 1, 0, 43, 14 },
+			{ "25@144", f25, p144, 1, 0, 0, 0 },
+			{ "24@240", f24, p240, 1, 0, 0, 9 },
+			{ "23.976@240", f23, p240, 1, 0, 72, 8 },
+			{ "23.976@120, 60 a second", f23, p120, 2, 0, 36, 18 },
+			{ "25@120, 60 a second", f25, p120, 2, 0, 0, 0 },
+			{ "24@120, 30 a second", f24, p120, 4, 0, 0, 19 },
+		};
+		Out("\n  the frame generation's frames, five minutes\n");
+		Out("  %-28s %8s %8s %6s %6s %6s   %-22s %-18s   %s\n", "", "frames", "drawn", "gaps", "late", "slips", "behind the film, ms", "pace",
+			"waiting, and the time for the first");
+		for (const Case& c : cases) {
+			const FramesResult r = RunFrames(c.frameMs, c.periodMs, c.every, (int)(300000.0 / c.frameMs), c.ppm);
+			Out("  %-28s %8u %7.1f%% %6u %6u %6u   %7.2f to %7.2f      %.3f to %.3f   %d  %.1f ms\n", c.name, r.frames,
+				r.frames ? 100.0 * r.drawn / r.frames : 0.0, r.gaps, r.late, r.slips, r.delayMin, r.delayMax, r.paceMin, r.paceMax,
+				r.queue, r.leadMin);
+			// The render thread is free early enough for the first frame, whatever the screen's rate,
+			// where there is a frame for every refresh: 31 ms, 21 at 240 Hz where three more waiting
+			// are not enough for as much.
+			if (c.every == 1) {
+				Check(r.leadMin >= (c.periodMs < 5.0 ? 18.0 : 31.0), (std::string(c.name) + ": the time for the first frame").c_str());
+			}
+			// A frame for every refresh wanted, none late, and the film never further from its
+			// time than the notch it may stray by: a delay that grows is a picture leaving its
+			// sound. The hiccups interpolated, as many as the two rates owe in five minutes, give
+			// or take one; none where they fit.
+			const double spread = c.periodMs * c.every * 1.4 + 2.1;
+			Check(r.frames > 0 && r.gaps == 0 && r.late == 0 && r.delayMax - r.delayMin < spread
+				&& std::abs((int)r.slips - c.slips) <= 1 && (c.slips > 1 || (int)r.slips <= c.slips), c.name);
+			// Where they nearly fit, the drawn pictures on refreshes of their own but while a
+			// hiccup is interpolated: at least that share of what the fit would show.
+			if (c.drawn > 0) {
+				Check(100.0 * r.drawn / r.frames > c.drawn, (std::string(c.name) + ": the drawn pictures kept").c_str());
+			}
+		}
+	}
+
+	// A refresh the desktop misses, the film playing: the queue is one behind from there, and each
+	// frame waits for the one before. A frame is left out and it is right again, the film where it
+	// was against its time.
+	{
+		struct Case { const char* name; double frameMs, periodMs; int every; };
+		const Case cases[] = {
+			{ "25@60, a refresh missed", 40.0, 1000.0 / 60.0, 1 },
+			{ "24@120, a refresh missed", 1000.0 / 24.0, 1000.0 / 120.0, 1 },
+			{ "25@100, a refresh missed", 40.0, 10.0, 1 },
+			{ "23.976@60, a refresh missed", 1001.0 / 24.0, 1000.0 / 60.0, 1 },
+			{ "50@60, a refresh missed", 20.0, 1000.0 / 60.0, 1 },
+			{ "25@120, 60 a second, a refresh missed", 40.0, 1000.0 / 120.0, 2 },
+		};
+		Out("\n  a refresh the desktop misses: the frames that waited after it, and the film against its time before and at the end\n");
+		for (const Case& c : cases) {
+			const FramesResult before = RunFrames(c.frameMs, c.periodMs, c.every, 600);
+			const FramesResult r = RunFrames(c.frameMs, c.periodMs, c.every, 600, 0, 300);
+			Out("  %-40s %4u waited, %u at the end, %u left out; at most %.2f ms behind, %.2f at the end\n", c.name,
+				r.waited, r.waitedAtEnd, r.late, before.delayMax, r.delayEndMax);
+			Check(before.waited == 0 && r.waited <= 40 && r.waitedAtEnd == 0 && r.lateAtEnd == 0 && r.late <= 2
+				&& r.delayEndMax <= before.delayMax + 0.5, c.name);
+		}
+	}
+
+	// A GPU that is a refresh late with the first frame of every picture: the frames follow it a
+	// refresh late, and what is tried to put them right is tried every few seconds, no more.
+	{
+		struct Case { const char* name; double frameMs, periodMs; };
+		const Case cases[] = {
+			{ "24@60, the GPU late", 1000.0 / 24.0, 1000.0 / 60.0 },
+			{ "24@120, the GPU late", 1000.0 / 24.0, 1000.0 / 120.0 },
+			{ "25@100, the GPU late", 40.0, 10.0 },
+		};
+		Out("\n  a GPU a refresh late with the first frame of every picture, 1200 of them: frames repeated or left out\n");
+		for (const Case& c : cases) {
+			const FramesResult r = RunFrames(c.frameMs, c.periodMs, 1, 1200, 0, -1, 0, true);
+			Out("  %-40s %u refreshes without a frame of their own, %u left out of %u\n", c.name, r.gaps, r.late, r.frames);
+			Check(r.gaps <= 16 && r.late <= 16, c.name);
+		}
+	}
+
+	// A film whose first pictures come late, the screen having changed mode under it: it does not
+	// stay late for it.
+	{
+		struct Case { const char* name; double frameMs, periodMs; int every; };
+		const Case cases[] = {
+			{ "25@100, a late start", 40.0, 10.0, 1 },
+			{ "24@60, a late start", 1000.0 / 24.0, 1000.0 / 60.0, 1 },
+			{ "23.976@120, a late start", 1001.0 / 24.0, 1000.0 / 120.0, 1 },
+			{ "24@50, a late start", 1000.0 / 24.0, 20.0, 1 },
+			{ "25@120, 60 a second, a late start", 40.0, 1000.0 / 120.0, 2 },
+		};
+		Out("\n  a film whose first pictures come 40 ms late: the film against its time once it has settled\n");
+		for (const Case& c : cases) {
+			const FramesResult r = RunFrames(c.frameMs, c.periodMs, c.every, 600, 0, -1, 14);
+			Out("  %-40s %u waited, %u left out; %.2f to %.2f ms behind\n", c.name, r.waited, r.late, r.delayMin, r.delayMax);
+			Check(r.frames > 0 && std::max(std::abs(r.delayMin), std::abs(r.delayMax)) <= 1.5 * c.periodMs * c.every + 0.1, c.name);
+		}
+	}
+
+	// The frame generation's target as the screen's rate (ScreenRate::Pick): the target itself of
+	// what a 4K television offers, and a monitor; its slowest multiple where the screen has no
+	// such mode; none otherwise. And the refreshes a picture is then held for (Every).
 	{
 		const int tv[] = { 23, 24, 25, 29, 30, 50, 59, 60, 100, 119, 120 };
-		const int monitor[] = { 24, 60, 144 };
-		const int noMultiple[] = { 24, 60 };
-		const int alone[] = { 24 };
-		const double f24 = 24000.0 / 1001.0, f30 = 30000.0 / 1001.0, f60 = 60000.0 / 1001.0;
-		struct Case { const char* name; const int* rates; int count; int asked; double fps; int cap; int want; };
+		const int monitor[] = { 60, 120, 144, 240 };
+		struct Case { const char* name; const int* rates; int count; int target; int want; double hz; int every; };
 		const Case cases[] = {
-			{ "24 fps asked 24 Hz, every refresh", tv, (int)std::size(tv), 24, 24.0, 0, 120 },
-			{ "25 fps asked 25 Hz, every refresh", tv, (int)std::size(tv), 25, 25.0, 0, 100 },
-			{ "23.976 fps asked 23 Hz, every refresh (not 120)", tv, (int)std::size(tv), 23, f24, 0, 119 },
-			{ "23.976 fps asked 24 Hz, every refresh", tv, (int)std::size(tv), 24, f24, 0, 119 },
-			{ "29.97 fps asked 29 Hz, every refresh", tv, (int)std::size(tv), 29, f30, 0, 119 },
-			{ "50 fps asked 50 Hz, every refresh", tv, (int)std::size(tv), 50, 50.0, 0, 100 },
-			{ "59.94 fps asked 59 Hz, every refresh", tv, (int)std::size(tv), 59, f60, 0, 119 },
-			{ "24 fps asked 24 Hz, at most 60: 120, 60 held", tv, (int)std::size(tv), 24, 24.0, 60, 120 },
-			{ "25 fps asked 25 Hz, at most 60: 50, as 100 holds", tv, (int)std::size(tv), 25, 25.0, 60, 50 },
-			{ "23.976 fps asked 23 Hz, at most 60", tv, (int)std::size(tv), 23, f24, 60, 119 },
-			{ "25 fps asked 24 Hz, a screen slower than the film", tv, (int)std::size(tv), 24, 25.0, 0, 100 },
-			{ "24 fps asked 60 Hz: something to make, kept", tv, (int)std::size(tv), 60, 24.0, 0, 0 },
-			{ "25 fps asked 50 Hz: something to make, kept", tv, (int)std::size(tv), 50, 25.0, 0, 0 },
-			{ "24 fps asked 24 Hz, a monitor", monitor, (int)std::size(monitor), 24, 24.0, 0, 144 },
-			{ "24 fps asked 24 Hz, a monitor, at most 60: 144, 48 held", monitor, (int)std::size(monitor), 24, 24.0, 60, 144 },
-			{ "24 fps asked 24 Hz, no multiple: 60", noMultiple, (int)std::size(noMultiple), 24, 24.0, 0, 60 },
-			{ "24 fps asked 24 Hz, no other mode", alone, (int)std::size(alone), 24, 24.0, 0, 0 },
-			{ "no film rate known", tv, (int)std::size(tv), 24, 0.0, 0, 0 },
+			{ "a television, 24", tv, (int)std::size(tv), 24, 24, 24, 1 },
+			{ "a television, 25", tv, (int)std::size(tv), 25, 25, 25, 1 },
+			{ "a television, 30", tv, (int)std::size(tv), 30, 30, 30, 1 },
+			{ "a television, 48: no such mode, none of its multiples", tv, (int)std::size(tv), 48, 0, 60, 1 },
+			{ "a television, 50", tv, (int)std::size(tv), 50, 50, 50, 1 },
+			{ "a television, 60", tv, (int)std::size(tv), 60, 60, 60, 1 },
+			{ "a television, 100", tv, (int)std::size(tv), 100, 100, 100, 1 },
+			{ "a television, 120", tv, (int)std::size(tv), 120, 120, 120, 1 },
+			{ "a television, 144: none", tv, (int)std::size(tv), 144, 0, 60, 1 },
+			{ "a television, 240: none", tv, (int)std::size(tv), 240, 0, 60, 1 },
+			{ "a monitor, 24: 120, every 5th", monitor, (int)std::size(monitor), 24, 120, 120, 5 },
+			{ "a monitor, 30: 60, every 2nd", monitor, (int)std::size(monitor), 30, 60, 60, 2 },
+			{ "a monitor, 48: 144, every 3rd", monitor, (int)std::size(monitor), 48, 144, 144, 3 },
+			{ "a monitor, 50: none", monitor, (int)std::size(monitor), 50, 0, 60, 1 },
+			{ "a monitor, 72: 144, every 2nd", monitor, (int)std::size(monitor), 72, 144, 144, 2 },
+			{ "a monitor, 144", monitor, (int)std::size(monitor), 144, 144, 144, 1 },
+			{ "a monitor, 240", monitor, (int)std::size(monitor), 240, 240, 240, 1 },
+			{ "no target", tv, (int)std::size(tv), 0, 0, 60, 1 },
 		};
-		Out("\n  the player's display mode at the film's rate, and the one given (0: the player's kept)\n");
+		Out("\n  the frame generation's target, the screen's rate for it (0: the screen left as it is) and the refreshes a picture\n");
 		for (const Case& c : cases) {
-			const int given = ScreenRate::Pick(c.rates, c.count, c.asked, c.fps, c.cap);
-			Out("  %-56s %d Hz\n", c.name, given);
-			Check(given == c.want, c.name);
+			const int given = ScreenRate::Pick(c.rates, c.count, c.target);
+			const int every = ScreenRate::Every(c.hz, c.target);
+			Out("  %-56s %d Hz, %d\n", c.name, given, every);
+			Check(given == c.want && every == c.every, c.name);
 		}
-		Check(std::abs(ScreenRate::RealHz(23) - f24) < 1e-9 && std::abs(ScreenRate::RealHz(119) - 2.0 * f60) < 1e-9
-			&& ScreenRate::RealHz(120) == 120.0 && ScreenRate::RealHz(100) == 100.0 && ScreenRate::RealHz(144) == 144.0,
-			"a mode's hertz as the real rate: 23 and 119 the NTSC ones");
+		Check(ScreenRate::Every(59.94, 60) == 1 && ScreenRate::Every(119.88, 60) == 2 && ScreenRate::Every(144.0, 60) == 1,
+			"a rate near the target's, or a multiple, is taken for it; another leaves every refresh its picture");
 	}
 
 	if (g_report) {

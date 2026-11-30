@@ -245,6 +245,9 @@ public:
 
 	virtual BOOL GetAlignmentSize(const CMediaType& mt, SIZE& Size) = 0;
 
+	// The graph is about to leave the stopped state.
+	virtual void FilmStarts() {}
+
 	virtual HRESULT ProcessSample(IMediaSample* pSample) = 0;
 	virtual HRESULT Render(int field, const REFERENCE_TIME frameStartTime) = 0;
 	virtual HRESULT FillBlack() = 0;
