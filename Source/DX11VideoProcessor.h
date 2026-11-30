@@ -360,7 +360,9 @@ private:
 	CComPtr<ID3D11RenderTargetView> m_pDlssInTarget;   // where the reduction writes the network's input
 	Tex2D_t m_TexDlssPicture;           // the picture on its own, when it is a part of a larger texture
 	CSize m_DlssNRPictureSize;
-	int  m_iDlssNRFlowDivider = DLSSNR_FLOW_DEF;   // its Optical Flow on the working picture divided by this; 0: Auto
+	int  m_iDlssNRFlowDivider = DLSSNR_FLOW_DEF;   // Optical Flow on the film's picture divided by this, for everyone; 0: Auto
+	int  m_iMotionDlss = MOTION_DLSS_Cleaned;      // the vectors DLSS is given, MOTION_DLSS_*
+	int  m_iMotionMade = MOTION_MADE_Auto;         // what EchoFG's pictures stand on, MOTION_MADE_*
 	bool m_bDlssNewPicture = false;     // the next DLSS pass sees a new picture, not a redraw
 	ID3D11Texture2D* m_pDlssNRVectorsGiven = nullptr;   // what the network holds as its vectors; identity only
 	// A session whose evaluation failed is started again, a moment later and no more
@@ -677,11 +679,10 @@ private:
 	void NoteSwapChainForTrace();
 	void NoteDlssForTrace();
 
-	CDlssStabilizer::FlowSettings DlssNRFlow() const
+	// What the film's picture is divided by for Optical Flow: 0 for Auto, two thirds 1.5.
+	float MotionDivider() const
 	{
-		// 0, Auto: the stabilizer's own FlowFactor. Two thirds is 1.5 working pixels a flow pixel.
-		const float factor = m_iDlssNRFlowDivider == DLSSNR_FLOW_TWO_THIRDS ? 1.5f : (float)m_iDlssNRFlowDivider;
-		return CDlssStabilizer::ForDlssNR(factor);
+		return m_iDlssNRFlowDivider == DLSSNR_FLOW_TWO_THIRDS ? 1.5f : (float)m_iDlssNRFlowDivider;
 	}
 	D3D_FEATURE_LEVEL m_FeatureLevel = D3D_FEATURE_LEVEL_10_0;
 

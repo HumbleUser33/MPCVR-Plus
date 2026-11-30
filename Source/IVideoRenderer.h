@@ -154,10 +154,11 @@ constexpr inline auto DLSSNR_SKIN_MIN  = -100;
 constexpr inline auto DLSSNR_STAB_MIN  = 0;
 constexpr inline auto DLSSNR_STAB_MAX  = 100;
 constexpr inline auto DLSSNR_STAB_DEF  = 100;
-// What the picture is divided by for the stabilizer's NVIDIA Optical Flow: 4, 3, 2,
-// or 1 for the working size itself. Auto takes 1, 2 or 4 from the working height for
-// about 540 lines, as the stabilizer always did: 960x540 for a 1080p film, and for a
-// 4K one at its own size.
+// What the film's picture is divided by for NVIDIA Optical Flow, the motion measured once a
+// picture for everything that takes it (DLSS 5 NR, DLSS SR, the DLAA after scaling, EchoFG):
+// 4, 3, 2, or 1 for the picture itself. Auto: what each of those that run was measured with,
+// the finest of them -- about 540 lines of its own picture, DLSS 5 NR's working one. It
+// used to be DLSS 5 NR's own, on its working picture; the saved value means the film's now.
 constexpr inline auto DLSSNR_FLOW_AUTO = 0;
 constexpr inline auto DLSSNR_FLOW_MAX  = 4;
 constexpr inline auto DLSSNR_FLOW_DEF  = DLSSNR_FLOW_AUTO;
@@ -251,6 +252,27 @@ enum : int {
 constexpr inline auto FRAMEGEN_CAP_MIN = 24;
 constexpr inline auto FRAMEGEN_CAP_MAX = 240;
 constexpr inline auto FRAMEGEN_CAP_DEF = 60;
+
+// The motion vectors DLSS is given -- DLSS 5 NR's network, DLSS Super Resolution and the
+// DLAA after scaling (Settings_t::iMotionDlss): NVIDIA Optical Flow cleaned (each block drawn
+// to the picture's global motion within its noise, the moving ones steadied), or as it comes.
+// Appended only.
+enum : int {
+    MOTION_DLSS_Cleaned = 0,
+    MOTION_DLSS_Raw,
+    MOTION_DLSS_COUNT
+};
+// What EchoFG's pictures stand on, the frame generation's and the cadence slips' alike
+// (Settings_t::iMotionMade). Auto: Optical Flow as it comes where it runs, EchoStorm's own
+// estimate elsewhere -- the best measured on a film at every size (harness --tfgmotion
+// --fgvariants). NVIDIA VFG measures its own and takes none of these. Appended only.
+enum : int {
+    MOTION_MADE_Auto = 0,
+    MOTION_MADE_OpticalFlow,
+    MOTION_MADE_Cleaned,
+    MOTION_MADE_EchoStorm,
+    MOTION_MADE_COUNT
+};
 
 // The picture delay, in milliseconds. Later is what a slow sound asks for; earlier is
 // there for a television that takes longer over the picture than the sound takes to
@@ -370,9 +392,9 @@ struct Settings_t {
 	// the size itself. On the DLSS 5 page, so CopyDlssSettings carries it.
 	int  iDlssNRWorkingScale;
 
-	// What the working picture is divided by for the stabilizer's Optical Flow,
-	// DLSSNR_FLOW_*, 0 being Auto and DLSSNR_FLOW_TWO_THIRDS 1.5. DLSS Super
-	// Resolution keeps its own Auto.
+	// What the film's picture is divided by for Optical Flow, for everything that takes its
+	// motion, DLSSNR_FLOW_*, 0 being Auto and DLSSNR_FLOW_TWO_THIRDS 1.5. On the frame
+	// generation's tab, with iMotionDlss and iMotionMade; its name is its first home's.
 	int  iDlssNRFlowDivider;
 
 	// Artifact removal on the decoded planes, before anything converts or resizes the
@@ -443,6 +465,11 @@ struct Settings_t {
 	int  iFrameGen;
 	bool bFrameGenCapped;
 	int  iFrameGenCap;
+
+	// The motion vectors: what DLSS is given, MOTION_DLSS_*, and what EchoFG's pictures stand
+	// on, MOTION_MADE_*. With iDlssNRFlowDivider, on the frame generation's tab.
+	int  iMotionDlss;
+	int  iMotionMade;
 
 	Settings_t() {
 		SetDefault();
@@ -557,6 +584,8 @@ struct Settings_t {
 		iFrameGen                       = FRAMEGEN_Off;
 		bFrameGenCapped                 = false;
 		iFrameGenCap                    = FRAMEGEN_CAP_DEF;
+		iMotionDlss                     = MOTION_DLSS_Cleaned;
+		iMotionMade                     = MOTION_MADE_Auto;
 	}
 };
 
@@ -576,7 +605,7 @@ inline void CopyDlssSettings(Settings_t& dst, const Settings_t& src)
 	dst.iDlssNRStabilizer     = src.iDlssNRStabilizer;
 	dst.bDlssNRAfterUpscale   = src.bDlssNRAfterUpscale;
 	dst.iDlssNRWorkingScale   = src.iDlssNRWorkingScale;
-	dst.iDlssNRFlowDivider    = src.iDlssNRFlowDivider;
+	// iDlssNRFlowDivider is not here any more: the motion's, on the frame generation's tab.
 	dst.iDlssNRToggleKey      = src.iDlssNRToggleKey;
 	wcscpy_s(dst.szDlssNRDllPath, src.szDlssNRDllPath);
 	dst.bDlssSR               = src.bDlssSR;

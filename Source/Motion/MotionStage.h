@@ -47,10 +47,11 @@
 //   - with Work::bCut, whether the picture opens a new shot (cs_dlss_scene_cut.hlsl).
 // Each consumer then takes it in its own shape and at its own size (Vectors): the raw
 // vectors and the trust in them (PASS 1), which the stabilizer and a picture made between
-// two want; or the cleaned ones (PASS 3), which DLSS wants, sent out of the picture on a cut
-// for DLSS SR and not for DLSS 5 NR, whose network leaves no trail at one. A consumer whose
-// picture is the stage's turned, flipped or cut by a window (Place) gets them through a view
-// of its own (ps_motion_view.hlsl).
+// two want; or the cleaned ones (PASS 3), which DLSS takes unless told otherwise (Settings_t::
+// iMotionDlss), sent out of the picture on a cut for DLSS SR and not for DLSS 5 NR, whose
+// network leaves no trail at one. A consumer whose picture is the stage's turned, flipped or
+// cut by a window (Place) gets them through a view of its own (ps_motion_view.hlsl), and so do
+// raw vectors sent out on a cut.
 //
 // Where Optical Flow cannot run, the cut is still had, without the global motion (CSceneCut,
 // MeasureCutOnly), and the vectors are zero.
@@ -128,7 +129,7 @@ public:
 	struct Output {
 		Kind kind = Kind::Raw;
 		UINT width = 0, height = 0;
-		bool bCut = false;        // Cleaned: every vector leaves the picture on a cut
+		bool bCut = false;        // every vector leaves the picture on a cut (raw ones through a view)
 		bool bShared = true;      // shared with the DLSS device
 		Place place;
 		bool operator==(const Output&) const = default;

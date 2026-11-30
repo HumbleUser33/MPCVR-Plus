@@ -199,14 +199,16 @@ HRESULT CDX11VideoProcessor::DlssNRPass(Tex2D_t* pInputTexture, const CRect& rSr
 	m_bDlssNewPicture = false;
 
 	// What it steadies with, at the working size: the raw motion it warps its history by
-	// and the trust in it, as it was measured with. And the network is given the vectors
-	// cleaned the way DLSS SR's are (CDlssStabilizer::ForDlssNR) and not sent out of the
-	// picture on a cut, where it leaves no trail: steadier than without them, and nothing
-	// lost behind what moves (--tstab). They used to take a box on the page.
+	// and the trust in it, as it was measured with. And the network's vectors, whatever the
+	// stabilizer does: cleaned the way DLSS SR's are (CDlssStabilizer::ForDlssNR) unless raw
+	// ones are asked for (Settings_t::iMotionDlss), and not sent out of the picture on a cut,
+	// where it leaves no trail: steadier than without them, and nothing lost behind what
+	// moves (--tstab). They used to take a box on the page, then to come and go with the
+	// stabilizer.
 	ID3D11ShaderResourceView* pMotion = nullptr;
 	ID3D11ShaderResourceView* pConfidence = nullptr;
 	ID3D11Texture2D* pVectors = nullptr;
-	if (bStabilize) {
+	if (m_MotionStage.IsCreated()) {
 		CMotionStage::Output raw;
 		raw.kind = CMotionStage::Kind::Raw;
 		raw.width = w;
@@ -215,14 +217,29 @@ HRESULT CDX11VideoProcessor::DlssNRPass(Tex2D_t* pInputTexture, const CRect& rSr
 		CMotionStage::Output cleaned = raw;
 		cleaned.kind = CMotionStage::Kind::Cleaned;
 		cleaned.bCut = false;
-		if (m_pDlssNRVectorsGiven && !(m_MotionStage.SlotOutput(kMotionNRVectors) == cleaned)) {
-			m_DlssNR.SetGuides(CDlssNR::Guides{}); // before the old vectors go away
+		const bool bRawVectors = m_iMotionDlss == MOTION_DLSS_Raw;
+		const int slot = bRawVectors ? kMotionNRRaw : kMotionNRVectors;
+		// The network holds the vectors it was given: taken from it before they are made anew
+		// or another slot's are given.
+		if (m_pDlssNRVectorsGiven && (m_MotionStage.SlotTexture(slot) != m_pDlssNRVectorsGiven
+				|| !(m_MotionStage.SlotOutput(slot) == (bRawVectors ? raw : cleaned)))) {
+			m_DlssNR.SetGuides(CDlssNR::Guides{});
 			m_pDlssNRVectorsGiven = nullptr;
 		}
-		if (m_MotionStage.Vectors(m_pDeviceContext, kMotionNRRaw, raw, &pConfidence)) {
-			pMotion = m_MotionStage.VectorsView(kMotionNRRaw);
+		if (bRawVectors) {
+			m_MotionStage.ReleaseSlot(kMotionNRVectors);
+		} else if (!bStabilize) {
+			m_MotionStage.ReleaseSlot(kMotionNRRaw);
 		}
-		pVectors = m_MotionStage.Vectors(m_pDeviceContext, kMotionNRVectors, cleaned);
+		if (bStabilize || bRawVectors) {
+			if (m_MotionStage.Vectors(m_pDeviceContext, kMotionNRRaw, raw, &pConfidence) && bStabilize) {
+				pMotion = m_MotionStage.VectorsView(kMotionNRRaw);
+			}
+		}
+		pVectors = bRawVectors ? m_MotionStage.SlotTexture(kMotionNRRaw) : m_MotionStage.Vectors(m_pDeviceContext, kMotionNRVectors, cleaned);
+		if (!bStabilize) {
+			pConfidence = nullptr;
+		}
 	}
 	if (pVectors != m_pDlssNRVectorsGiven) {
 		CDlssNR::Guides guides;
@@ -356,25 +373,29 @@ bool CDX11VideoProcessor::DlaaAfterStepCounted() const
 	return m_bDlaaAfterScaling && !m_bDlssSR && DlssSRSupportedHere();
 }
 
-// The flow's coarseness, picture pixels a flow pixel, for a stage picture height pixels high:
+// The flow's coarseness, picture pixels a flow pixel, for a stage picture height pixels high.
+// Set (Settings_t::iDlssNRFlowDivider), the film's picture divided by it, for everyone. Auto:
 // the finest the consumers that run ask for, each about as fine as it was measured with on a
 // picture of its own. DLSS SR took about 540 lines of its input, which is this picture; the
-// DLAA after scaling about 540 of the screen's; DLSS 5 NR its working picture divided by its
-// own setting (FlowSettings::flowFactor, 0: about 540 lines of it).
+// DLAA after scaling about 540 of the screen's; DLSS 5 NR about 540 of its working picture;
+// EchoFG about 540 of this one. Finer measured no better for DLSS SR (--tsrq, --tsrclip), and
+// for EchoFG at most 0.1 dB on a film, for up to six times the cost (--tfgmotion --fgvariants).
 float CDX11VideoProcessor::MotionFlowFactor(const UINT height, const bool bNR, const bool bSR, const bool bDlaa, const CRect& dstRect) const
 {
 	const auto Lines = [](const double h) { return h / (h >= 1440 ? 4 : (h >= 720 ? 2 : 1)); };
 	double lines = 0;
-	if (bSR) {
-		lines = std::max(lines, Lines(height));
-	}
-	if (bDlaa && dstRect.Height() > 0) {
-		lines = std::max(lines, Lines(dstRect.Height()));
-	}
-	if (bNR && m_TexDlssOut.pTexture) {
-		const double wh = m_TexDlssOut.desc.Height;
-		const float factor = DlssNRFlow().flowFactor;
-		lines = std::max(lines, factor > 0 ? wh / factor : Lines(wh));
+	if (const float divider = MotionDivider(); divider > 0) {
+		lines = height / divider;
+	} else {
+		if (bSR) {
+			lines = std::max(lines, Lines(height));
+		}
+		if (bDlaa && dstRect.Height() > 0) {
+			lines = std::max(lines, Lines(dstRect.Height()));
+		}
+		if (bNR && m_TexDlssOut.pTexture) {
+			lines = std::max(lines, Lines(m_TexDlssOut.desc.Height));
+		}
 	}
 	if (lines <= 0) {
 		lines = Lines(height);
@@ -400,9 +421,12 @@ void CDX11VideoProcessor::ReleaseMotion()
 }
 
 // The motion of the picture at hand, rect of pInput, once for everyone after that wants it:
-// DLSS 5 NR's stabilizer and the network, DLSS SR, the DLAA after scaling, and the cadence
-// slips' scene cut while one of them runs. rotation and the flip are what still turns the
-// picture on its way to the screen, for those on the screen's side of the resizing.
+// DLSS 5 NR's network and its stabilizer, DLSS SR, the DLAA after scaling, the pictures EchoFG
+// makes, and the cadence slips' scene cut while one of them runs. rotation and the flip are
+// what still turns the picture on its way to the screen, for those on the screen's side of
+// the resizing. Each takes the vectors in the shape it is told: DLSS cleaned or raw
+// (Settings_t::iMotionDlss), EchoFG raw unless told otherwise (iMotionMade), the stabilizer
+// raw always, as it was made for.
 void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, const int rotation, const CRect& dstRect)
 {
 	const bool bNew = m_bMotionNewPicture;
@@ -410,10 +434,11 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 	m_bMotionMeasured = false;
 	m_bMotionCutTraced = false;
 
-	const bool bNR = m_bDlssNRActive && m_iDlssNRStabilizer > 0;
+	// DLSS 5 NR's network is given its vectors whatever its stabilizer does.
+	const bool bNR = m_bDlssNRActive;
 	const bool bSR = m_bDlssSRActive && DlssSRWillRun(rect, dstRect, rotation);
 	const bool bDlaa = m_bDlaaAfterActive && DlaaAfterStepCounted();
-	// The frame generation: EchoFG's raw vectors, and the cut nothing is made across.
+	// The frame generation: EchoFG's vectors, and the cut nothing is made across.
 	const bool bFG = FgEvery() > 0 && m_VendorId == PCIV_NVIDIA;
 	if (!bNR && !bSR && !bDlaa && !bFG) {
 		if (m_MotionStage.IsCreated()) {
@@ -437,13 +462,45 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 	}
 	m_motionRotation = rotation;
 	m_bMotionFlip = m_bFlip;
+	// What each consumer takes, for the statistics: DLSS one shape, EchoFG another, the
+	// stabilizer raw. EchoStorm is measured by the frame maker on its pair, not here.
+	const bool bMade = (bFG && FgGenerator() == CFrameMaker::Generator::EchoFG)
+		|| (m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade && CadenceActive());
+	const bool bMadeStage = bMade && m_iMotionMade != MOTION_MADE_EchoStorm;
+	const bool bMadeCleaned = bMadeStage && m_iMotionMade == MOTION_MADE_Cleaned;
+	const bool bDlssCleaned = m_iMotionDlss == MOTION_DLSS_Cleaned;
 	{
+		std::wstring cleaned, raw;
+		const auto add = [](std::wstring& to, const wchar_t* what) {
+			to += to.empty() ? L"" : L", ";
+			to += what;
+		};
+		std::wstring& dlss = bDlssCleaned ? cleaned : raw;
+		if (bNR) {
+			add(dlss, L"DLSS 5 NR");
+		}
+		if (bNR && m_iDlssNRStabilizer > 0) {
+			add(raw, L"its stabilizer");
+		}
+		if (bSR) {
+			add(dlss, L"DLSS SR");
+		}
+		if (bDlaa) {
+			add(dlss, L"DLAA");
+		}
+		if (bMadeStage) {
+			add(bMadeCleaned ? cleaned : raw, L"EchoFG");
+		}
 		std::wstring text = m_MotionStage.GetStatusLine();
-		text += L", for";
-		text += bNR ? L" DLSS 5 NR" : L"";
-		text += bSR ? L" DLSS SR" : L"";
-		text += bDlaa ? L" DLAA" : L"";
-		text += bFG ? L" FG" : L"";
+		if (!cleaned.empty()) {
+			text += L"; cleaned for " + cleaned;
+		}
+		if (!raw.empty()) {
+			text += L"; raw for " + raw;
+		}
+		if (bFG && !bMade) {
+			text += L"; the cut for VFG";
+		}
 		if (text != m_strMotion) {
 			m_strMotion = text;
 			UpdateStatsStatic();
@@ -464,7 +521,7 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 	}
 
 	CMotionStage::Work work;
-	work.bClean = bNR || bSR || bDlaa;   // DLSS 5 NR's network, DLSS SR and the DLAA take the cleaned vectors
+	work.bClean = (bDlssCleaned && (bNR || bSR || bDlaa)) || bMadeCleaned;   // the global motion and the blocks, for whoever takes them
 	work.bCut = bSR || bDlaa || bFG || CadenceActive();
 	m_DlssStageTimes.Begin(m_pDeviceContext, CGpuStageTimes::Motion);
 	m_MotionStage.Measure(m_pDeviceContext, pView, work, ++m_cutCounter);
@@ -603,8 +660,9 @@ HRESULT CDX11VideoProcessor::DlssSRRun(const UINT featW, const UINT featH, Tex2D
 	// the picture's global motion where it lies within the noise of it
 	// (CDlssStabilizer::ForDlssSR): a still background gets the motion of the whole
 	// picture, none or the film's own weave, and a pan the pan; sent out of the picture
-	// on a cut, so that DLSS drops the history of the shot before. Raw vectors made still
-	// backgrounds shimmer and left the grain along the frame's edges (--tsrstill). Finer
+	// on a cut, so that DLSS drops the history of the shot before. Raw vectors, which may
+	// be asked for (Settings_t::iMotionDlss) and leave the picture on a cut as well, made
+	// still backgrounds shimmer and left the grain along the frame's edges (--tsrstill). Finer
 	// flow -- the source size, a vector per pixel, the slowest search -- measured no
 	// better, on still pictures (--tsrq) as on films (--tsrclip), for 3 ms more. It used
 	// to be measured on DLSS's own input, after DLSS 5 NR when that ran: the vectors
@@ -615,14 +673,16 @@ HRESULT CDX11VideoProcessor::DlssSRRun(const UINT featW, const UINT featH, Tex2D
 	m_bDlssSRNewPicture = false;
 	if (bNewPicture) {
 		if (m_MotionStage.IsCreated()) {
+			const bool bRaw = m_iMotionDlss == MOTION_DLSS_Raw;
 			CMotionStage::Output o;
-			o.kind = CMotionStage::Kind::Cleaned;
+			o.kind = bRaw ? CMotionStage::Kind::Raw : CMotionStage::Kind::Cleaned;
 			o.width = featW;
 			o.height = featH;
 			o.bCut = true;
 			o.place = m_motionPlaceSR;
 			pMotion = m_MotionStage.Vectors(m_pDeviceContext, kMotionSR, o);
-			motion = pMotion ? std::wstring(L"Optical Flow, global motion, shared") : m_MotionStage.GetStatusLine();
+			motion = pMotion ? std::wstring(bRaw ? L"Optical Flow, raw, shared" : L"Optical Flow, global motion, shared")
+				: m_MotionStage.GetStatusLine();
 		}
 		if (motion != m_strDlssSRMotion) {
 			m_strDlssSRMotion = motion;

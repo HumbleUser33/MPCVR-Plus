@@ -68,6 +68,9 @@ struct Greying {
 	bool bFrameGenList;      // Frame generation, and its label
 	bool bFrameGenCap;       // its "At most" box and rate
 	bool bCadenceSlips;      // the Presentation tab's two hiccup boxes
+	bool bMotionDlss;        // the vectors DLSS is given, and their label
+	bool bMotionMade;        // what EchoFG's pictures stand on, and its label
+	bool bMotionResolution;  // Optical Flow's resolution, its label and value
 };
 
 inline Greying GreyingFor(const Settings_t& s, bool bWin8, bool bWin10, bool bDoViNow)
@@ -146,5 +149,14 @@ inline Greying GreyingFor(const Settings_t& s, bool bWin8, bool bWin10, bool bDo
 	g.bFrameGenList = bRenderAhead;
 	g.bFrameGenCap = bRenderAhead && s.iFrameGen != FRAMEGEN_Off;
 	g.bCadenceSlips = bRenderAhead && s.iFrameGen == FRAMEGEN_Off;
+
+	// The motion vectors, measured once for all who take them (MeasureMotion): DLSS's with any
+	// DLSS step asked for; EchoFG's where EchoFG may make pictures -- the frame generation
+	// unless NVIDIA VFG alone is asked for, or with it off the hiccups' made pictures; Optical
+	// Flow's resolution with either. NVIDIA VFG measures its own.
+	g.bMotionDlss = s.bUseD3D11 && (s.bDlssNR || s.bDlssSR || s.bDlaaAfterScaling);
+	g.bMotionMade = bRenderAhead && (s.iFrameGen == FRAMEGEN_Auto || s.iFrameGen == FRAMEGEN_EchoFG
+		|| (s.iFrameGen == FRAMEGEN_Off && s.iCadenceSlips == CADENCE_SLIPS_OnCutOrMade));
+	g.bMotionResolution = g.bMotionDlss || g.bMotionMade;
 	return g;
 }

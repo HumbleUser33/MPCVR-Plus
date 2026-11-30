@@ -441,6 +441,9 @@
 #define IDC_STATIC_FRAMEGEN_CAP            1376
 #define IDC_FRAMEGEN_STATUS                1377
 #define IDC_STATIC_FRAMEGEN_NOTE           1378
+// Its motion vectors' group, the last two of that range, then the second band.
+#define IDC_MOTION_GROUP                   1379
+#define IDC_STATIC_MOTION_NOTE             1380
 #define IDC_CADENCE_CUT                    1381
 #define IDC_CADENCE_MADE                   1382
 #define IDC_SWAPCHAIN_RENEW                1383
@@ -481,6 +484,11 @@
 #define IDC_HDRCURVE_TUNE_MOD              4022
 #define IDC_HDRCURVE_TUNE_KEY              4023
 #define IDC_STATIC_HDRCURVE_TUNE_NOTE      4024
+#define IDC_STATIC_MOTION_DLSS             4025
+#define IDC_MOTION_DLSS                    4026
+#define IDC_STATIC_MOTION_MADE             4027
+#define IDC_MOTION_MADE                    4028
+#define IDC_STATIC_DLSSNR_MOTION           4029
 #define IDC_STATIC_SDRTM                1066
 #define IDC_COMBO_SDRTM                 1067
 #define IDC_STATIC_DVTM                 1068

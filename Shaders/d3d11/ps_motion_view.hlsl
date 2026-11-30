@@ -2,7 +2,9 @@
 // picture is the stage's turned, flipped or cut by a window: each of its pixels takes the
 // vectors at its place in the stage's picture, a bilinear of the four around it, turned into
 // its own pixels. The stage's vectors are RG16F, its pixels, current -> previous, and so are
-// these; with a second target, the trust in them goes the same way.
+// these; with a second target, the trust in them goes the same way. Raw vectors for DLSS are
+// drawn here too, picture turned or not, so that on a cut (cs_dlss_scene_cut.hlsl) they leave
+// the picture as the cleaned ones do, and DLSS drops the history of the shot before.
 //
 // Every fetch is a Load, or a bilinear built from Loads: the renderer's linear sampler only
 // filters when magnifying.
@@ -15,6 +17,7 @@ struct PS_INPUT
 
 Texture2D<float2> field      : register(t0);   // the stage's vectors at its own size
 Texture2D<float>  confidence : register(t1);   // and the trust in them; unbound, 0
+Buffer<float>     cutState   : register(t2);   // [0] 1 on a cut; unbound, 0
 
 cbuffer PS_MOTION_VIEW : register(b0)
 {
@@ -22,7 +25,7 @@ cbuffer PS_MOTION_VIEW : register(b0)
 	float4 rowY;       // its y likewise; w: 1 when the trust is written too
 	float4 toHere;     // a vector of the stage's, (sx, sy), is (toHere.x sx + toHere.y sy, toHere.z sx + toHere.w sy) here
 	float2 stageSize;
-	float2 reserved;
+	float2 away;       // on a cut, every vector: one that leaves the picture from anywhere in it, these pixels
 };
 
 struct PS_OUTPUT
@@ -33,6 +36,12 @@ struct PS_OUTPUT
 
 PS_OUTPUT main(PS_INPUT input)
 {
+	if (cutState.Load(0) > 0.5) {
+		PS_OUTPUT cut;
+		cut.motion = away;
+		cut.confidence = 0;
+		return cut;
+	}
 	const float2 p = input.Pos.xy;
 	const float2 s = float2(dot(rowX.xy, p) + rowX.z, dot(rowY.xy, p) + rowY.z);
 	const int2 last = int2(stageSize) - 1;

@@ -463,6 +463,8 @@ CDX11VideoProcessor::CDX11VideoProcessor(CMpcVideoRenderer* pFilter, const Setti
 	m_bDlssNRAfterUpscale  = config.bDlssNRAfterUpscale;
 	m_iDlssNRStabilizer    = config.iDlssNRStabilizer;
 	m_iDlssNRFlowDivider   = config.iDlssNRFlowDivider;
+	m_iMotionDlss          = config.iMotionDlss;
+	m_iMotionMade          = config.iMotionMade;
 	m_iDlssNRWorkingScale  = config.iDlssNRWorkingScale;
 	m_bDlssSR              = config.bDlssSR;
 	m_bDlssSRDlaa          = config.bDlssSRDlaa;
@@ -5575,9 +5577,12 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 		}
 		m_DlssParams = newParams;
 		// Nor does the stabilizer: DlssNRPass creates, changes or drops it on
-		// the next picture.
+		// the next picture. Nor the motion: MeasureMotion makes Optical Flow anew at
+		// another size, and every consumer asks its vectors in the shape it is told.
 		m_iDlssNRStabilizer    = config.iDlssNRStabilizer;
 		m_iDlssNRFlowDivider   = config.iDlssNRFlowDivider;
+		m_iMotionDlss          = config.iMotionDlss;
+		m_iMotionMade          = config.iMotionMade;
 
 		// Only a different DLL justifies tearing the whole session down.
 		if (m_strDlssNRDllPath != config.szDlssNRDllPath) {

@@ -681,24 +681,33 @@ void CMotionStage::DrawView(ID3D11DeviceContext* pContext, Slot& slot)
 		m_baseDrawnFor[base] = m_pictures;
 	}
 	// The consumer's pixel to the stage's, and the stage's vector to the consumer's: the
-	// inverse of the mapping's linear part.
-	const float* m = o.place.m;
+	// inverse of the mapping's linear part. Not mapped -- raw vectors sent out on a cut, the
+	// stage's whole picture at another size -- it is only the scale.
+	Place place = o.place;
+	if (!place.bMapped) {
+		place.m[0] = (float)m_width / o.width;
+		place.m[4] = (float)m_height / o.height;
+	}
+	const float* m = place.m;
 	const float det = m[0] * m[4] - m[1] * m[3];
 	if (std::abs(det) < 1e-12f) {
 		return;
 	}
+	// On a cut, out of the picture, twice its size away, wherever a pixel is.
+	const bool bCut = o.bCut && m_pCutStateView;
 	const float constants[16] = {
 		m[0], m[1], m[2], 0,
 		m[3], m[4], m[5], bRaw ? 1.0f : 0.0f,
 		m[4] / det, -m[1] / det, -m[3] / det, m[0] / det,
-		(float)m_width, (float)m_height, 0, 0
+		(float)m_width, (float)m_height, 2.0f * o.width, 2.0f * o.height
 	};
+	ID3D11ShaderResourceView* pCut = bCut ? m_pCutStateView.p : nullptr;
 	if (bRaw) {
 		Draw(pContext, m_pPSView, { slot.pTarget, slot.confidence.pRenderTarget }, o.width, o.height,
-			{ m_BaseRaw.pShaderResource, m_BaseRawConfidence.pShaderResource }, constants, std::size(constants));
+			{ m_BaseRaw.pShaderResource, m_BaseRawConfidence.pShaderResource, pCut }, constants, std::size(constants));
 	} else {
 		Draw(pContext, m_pPSView, { slot.pTarget }, o.width, o.height,
-			{ m_BaseCleaned[o.bCut ? 1 : 0].pShaderResource }, constants, std::size(constants));
+			{ m_BaseCleaned[o.bCut ? 1 : 0].pShaderResource, nullptr, pCut }, constants, std::size(constants));
 	}
 }
 
@@ -721,7 +730,7 @@ ID3D11Texture2D* CMotionStage::Vectors(ID3D11DeviceContext* pContext, const int 
 	if (s.drawnFor != m_pictures && m_pictures) {
 		const bool bCleanable = m_bCleaned || output.kind == Kind::Raw;
 		if (m_bHaveMotion && bCleanable) {
-			if (output.place.bMapped) {
+			if (output.place.bMapped || (output.kind == Kind::Raw && output.bCut)) {
 				DrawView(pContext, s);
 			} else if (output.kind == Kind::Raw) {
 				DrawRaw(pContext, s.pTarget, s.confidence.pRenderTarget, output.width, output.height);

@@ -341,15 +341,16 @@ the frame it names, says how much room is left. A new working size is taken on A
 again at it: seven pictures went undrawn in the bench while it did
 (`playback_test --nrscale 100 --nrscaleto 70`).
 
-The stabilizer's Optical Flow works on a fraction of the working picture, *Optical Flow
-resolution*, so its size follows the working size too: at 1/2, on a 3840x2160 film,
-1920x1080 at 100 % and 1056x594 at 55 %. At Auto, the default, `FlowFactor` chooses 1, 2 or 4
-from the working height to stay near 540 lines, as the stabilizer always did and DLSS Super
-Resolution does for its own flow, and the flow's size jumps as the working size moves: 960x540
-at 100 %, 672x378 at 70 %, 1248x702 at 65 %, 960x540 again at 50 %. A source under 720 lines
-has its flow at its own size there.
+Optical Flow measures the film's picture once for every step (*Optical Flow, once*), before
+DLSS 5 NR, and the stabilizer and the network take its motion brought to the working picture.
+*Optical Flow resolution*, on the Frame generation tab since then, is a fraction of the film's
+picture: at 1/2 a 3840x2160 film is measured at 1920x1080 whatever the working size. At Auto, the
+default, the measurement is as fine as the finest step that runs asks for, DLSS 5 NR its working
+picture divided by 1, 2 or 4 by its height as the stabilizer always did, and never finer than the
+film's picture nor coarser than a quarter of it.
 
-`--tnrscale --nrflow N` forces the divider at every working size below the full one. From 270
+The rest of this section was measured when the divider was DLSS 5 NR's own, on its working
+picture. `--tnrscale --nrflow N` forces the divider at every working size below the full one. From 270
 lines of flow to the working picture itself, 2112x1188 to 3072x1728, on the still picture, the
 pan and a 1152x768 object moving over the picture, the result moved by half a decibel at most,
 on the pan, where the finest flow came lowest; what the stabilizer drags across the moving
@@ -400,11 +401,13 @@ So the stabilizer works **after** the network and never touches its inputs
 2. **The history is clamped** to the range of E in the current 3×3 neighbourhood, ± 0.02, so a
    wrong motion estimate cannot drag old values far.
 3. **Motion** comes from **NVIDIA Optical Flow**: forward and backward flow from the driver's
-   `nvofapi64.dll` (4×4 grid, medium quality), computed on the working picture divided by
-   *Optical Flow resolution* -- 1/4, 1/3, 1/2, 2/3, Full, or Auto, the default, which takes 1,
-   2 or 4 from the working height for about 540 lines as the stabilizer always did: 960x540 for
-   a 1080p film. At 2/3 a flow pixel covers one and a half working pixels each way, and each
-   working pixel counts in it for the part it covers. The history is moved along the vectors, so moving areas are steadied too. A
+   `nvofapi64.dll` (4×4 grid, medium quality), measured once a picture for every step
+   (*Optical Flow, once*), on the film's picture at *Optical Flow resolution*, which the Frame
+   generation tab's *Motion vectors* hold -- 1/4, 1/3, 1/2, 2/3, Full, or Auto, the default, as
+   fine as the finest step that runs asks for: for the stabilizer its working picture divided by
+   1, 2 or 4 by its height, 960x540 for a 1080p film. At 2/3 a flow pixel covers one and a half
+   picture pixels each way, and each counts in it for the part it covers. The stabilizer always
+   takes the raw vectors, which it was measured with. The history is moved along the vectors, so moving areas are steadied too. A
    vector is trusted according to its forward/backward consistency, its matching cost, and
    how well the previous input, moved along it, matches the current one; where trust falls,
    the network's output for that picture is used as it is.
@@ -416,11 +419,13 @@ So the stabilizer works **after** the network and never touches its inputs
    on the video, a dilation and an 8-picture hold. Without vectors it steadied only what
    stood still (its row below), and it was removed with its setting.
 4. **The vectors also go to the network** as `DLSSNR.MVec`, from the same Optical Flow and the
-   same picture, cleaned the way DLSS Super Resolution's are (`CDlssStabilizer::ForDlssNR`, and
+   same picture, whatever the stabilizer's strength, cleaned the way DLSS Super Resolution's are
+   unless *Given to DLSS* says *Raw* (`CDlssStabilizer::ForDlssNR`, and
    *DLSS Super Resolution* below): each block drawn to the picture's global motion, refined on
    the flow frames, unless it moves on its own, and then searched again on the frames. The
    stabilizer itself still warps its history with the raw vectors it was measured with. Until
-   2.0 this was a box on the page, off by default, and it sent the raw vectors.
+   2.0 this was a box on the page, off by default, and it sent the raw vectors; until the motion
+   vectors had a group of their own, a stabilizer at 0 sent none.
 
 Only a new picture moves the history on. A redraw — paused video, the OSD, a change that
 brings no new picture — is steadied again against the same history as its picture, so it
@@ -460,8 +465,10 @@ the cleaned ones (`--tsrclipnr`).
 
 The stabilizer, which steadies the effect and leaves the video's own flicker alone, gives
 back part of what the network, given vectors, takes out of the input: 0.93× at 100 against
-0.81× without it, 0.86× at 50. That is the slider's to decide, by eye; at 0 nothing runs,
-Optical Flow and the vectors included. A variant filtering the whole output, TAA-style, was
+0.81× without it, 0.86× at 50. That is the slider's to decide, by eye. At 0 the stabilizer
+does not run and the network keeps its vectors, the *Cleaned vectors, no stabilizer* row; until
+the motion vectors had a group of their own, 0 took them away too, and left plain DLSS's 1.16×
+to 2.18×. A variant filtering the whole output, TAA-style, was
 measured too and dropped: it steadies more by also smoothing the video itself, its grain and
 its edges.
 
@@ -487,8 +494,8 @@ the global motion, its refinement and the block passes, the same DLSS SR runs on
 
 The CPU side stays under half a millisecond: nothing waits for the GPU. Memory: about 95 MB
 at 1080p — the history, two input copies and the result at the working size — and 375 MB at
-2160p, plus the Optical Flow engine's own buffers. With the stabilizer at 0, nothing is
-allocated and nothing runs.
+2160p, plus the Optical Flow engine's own buffers. With the stabilizer at 0, its history is
+not allocated and it does not run; Optical Flow still measures, for the network's vectors.
 
 The detector was validated against a perfect motion map on synthetic sequences (`--tdetect`,
 removed with it): no lag on fades and slow pans, no added smear around moving objects, and
@@ -2966,7 +2973,9 @@ it is found.
 once a picture for everything that wants it (*Optical Flow, once*), at the film's size and scaled
 to the screen: the bench found the motion measured before the enlargement as good as measured
 after, and the cleaning DLSS SR is given cost a picture made 0.9 dB. Where Optical Flow does not
-run, EchoFG measures the pair itself with EchoStorm's estimate.
+run, EchoFG measures the pair itself with EchoStorm's estimate. *EchoFG stands on*, in the same
+tab's *Motion vectors*, can ask for the cleaned vectors or for EchoStorm's instead; nothing
+measured better than Auto (the table under *Optical Flow, once*).
 
 **Across a cut nothing is made**: the stage's scene cut test says where one lies, and each refresh
 then shows the drawn picture nearer its moment, which the bench found better than any generator
@@ -2998,7 +3007,40 @@ scenes whose motion is known exactly: DLSS SR alone and DLSS 5 NR at 100 % get t
 vectors; DLSS 5 NR at 55 % gets cleaned vectors closer to the truth (0.756 px against 0.912) and raw
 ones 4 % further (1.338 against 1.281); beside DLSS SR, 0.217 against 0.228; the DLAA after scaling,
 measured on the film and scaled to 4K, 0.217 against 0.242 measured on the enlarged picture. The
-statistics have a *Motion* step, which says how many measurements a picture took: one.
+statistics have a *Motion* step, which says how many measurements a picture took: one, and who
+takes the vectors cleaned and who raw.
+
+**The Motion vectors group**, on the Frame generation tab, holds what decides that measurement for
+every step at once: *Optical Flow resolution*, which was DLSS 5 NR's own until then and is now a
+fraction of the film's picture; *Given to DLSS*, the vectors DLSS 5 NR's network, DLSS SR and the
+DLAA after scaling take, cleaned or raw (raw ones leave the picture on a cut as the cleaned ones
+do, through `ps_motion_view.hlsl`); and *EchoFG stands on*, the frame generation's and the hiccups'
+made pictures. The stabilizer always takes the raw vectors, and VFG none.
+
+What else the motion could be was measured before the list was made (`dlssnr_harness --tfgmotion
+--fgvariants`, RTX 4060, the film of *Frame generation* one picture in two and in four, EchoFG
+making the pictures between, PSNR against the pictures truly there):
+
+| EchoFG's motion | 1080p, one in two | GPU | 1080p, one in four (at 2/4) | 4K, one in two | GPU |
+|---|---|---|---|---|---|
+| Optical Flow raw, Auto (1/2 at 1080p, 1/4 at 4K) | 38.33 | 1.16 ms | **33.77** | 38.63 | 1.43 ms |
+| the same, Full size | 38.40 | 2.70 ms | 33.76 | 38.67 | 8.63 ms |
+| the same, 2/3 | 38.39 | 1.34 ms | 33.70 | 38.69 | 4.29 ms |
+| the same, a vector every 2 pixels | **38.43** | 2.35 ms | 33.76 | 38.71 | 2.84 ms |
+| the same, a vector every pixel | 38.42 | 6.28 ms | 33.72 | **38.72** | 6.79 ms |
+| the same, NVIDIA's slow preset | 38.41 | 1.65 ms | 33.74 | 38.70 | 1.91 ms |
+| the same, its frame blurred as DLSS SR has it | 38.35 | 1.16 ms | 33.77 | 38.64 | 1.57 ms |
+| EchoStorm | 38.18 | 1.40 ms | 33.40 | 38.44 | 1.98 ms |
+| Optical Flow and EchoStorm combined, a pixel at a time | 38.26 | +0.25 ms | 33.61 | 38.53 | +1.31 ms |
+| Optical Flow cleaned as DLSS SR has it | 37.42 | 1.56 ms | 33.07 | 37.13 | 1.96 ms |
+
+Everything finer than Auto stays within 0.1 dB of it, for up to six times the cost, and NVIDIA's
+finer grids and slow preset measured worse on the synthetic scenes than its default (0.357 and
+0.603 px against 0.327 at 1080p, the slow preset 2.18 px along the edges against 0.31): none is
+offered. The frame generation branch's combination stays below Optical Flow raw at every size;
+it was better than the cleaned vectors it was then built on, which is what it was measured
+against there. The blur DLSS SR's flow frame takes changes a picture made by 0.02 dB at most,
+so the measurement keeps it whenever DLSS SR or the DLAA runs.
 
 ## When the graph's clock stops
 
@@ -3131,8 +3173,7 @@ One thing resizes the picture: DLSS Super Resolution if it is ticked, the video 
 | Apply after upscaling | off | Runs at display resolution instead of the source's. Much heavier at 4K: four times the pixels of a 1080p film |
 | Toggle key | F12 | Switches DLSS 5 NR on and off during playback. The filter swallows this key; *None* gives no shortcut |
 | DLL | empty | Empty means search the locations listed above |
-| Temporal stabilizer: Strength | 100 | 0–100. Where the history is trusted, the current picture weighs from 1 down to 0.25 at 100, the measured setting. Its Optical Flow also gives the network its motion vectors, cleaned as DLSS SR's are, whatever the strength above 0. 0 runs nothing, vectors included. Applies live |
-| Optical Flow resolution | Auto | 1/4, 1/3, 1/2, 2/3, Full or Auto: the fraction of the working picture Optical Flow measures its motion on. Auto takes 1, 2 or 4 from the working height for about 540 lines, as before the slider existed. See *A working size below the picture's* for what it changes. Applies on the next picture |
+| Temporal stabilizer: Strength | 100 | 0–100. Where the history is trusted, the current picture weighs from 1 down to 0.25 at 100, the measured setting. 0 turns the stabilizer off; the network keeps its motion vectors, which the Frame generation tab's *Motion vectors* set. Applies live |
 | Style | Default | Default / Natural / Cinematic. Applies live |
 | Preset | 0 | **No effect with the DLL builds seen so far** — they ship a single network and every preset falls back to it |
 | Auto mask | on | The network finds skin (faces, hands) by itself and gives it *Skin detail* rather than *Detail*. Off, the whole picture is treated alike and *Skin detail* does nothing: on a 1950 film, the output without it measured the same with Skin detail at 0, 0.50, 0.90 and 2.00, and with it the network changed a face by 19 thousandths of luma more at the defaults (`--tautomask`) |
@@ -3143,7 +3184,7 @@ One thing resizes the picture: DLSS Super Resolution if it is ticked, the video 
 | Working size | 100 % | 50–100 %, in steps of 5. See *A working size below the picture's*: the network runs on the picture reduced, and its change is carried back onto the picture. Taken on Apply, which starts the network again. Registry `DlssNRWorkingScale` |
 
 **Default** on this tab resets the tuning: Style, Preset, Auto mask, the four sliders under them,
-the stabilizer and its Optical Flow resolution, *Apply after upscaling*, and on the Scaling tab
+the stabilizer, *Apply after upscaling*, and on the Scaling tab
 the DLSS SR preset and DLAA. It leaves alone whether DLSS 5 NR and DLSS SR are on, the toggle
 key, both DLL paths, and the working size, which is what the card can carry.
 
@@ -3190,6 +3231,9 @@ See *Frame generation*. Direct3D 11 and render ahead.
 |---|---|---|
 | Pictures made by | Off | *Auto*: NVIDIA VFG where its runtime is installed and the GPU takes it, EchoFG elsewhere. *NVIDIA VFG*: VFG alone, nothing where it cannot run. *EchoFG*: on any card. With any of them on, the Presentation tab's two hiccup boxes are greyed: no hiccup is left to place. Registry `FrameGen` |
 | At most | off, 60 | Unticked, every refresh. Ticked, at most this many pictures a second, the largest rate the screen's divides that is not above it. Registry `FrameGenCapped`, `FrameGenCap` |
+| Motion vectors: Optical Flow resolution | Auto | 1/4, 1/3, 1/2, 2/3, Full or Auto: the fraction of the film's picture Optical Flow measures the motion on, once a picture, for DLSS 5 NR, DLSS SR, the DLAA after scaling and EchoFG. Auto is as fine as the finest of those that run asks for (*Optical Flow, once*). Was DLSS 5 NR's own, on its working picture; the saved value is kept and means the film's picture now. Applies on the next picture. Registry `DlssNRFlowDivider` |
+| Motion vectors: Given to DLSS | Cleaned | *Cleaned*: each block drawn to the picture's global motion within its noise, the moving ones steadied. *Raw*: Optical Flow as it comes, which made DLSS SR shimmer more (*DLSS Super Resolution*). For DLSS 5 NR's network, DLSS SR and the DLAA after scaling; both leave the picture on a cut for DLSS SR. Registry `MotionForDlss` |
+| Motion vectors: EchoFG stands on | Auto | *Auto*: Optical Flow raw where it runs, EchoStorm elsewhere. *Optical Flow, raw*, *Optical Flow, cleaned*, *EchoStorm*. For the frame generation's and the hiccups' made pictures; NVIDIA VFG measures its own. Registry `MotionForMade` |
 
 ### Presentation
 
@@ -3299,7 +3343,7 @@ steps work in.
 | Chroma | The chroma replacement: the shaders rebuild 4:2:0 or 4:2:2 colour with the Chroma upsampling method and hand the processor a 4:4:4 picture, a prescaler's time included |
 | Processor | The video processor converts the picture, its chroma too unless the step above took it. When it is the one resizing it does that in the same call, the step says `resizes`, and its time is the resizing's too: the Scaling step then has none of its own. RTX Video Super Resolution and RTX Video HDR run inside it and are in its time. The processor works on an engine of its own, which the timestamps around it once missed altogether -- 0.0 ms with Super Resolution and RTX Video HDR at 4K, of 21.6 for the picture; it is now timed from its call to its output being ready, 17.4 ms of 20.8 there |
 | Convert | The shaders convert the picture instead, with the chroma method named, a chroma prescaler's time included |
-| Motion | The motion measured once for everything that wants it (*Optical Flow, once*): Optical Flow's size, for whom, and how many measurements this picture took, which is one |
+| Motion | The motion measured once for everything that wants it (*Optical Flow, once*): Optical Flow's size, who takes its vectors cleaned and who raw, and how many measurements this picture took, which is one |
 | DLSS 5 NR | The network's tuning, or why it is not running. *working* is the reduction and the composition at a working size below the picture's; *stabilizer* the stabilizer, on the motion measured once (*Motion*). The network runs on a Direct3D 12 device of its own and is timed there, by timestamps on its queue |
 | Scaling | From what size to what size, and what does it, with all it costs: the processor's second turn after DLSS 5 NR, DLSS SR and its *motion*, or an mpv prescaler, each with the resize shader that finishes the job. `SuperResolution*` when the driver's Super Resolution runs, and `(No Super Resolution when chroma by shaders)` when it was asked for on a 4:4:4 picture. When the processor resized in its own step, a time here is only the resize shader copying the picture to its place -- a film with black bars, or one in a window -- and the line says `placed by the shaders`: 0.5 ms for a 2.39:1 film on a 4K screen, which is not Super Resolution's (that is in the processor's time). With *DLSS SR* ticked and not enlarging, a sub-line says why |
 | DLAA | *Apply DLAA after scaling*: DLSS's DLAA at the size the picture is shown at, its mode and preset, with where its vectors come from as *motion* under it. Before DLSS 5 NR after the upscaling, or after it with *Run it after DLSS 5 NR*. Asked for and not running, it says why |
@@ -3829,6 +3873,9 @@ playback_test.exe --toggle --file <mkv> --seek 1740   a real film, split and dec
 playback_test.exe --file <film> --cadence N   the cadence slips: 0 where they fall, 1 on a cut, 2 else made
 playback_test.exe --file <film> --peakcuts 0|1   the measured peak starts over at a cut or not (pacing_report.py --peak)
 playback_test.exe --nrscale 70 --nrscaleto 100   DLSS 5 NR's working size, and another taken while it plays
+playback_test.exe --file <film> --framegen N --fgcap N   the frame generation (0 off .. 3 EchoFG), at most N pictures a second
+playback_test.exe --file <film> --motiondlss N --motionmade N --flowdivider N   the motion vectors: DLSS's, EchoFG's, Optical Flow's resolution (--nrstab N: the stabilizer)
+dlssnr_harness.exe --tfgmotion --fgvariants   Optical Flow run otherwise and the combined vectors, on the scenes and EchoFG on the film
 playback_test.exe --filter <ax>   any of the above with another build of the x64 filter
 ```
 

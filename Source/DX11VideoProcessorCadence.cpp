@@ -183,14 +183,16 @@ void CDX11VideoProcessor::CadenceReadTiming()
 
 // The picture at t between the last two into the made picture index; with bTime, its GPU time
 // measured around it. Its motion is the stage's when the stage measured this picture after the
-// one before (MeasureMotion), the raw vectors brought to the video area on the screen, which is
-// one measurement for everything; otherwise the frame maker measures the pair itself.
+// one before (MeasureMotion), the vectors brought to the video area on the screen -- raw, or
+// cleaned when that is asked for (Settings_t::iMotionMade) -- which is one measurement for
+// everything; otherwise, and for EchoStorm's, the frame maker measures the pair itself.
 bool CDX11VideoProcessor::CadenceMake(const float t, const int index, const bool bTime)
 {
 	ID3D11ShaderResourceView* pMotion = nullptr;
-	if (m_bMotionMeasured && m_MotionStage.HasFlow() && m_MotionStage.HaveMotion()) {
+	const CFrameMaker::Source source = m_FrameMaker.MotionSource();
+	if (source != CFrameMaker::Source::EchoStorm && m_bMotionMeasured && m_MotionStage.HasFlow() && m_MotionStage.HaveMotion()) {
 		CMotionStage::Output o;
-		o.kind = CMotionStage::Kind::Raw;
+		o.kind = source == CFrameMaker::Source::Cleaned ? CMotionStage::Kind::Cleaned : CMotionStage::Kind::Raw;
 		o.width = m_FrameMaker.Width();
 		o.height = m_FrameMaker.Height();
 		o.bShared = false;
@@ -256,6 +258,23 @@ void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 	if (!m_bMadeGeneratorSet) {
 		m_FrameMaker.SetGenerator(FgGenerator());
 		m_bMadeGeneratorSet = true;
+	}
+	// What EchoFG's pictures stand on, and how Optical Flow runs when the frame maker measures
+	// the pair itself: as the stage would, the film's picture's fraction brought to the pair.
+	{
+		const CFrameMaker::Source source = m_iMotionMade == MOTION_MADE_Cleaned ? CFrameMaker::Source::Cleaned
+			: m_iMotionMade == MOTION_MADE_EchoStorm ? CFrameMaker::Source::EchoStorm : CFrameMaker::Source::OpticalFlow;
+		CMotionStage::FlowSettings flow = source == CFrameMaker::Source::Cleaned ? CDlssStabilizer::ForDlssSR() : CMotionStage::FlowSettings();
+		const float divider = MotionDivider();
+		const int filmH = m_srcRect.Height();
+		if (divider > 0 && filmH > 0) {
+			float f = std::clamp((float)h * divider / (float)filmH, 1.0f, 4.0f);
+			if (std::abs(f - std::round(f)) < 1e-4f) {
+				f = std::round(f);
+			}
+			flow.flowFactor = f;
+		}
+		m_FrameMaker.SetMotion(source, flow);
 	}
 	const bool bMake = m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade || FgEvery() > 0;
 	if (bMake && m_FrameMaker.Ready()) {

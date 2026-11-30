@@ -429,8 +429,8 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 			} else if (!m_FrameMaker.TimedCount()) {
 				text = L"interpolated frame, not timed yet";
 			} else {
-				text = std::format(L"interpolated frame {}x{}, not in the total",
-					m_FrameMaker.Width(), m_FrameMaker.Height());
+				text = std::format(L"interpolated frame {}x{} ({}), not in the total",
+					m_FrameMaker.Width(), m_FrameMaker.Height(), m_FrameMaker.MotionText());
 				ms = m_FrameMaker.MadeMs();
 			}
 			// Asked for VFG: EchoFG until its model is loaded, and for good where it cannot be.
@@ -450,7 +450,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		if (m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg && m_FrameMaker.VfgReady()) {
 			who = L"NVIDIA VFG, " + m_FrameMaker.VfgStatus();
 		} else {
-			who = L"EchoFG";
+			who = std::format(L"EchoFG ({})", m_FrameMaker.MotionText());
 			if (m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg) {
 				const std::wstring why = m_FrameMaker.VfgStatus();
 				who += std::format(L" (VFG {})", why.empty() ? std::wstring(L"not started") : why);

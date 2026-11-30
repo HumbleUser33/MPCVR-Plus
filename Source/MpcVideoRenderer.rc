@@ -262,9 +262,7 @@ BEGIN
     LTEXT           "Strength",IDC_STATIC32,14,116,40,8
     CONTROL         "",IDC_SLIDER7,"msctls_trackbar32",WS_TABSTOP | 0x400,56,114,120,14
     EDITTEXT        IDC_EDIT8,180,115,42,12,ES_AUTOHSCROLL | ES_READONLY,WS_EX_RIGHT
-    LTEXT           "Optical Flow resolution",IDC_STATIC_FLOW_DIVIDER,14,132,208,8
-    CONTROL         "",IDC_SLIDER10,"msctls_trackbar32",WS_TABSTOP | 0x400,56,142,120,14
-    EDITTEXT        IDC_EDIT12,180,143,42,12,ES_AUTOHSCROLL | ES_READONLY,WS_EX_RIGHT
+    LTEXT           "The motion it follows and the vectors the network is given are measured once for every step: their resolution and their kind are on the Frame generation tab, under Motion vectors.",IDC_STATIC_DLSSNR_MOTION,14,134,208,34
     GROUPBOX        "Network",IDC_STATIC30,235,16,218,160
     LTEXT           "Style",IDC_STATIC21,242,32,24,8
     COMBOBOX        IDC_COMBO11,268,30,60,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
@@ -358,7 +356,7 @@ IDD_SECTION_FRAMEGEN DIALOGEX 0, 0, 460, 180
 STYLE DS_SETFONT | DS_CONTROL | WS_CHILD
 FONT 8, "MS Shell Dlg", 400, 0, 0x0
 BEGIN
-    LTEXT           "Pictures made between the film's own, so that every refresh of the screen shows the film at its own moment.",IDC_STATIC,7,4,446,8
+    LTEXT           "Pictures made between the film's own, so that every refresh shows the film at its own moment; and the motion every step that follows it is given.",IDC_STATIC,7,4,446,8
     GROUPBOX        "Frame generation",IDC_FRAMEGEN_GROUP,7,16,222,100
     LTEXT           "Pictures made by",IDC_STATIC_FRAMEGEN,14,32,62,8
     COMBOBOX        IDC_FRAMEGEN,80,30,142,80,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
@@ -367,6 +365,15 @@ BEGIN
     LTEXT           "pictures a second",IDC_STATIC_FRAMEGEN_CAP,108,52,114,8
     LTEXT           "",IDC_FRAMEGEN_STATUS,14,70,208,18
     LTEXT           "Nothing is made across a change of shot. With it on, no 60Hz hiccup is left to place: the Presentation tab's two boxes have nothing to do.",IDC_STATIC_FRAMEGEN_NOTE,14,90,208,24
+    GROUPBOX        "Motion vectors",IDC_MOTION_GROUP,235,16,218,158
+    LTEXT           "Optical Flow resolution",IDC_STATIC_FLOW_DIVIDER,242,30,204,8
+    CONTROL         "",IDC_SLIDER10,"msctls_trackbar32",WS_TABSTOP | 0x400,242,40,160,14
+    EDITTEXT        IDC_EDIT12,406,41,40,12,ES_AUTOHSCROLL | ES_READONLY,WS_EX_RIGHT
+    LTEXT           "Given to DLSS",IDC_STATIC_MOTION_DLSS,242,64,70,8
+    COMBOBOX        IDC_MOTION_DLSS,316,62,130,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "EchoFG stands on",IDC_STATIC_MOTION_MADE,242,82,70,8
+    COMBOBOX        IDC_MOTION_MADE,316,80,130,80,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Measured once a picture, on the film's picture before anything enlarges it, for DLSS 5 NR, DLSS SR, the DLAA after scaling and EchoFG. The stabilizer always takes the raw vectors. NVIDIA VFG measures its own and takes only the change of shot.",IDC_STATIC_MOTION_NOTE,242,102,204,66
 END
 
 IDD_SECTION_PRESENT DIALOGEX 0, 0, 460, 180

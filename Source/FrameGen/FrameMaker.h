@@ -42,11 +42,11 @@
 // (CEchoSynth11, the frame generation branch's port of EchoStorm's OwnSynth) -- on any card,
 // and while VFG's model is still loading, which takes some 220 ms and is done on a thread of
 // its own so that the film does not stop for it. EchoFG's motion is the renderer's motion
-// stage's when that measured the picture (CMotionStage, the raw vectors, which a picture
-// made half way wants: the cleaning DLSS SR is given cost it 0.9 dB, FG_BENCH.md); or it is
-// measured here on the pair, once whatever the number of pictures made from it: NVIDIA
-// Optical Flow, or where it does not run EchoStorm's own estimate and its FlowFix
-// (CEchoFlow), 0.15 dB below it on a film.
+// stage's when that measured the picture (CMotionStage, the raw vectors unless told otherwise,
+// which a picture made half way wants: the cleaning DLSS SR is given cost it 0.9 dB,
+// FG_BENCH.md); or it is measured here on the pair, once whatever the number of pictures made
+// from it: NVIDIA Optical Flow, or where it does not run, or where it is asked for (SetMotion),
+// EchoStorm's own estimate and its FlowFix (CEchoFlow), 0.15 to 0.4 dB below it on a film.
 //
 // When to make one, and to present it, is the renderer's (DX11VideoProcessorCadence.cpp,
 // CPresentSchedule): it is told what one costs the GPU now (MadeMs), which decides whether
@@ -59,8 +59,20 @@ public:
 	static constexpr float kWhiteNits = 203.0f;   // the SDR white an HDR picture is compared and made under
 	enum class Motion { None, Stage, OpticalFlow, EchoStorm, Vfg };
 	enum class Generator { EchoFG, Vfg };
+	// What EchoFG's pictures stand on (Settings_t::iMotionMade): Optical Flow as it comes, where
+	// it runs, EchoStorm's estimate where not; Optical Flow cleaned as DLSS SR has it; or
+	// EchoStorm's estimate always.
+	enum class Source { OpticalFlow, Cleaned, EchoStorm };
 
 	~CFrameMaker() { Release(); }
+
+	// The source, and how Optical Flow runs when it is measured here on the pair (its size, the
+	// cleaning): taken at the next pair. The renderer's stage, when it gives the motion, was told
+	// the same.
+	void SetMotion(Source source, const CMotionStage::FlowSettings& pairFlow);
+	Source MotionSource() const { return m_source; }
+	// What the last picture made stood on, for the statistics.
+	std::wstring MotionText() const;
 
 	// Which makes the pictures: VFG is loaded at the next Prepare, and EchoFG makes them until
 	// it is ready, and for good where it cannot be (VfgStatus says why).
@@ -126,6 +138,7 @@ public:
 	double ReadTimes(ID3D11DeviceContext* pContext);
 
 private:
+	bool EnsurePairMotion(ID3D11DeviceContext* pContext);
 	bool MeasurePair(ID3D11DeviceContext* pContext, UINT encoding);
 	void StartVfg();
 	void StopVfg();
@@ -158,10 +171,18 @@ private:
 	CComPtr<ID3D11Device> m_pDevice;
 	CEchoSynth11 m_Synth;
 	CMotionStage m_PairFlow;     // Optical Flow on the pair, where the renderer's stage did not measure it
-	CEchoFlow m_EchoFlow;        // and where Optical Flow does not run
+	CEchoFlow m_EchoFlow;        // and where Optical Flow does not run, or EchoStorm is asked for
+	Source m_source = Source::OpticalFlow;
+	CMotionStage::FlowSettings m_pairFlow;
 	bool m_bReady = false;
 	bool m_bFailed = false;
-	Motion m_motion = Motion::None;
+	Motion m_motion = Motion::None;      // what the last picture made stood on
+	Motion m_pairMotion = Motion::None;  // what was measured here on the pair
+	// The renderer's objects, for Optical Flow on the pair made anew; they outlive this one's.
+	ID3D11InputLayout*  m_pInputLayout   = nullptr;
+	ID3D11VertexShader* m_pVertexShader  = nullptr;
+	ID3D11SamplerState* m_pSamplerPoint  = nullptr;
+	ID3D11SamplerState* m_pSamplerLinear = nullptr;
 
 	CComPtr<ID3D11Query> m_pTiming[3];   // disjoint, before the making, after it
 	bool m_bTimingPending = false;

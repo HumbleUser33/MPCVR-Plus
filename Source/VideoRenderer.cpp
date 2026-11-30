@@ -129,6 +129,8 @@
 #define OPT_FrameGen                       L"FrameGen"
 #define OPT_FrameGenCapped                 L"FrameGenCapped"
 #define OPT_FrameGenCap                    L"FrameGenCap"
+#define OPT_MotionDlss                     L"MotionForDlss"
+#define OPT_MotionMade                     L"MotionForMade"
 
 static std::atomic_int g_nInstance = 0;
 
@@ -427,6 +429,12 @@ static void ReadSettings(CRegKey& key, Settings_t& sets)
 	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_FrameGenCap, dw)) {
 		sets.iFrameGenCap = discard<int>((int)dw, FRAMEGEN_CAP_DEF, FRAMEGEN_CAP_MIN, FRAMEGEN_CAP_MAX);
 	}
+	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_MotionDlss, dw)) {
+		sets.iMotionDlss = discard<int>((int)dw, MOTION_DLSS_Cleaned, MOTION_DLSS_Cleaned, MOTION_DLSS_COUNT - 1);
+	}
+	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_MotionMade, dw)) {
+		sets.iMotionMade = discard<int>((int)dw, MOTION_MADE_Auto, MOTION_MADE_Auto, MOTION_MADE_COUNT - 1);
+	}
 }
 
 static void WriteSettings(CRegKey& key, const Settings_t& sets)
@@ -519,6 +527,8 @@ static void WriteSettings(CRegKey& key, const Settings_t& sets)
 	key.SetDWORDValue(OPT_FrameGen,            sets.iFrameGen);
 	key.SetDWORDValue(OPT_FrameGenCapped,      sets.bFrameGenCapped);
 	key.SetDWORDValue(OPT_FrameGenCap,         sets.iFrameGenCap);
+	key.SetDWORDValue(OPT_MotionDlss,          sets.iMotionDlss);
+	key.SetDWORDValue(OPT_MotionMade,          sets.iMotionMade);
 }
 
 // The settings are this renderer's own. The original is often on the same machine -- MPC-HC

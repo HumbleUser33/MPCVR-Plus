@@ -79,8 +79,8 @@ static std::wstring StabilizerText(int value)
 	return value ? std::to_wstring(value) : std::wstring(L"Off");
 }
 
-// What the stabilizer's Optical Flow divides the working picture by; 1 is the picture
-// itself, 0 Auto, DLSSNR_FLOW_TWO_THIRDS two thirds of it. On the slider, 1/4, 1/3, 1/2,
+// What Optical Flow divides the film's picture by, for every step that takes its motion; 1
+// is the picture itself, 0 Auto, DLSSNR_FLOW_TWO_THIRDS two thirds of it. On the slider, 1/4, 1/3, 1/2,
 // 2/3, Full and Auto from left to right: the fraction of the picture, which a bare 4 did
 // not say. The notches are a table, since 2/3 came after the others and is saved as a
 // value of its own: the order on the slider is not the order of the values.
@@ -413,13 +413,35 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 	{ IDC_SLIDER7,
 		L"Steadies the network's changes over time, so the picture doesn't shimmer from one frame "
 		"to the next, without delaying the video.\n"
-		"Its NVIDIA Optical Flow also gives the network its motion vectors.\n"
-		"100 is recommended. 0 turns the stabilizer and the motion vectors off." },
+		"It follows the motion NVIDIA Optical Flow measures, raw, which the Frame generation tab's "
+		"Motion vectors set.\n"
+		"100 is recommended. 0 turns the stabilizer off; the network keeps its motion vectors." },
 	{ IDC_SLIDER10,
-		L"Resolution at which NVIDIA Optical Flow measures motion for the stabilizer and the "
-		"network: 1/4, 1/3, 1/2 or 2/3 of the working picture, or Full size.\n"
-		"Lower is faster; higher follows fine motion more closely. Auto, the default, uses about "
-		"540 lines (half size for a 1080p film)." },
+		L"Resolution at which NVIDIA Optical Flow measures the motion, once a picture, for every "
+		"step that follows it: DLSS 5 NR (its network and its stabilizer), DLSS Super Resolution, "
+		"the DLAA after scaling and EchoFG. 1/4, 1/3, 1/2 or 2/3 of the film's picture, or Full "
+		"size.\n"
+		"Auto, the default, gives each what it was tuned with: about 540 lines, half size for a "
+		"1080p film, a quarter for a 4K one. Full size costs about twice as much at 1080p and six "
+		"times at 4K, and measured at most 0.1 dB better for EchoFG on a film and no better for "
+		"DLSS Super Resolution." },
+	{ IDC_MOTION_DLSS,
+		L"The motion vectors DLSS 5 NR's network, DLSS Super Resolution and the DLAA after scaling "
+		"are given.\n"
+		"Cleaned, recommended: each block is drawn to the picture's global motion where it lies "
+		"within its noise, and the moving ones are steadied, so a still background stays still and "
+		"a moving subject does not shimmer. Raw: NVIDIA Optical Flow as it comes; under DLSS Super "
+		"Resolution a still background shimmered half as much again, and a moving subject six "
+		"times as much.\n"
+		"On a change of shot both leave the picture, so that DLSS Super Resolution forgets the "
+		"shot before." },
+	{ IDC_MOTION_MADE,
+		L"What the pictures EchoFG makes stand on, for the frame generation and the 60Hz "
+		"hiccups alike. NVIDIA VFG measures its own.\n"
+		"Auto, recommended: NVIDIA Optical Flow as it comes where it runs, EchoStorm elsewhere. "
+		"Against the pictures truly between two on a film, EchoFG made 38.3 dB on Optical Flow, "
+		"38.2 on EchoStorm and 37.4 on Optical Flow cleaned: the cleaning that steadies DLSS "
+		"draws moving things to the motion of the whole, and a picture made half way shows it." },
 	{ IDC_COMBO11,
 		L"The look the network aims for. Default is recommended; Natural and Cinematic are "
 		"NVIDIA's other styles." },
@@ -917,6 +939,13 @@ void CVRSettingsPPage::FillCombos()
 	for (const int rate : { 24, 25, 30, 48, 50, 60, 72, 90, 100, 120, 144, 240 }) {
 		Combo_AddData(Item(IDC_FRAMEGEN_CAP), std::to_wstring(rate).c_str(), rate);
 	}
+	// The motion vectors: what DLSS is given, what EchoFG's pictures stand on.
+	Combo_AddData(Item(IDC_MOTION_DLSS), L"Cleaned",                            MOTION_DLSS_Cleaned);
+	Combo_AddData(Item(IDC_MOTION_DLSS), L"Raw",                                MOTION_DLSS_Raw);
+	Combo_AddData(Item(IDC_MOTION_MADE), L"Auto (Optical Flow, else EchoStorm)", MOTION_MADE_Auto);
+	Combo_AddData(Item(IDC_MOTION_MADE), L"Optical Flow, raw",                  MOTION_MADE_OpticalFlow);
+	Combo_AddData(Item(IDC_MOTION_MADE), L"Optical Flow, cleaned",              MOTION_MADE_Cleaned);
+	Combo_AddData(Item(IDC_MOTION_MADE), L"EchoStorm",                          MOTION_MADE_EchoStorm);
 
 	// Veyra's presets, and the values as typed.
 	Combo_AddData(Item(IDC_HDRCURVE_PRESET), L"Dark lift",       HdrCurve::DarkLift);
@@ -1101,6 +1130,8 @@ void CVRSettingsPPage::SetControls()
 	SetCheck(IDC_FRAMEGEN_CAPPED, m_SetsPP.bFrameGenCapped);
 	Combo_SelectData(Item(IDC_FRAMEGEN_CAP), m_SetsPP.iFrameGenCap);
 	ShowFrameGenStatus();
+	Combo_SelectData(Item(IDC_MOTION_DLSS), m_SetsPP.iMotionDlss);
+	Combo_SelectData(Item(IDC_MOTION_MADE), m_SetsPP.iMotionMade);
 	Send(IDC_COMBO6, CB_SETCURSEL, m_SetsPP.iResizeStats, 0);
 	Send(IDC_SLIDER8, TBM_SETPOS, TRUE, (LPARAM)(m_SetsPP.iVideoDelay / VIDEO_DELAY_STEP));
 	SetText(IDC_EDIT10, DelayText(m_SetsPP.iVideoDelay).c_str());
@@ -1250,6 +1281,16 @@ void CVRSettingsPPage::EnableControls()
 	for (const int id : { IDC_FRAMEGEN_CAP, IDC_STATIC_FRAMEGEN_CAP }) {
 		Enable(id, grey.bFrameGenCap && m_SetsPP.bFrameGenCapped);
 	}
+	// The motion vectors, with what takes them.
+	for (const int id : { IDC_STATIC_MOTION_DLSS, IDC_MOTION_DLSS }) {
+		Enable(id, grey.bMotionDlss);
+	}
+	for (const int id : { IDC_STATIC_MOTION_MADE, IDC_MOTION_MADE }) {
+		Enable(id, grey.bMotionMade);
+	}
+	for (const int id : { IDC_MOTION_GROUP, IDC_STATIC_FLOW_DIVIDER, IDC_SLIDER10, IDC_EDIT12, IDC_STATIC_MOTION_NOTE }) {
+		Enable(id, grey.bMotionResolution);
+	}
 	Enable(IDC_SWAPCHAIN_RENEW, !bUpstreamTiming);
 
 	// DLSS. The path boxes stay live even when the feature is off, so a wrong path
@@ -1266,14 +1307,10 @@ void CVRSettingsPPage::EnableControls()
 			IDC_STATIC30, IDC_BUTTON3, IDC_STATIC_DLSSNR_SCALE, IDC_SLIDER9, IDC_EDIT11 }) {
 		Enable(id, bNROn);
 	}
-	// The stabilizer works after the network, whatever its own history does.
-	for (const int id : { IDC_STATIC31, IDC_STATIC32, IDC_SLIDER7, IDC_EDIT8 }) {
+	// The stabilizer works after the network, whatever its own history does. Its motion, and
+	// the network's vectors, are the Motion vectors group's, on the frame generation's tab.
+	for (const int id : { IDC_STATIC31, IDC_STATIC32, IDC_SLIDER7, IDC_EDIT8, IDC_STATIC_DLSSNR_MOTION }) {
 		Enable(id, bNROn);
-	}
-	// Optical Flow runs only while the stabilizer does, and the network's vectors with it.
-	const BOOL bStabOn = bNROn && m_SetsPP.iDlssNRStabilizer > 0;
-	for (const int id : { IDC_STATIC_FLOW_DIVIDER, IDC_SLIDER10, IDC_EDIT12 }) {
-		Enable(id, bStabOn);
 	}
 
 	// DLSS Super Resolution does not depend on DLSS 5 NR: another DLL, another session.
@@ -1857,6 +1894,8 @@ INT_PTR CVRSettingsPPage::OnSectionMessage(HWND hDlg, UINT uMsg, WPARAM wParam, 
 				{ IDC_DEBLOCK,     &m_SetsPP.iDeblock,                true  },
 				{ IDC_FRAMEGEN,     &m_SetsPP.iFrameGen,              true  },   // the hiccup boxes follow it
 				{ IDC_FRAMEGEN_CAP, &m_SetsPP.iFrameGenCap,           false },
+				{ IDC_MOTION_DLSS,  &m_SetsPP.iMotionDlss,            false },
+				{ IDC_MOTION_MADE,  &m_SetsPP.iMotionMade,            false },
 			};
 			for (const auto& c : byData) {
 				if (nID == c.id) {
