@@ -3605,10 +3605,33 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 
 	uint64_t tick1 = GetPreciseTick();
 
+	// The frame generation draws the picture beside the back buffer, which holds the frame held
+	// back from the picture before (FgPresentFrames): put there first, before this picture's work
+	// on the GPU, it is ready by its refresh whatever this one costs. A redraw drops it.
+	if (m_bFgHeld && (!field || frameStartTime == INVALID_TIME)) {
+		m_bFgHeld = false;
+	}
+	ID3D11Texture2D* pDrawTarget = pBackBuffer;
+	if (m_bFgHeld || (field && frameStartTime != INVALID_TIME && FgEvery() > 0)) {
+		D3D11_TEXTURE2D_DESC bb = {};
+		pBackBuffer->GetDesc(&bb);
+		if (SUCCEEDED(m_TexFgDraw.CheckCreate(m_pDevice, bb.Format, bb.Width, bb.Height, Tex2D_DefaultShaderRTarget))) {
+			pDrawTarget = m_TexFgDraw.pTexture;
+		}
+		if (m_bFgHeld) {
+			if (pDrawTarget != pBackBuffer.p && m_TexFgHeld.desc.Width == bb.Width && m_TexFgHeld.desc.Height == bb.Height
+					&& m_TexFgHeld.desc.Format == bb.Format) {
+				m_pDeviceContext->CopyResource(pBackBuffer, m_TexFgHeld.pTexture);
+			} else {
+				m_bFgHeld = false;   // another size, or nowhere to draw beside it
+			}
+		}
+	}
+
 	if (!m_windowRect.IsRectEmpty()) {
 		// fill the BackBuffer with black
 		ID3D11RenderTargetView* pRenderTargetView;
-		if (S_OK == m_pDevice->CreateRenderTargetView(pBackBuffer, nullptr, &pRenderTargetView)) {
+		if (S_OK == m_pDevice->CreateRenderTargetView(pDrawTarget, nullptr, &pRenderTargetView)) {
 			const FLOAT ClearColor[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
 			m_pDeviceContext->ClearRenderTargetView(pRenderTargetView, ClearColor);
 			pRenderTargetView->Release();
@@ -3749,7 +3772,7 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 	// measured in the curve's step, drawn for it alone or for the curve.
 	m_bHdrTunePicture = field && HdrCurveStepCounted() && m_pFilter->m_HdrTune.Wants(m_pFilter->m_nFlushGen);
 	if (!m_renderRect.IsRectEmpty()) {
-		hr = Process(pBackBuffer, m_srcRect, m_videoRect, m_FieldDrawn == 2);
+		hr = Process(pDrawTarget, m_srcRect, m_videoRect, m_FieldDrawn == 2);
 	}
 	m_bHdrTunePicture = false;
 
@@ -3764,13 +3787,13 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 	m_bCadenceWasActive = bCadence;
 	if (bCadence) {
 		m_DlssStageTimes.Begin(m_pDeviceContext, CGpuStageTimes::Cadence);
-		CadenceTakePicture(pBackBuffer);
+		CadenceTakePicture(pDrawTarget);
 		m_DlssStageTimes.End(m_pDeviceContext, CGpuStageTimes::Cadence);
 	}
 
 	m_DlssStageTimes.EndFrame(m_pDeviceContext);   // nothing to do when no set is open
 
-	DrawOverlays(pBackBuffer, hr);
+	DrawOverlays(pDrawTarget, hr);
 
 #if 0
 	{ // Tearing test (very non-optimal implementation, use only for tests)
@@ -3894,6 +3917,40 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 		traced.tickDue = plan.tickDue;
 	}
 
+	// The frame generation: the frame held from the picture before on its refresh, the GPU drawing
+	// this one meanwhile, then this picture's own frames, the last of them held in turn
+	// (FgPresentFrames). Render presents nothing more.
+	if (nFrames > 0) {
+		m_bCadenceMadeQueued = false;
+		ID3D11Texture2D* pDrawn = pDrawTarget;
+		if (pDrawn == pBackBuffer.p) {
+			// Nowhere to draw beside the back buffer: a copy of it, which the frames are taken from.
+			D3D11_TEXTURE2D_DESC bb = {};
+			pBackBuffer->GetDesc(&bb);
+			if (FAILED(m_TexCadenceKeep.CheckCreate(m_pDevice, bb.Format, bb.Width, bb.Height, Tex2D_Default))) {
+				return E_FAIL;
+			}
+			m_pDeviceContext->CopyResource(m_TexCadenceKeep.pTexture, pBackBuffer);
+			pDrawn = m_TexCadenceKeep.pTexture;
+		}
+		if ((m_bFgHeld && !FgPresentHeld(pBackBuffer, bTrace)) || !pBackBuffer
+				|| !FgPresentFrames(nFrames, pBackBuffer, pDrawn, tickPictureDue, bTrace, traced)) {
+			return E_FAIL;
+		}
+		m_RenderStats.presentticks = GetPreciseTick() - tick3;
+		m_presentWaitTicks = 0;
+		ReadPresentSchedule();
+		return hr;
+	}
+	// Not the frame generation's, or no longer: a frame still held goes first, and this picture
+	// into the back buffer it was drawn beside.
+	if (pDrawTarget != pBackBuffer.p) {
+		if (m_bFgHeld && !FgPresentHeld(pBackBuffer, bTrace)) {
+			return E_FAIL;
+		}
+		m_pDeviceContext->CopyResource(pBackBuffer, pDrawTarget);
+	}
+
 	if (plan.bValid && plan.bDrop) {
 		// No refresh left worth having: it is drawn, so that everything that keeps a
 		// history has seen it, and not presented. What it lacked is time, which the
@@ -3920,20 +3977,6 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 		bMadeShown = CadencePresentMade(plan, pBackBuffer, field == 1, bTrace, traced);
 		if (!pBackBuffer) {
 			return E_FAIL;
-		}
-	}
-	// The frame generation: the frames before this picture's last, each on its refresh, and the
-	// last made ready in the back buffer, presented below as any picture.
-	if (nFrames > 0) {
-		if (!FgPresentFrames(nFrames, pBackBuffer, tickPictureDue, field == 1, bTrace, traced) || !pBackBuffer) {
-			return E_FAIL;
-		}
-		plan = m_fgFrames[nFrames - 1];
-		if (bTrace && plan.t < 1.0f) {
-			traced.flags |= plan.t > 0.0f ? CPacingTrace::Generated : 0;
-			traced.rtStart = m_rtStart - (REFERENCE_TIME)((double)(tickPictureDue - plan.tickDue) * 10000000.0 / GetPreciseTicksPerSecond());
-			traced.tickDue = plan.tickDue;
-			traced.tickStamp = plan.tickStamp;
 		}
 	}
 

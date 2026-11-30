@@ -182,8 +182,10 @@ void CDX11VideoProcessor::WaitForScheduledPresent(const CPresentSchedule::Plan& 
 		m_PreciseSleep.Sleep(std::min(remainingMs, tickDone ? 10.0 : 1.0));
 	}
 
-	if (!tickDone) {
-		m_RenderAhead.CountLate(); // not done at its present time
+	// Not done at its present time. A frame of the frame generation is put in the back buffer
+	// just before it, with the refresh before the screen takes it: not counted.
+	if (!tickDone && !plan.bFrame) {
+		m_RenderAhead.CountLate();
 	}
 	m_tickPictureDone = tickDone;
 	if (bMeasure) {

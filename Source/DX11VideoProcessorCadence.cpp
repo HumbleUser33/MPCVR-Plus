@@ -148,6 +148,7 @@ void CDX11VideoProcessor::CadenceReset()
 	m_MotionStage.ResetCutOnly();
 	m_cadenceAhead.store(0, std::memory_order_relaxed);
 	m_fgWarm = m_fgPlanned = m_fgShort = 0;
+	m_bFgHeld = false;
 }
 
 void CDX11VideoProcessor::CadenceRelease()
@@ -311,14 +312,13 @@ void CDX11VideoProcessor::CadenceUpdateAhead()
 	if (m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade && m_FrameMaker.Ready() && m_PresentSchedule.SlipWaiting()) {
 		ahead = (int)((m_dRefreshPeriodMs + m_FrameMaker.MadeMs()) * 10000.0);
 	}
-	// With the frame generation each picture is wanted from the first refresh after the one
-	// before it, which the pictures between it and the one before are shown on: a frame earlier,
-	// a refresh for the margin, and the pictures made between, each its time.
-	const int every = FgEvery();
-	if (every > 0 && m_FrameMaker.Ready() && m_dRefreshPeriodMs > 0) {
+	// With the frame generation the render thread takes each picture as soon as it has presented
+	// the next to last frame of the interval before (FgPresentFrames), some two refreshes and the
+	// queue's depth before the first refresh after the picture before: the sample a frame, the
+	// queue's depth and two refreshes earlier, and a made picture's time.
+	if (FgEvery() > 0 && m_FrameMaker.Ready() && m_dRefreshPeriodMs > 0) {
 		const double frameMs = m_pFilter->m_FrameStats.GetAverageFrameDuration() / 10000.0 / (m_bDoubleFrames ? 2 : 1);
-		const double between = std::clamp(frameMs / (m_dRefreshPeriodMs * every) - 1.0, 0.0, (double)CFrameMaker::kMaxMade);
-		ahead = std::max(ahead, (int)((frameMs + m_dRefreshPeriodMs + between * m_FrameMaker.MadeMs()) * 10000.0));
+		ahead = std::max(ahead, (int)((frameMs + (m_PresentSchedule.Depth() + 2) * m_dRefreshPeriodMs + m_FrameMaker.MadeMs()) * 10000.0));
 	}
 	m_cadenceAhead.store(ahead, std::memory_order_relaxed);
 }
@@ -349,26 +349,109 @@ CFrameMaker::Generator CDX11VideoProcessor::FgGenerator() const
 	return m_iFrameGen == FRAMEGEN_Auto || m_iFrameGen == FRAMEGEN_Vfg ? CFrameMaker::Generator::Vfg : CFrameMaker::Generator::EchoFG;
 }
 
-bool CDX11VideoProcessor::FgPresentFrames(const int n, CComPtr<ID3D11Texture2D>& pBackBuffer, const long long tickDue,
-	const bool bMeasure, const bool bTrace, const CPacingTrace::Picture& traced)
+// The frame generation's presentation runs a frame behind the drawing: each picture's interval
+// ends on a frame held back, which the next picture's Render puts in the back buffer before it
+// draws that picture beside it (m_TexFgDraw), and presents on its refresh while the GPU draws.
+// Presented whole, an interval held the render thread until its last frame went, and left the
+// next picture 1.37 refreshes to be drawn and a picture made from it before the first refresh of
+// its own interval: under DLSS 5 NR and DLSS SR one first frame in six had no time, by a few
+// tenths of a millisecond. Held, it has 2.37.
+
+void CDX11VideoProcessor::FgCompose(ID3D11Texture2D* pTarget, const CPresentSchedule::Plan& f, const int madeIndex,
+	ID3D11Texture2D* pDrawn, const REFERENCE_TIME rt)
+{
+	if (f.t >= 1.0f || (f.t <= 0.0f && !m_FrameMaker.HavePair())) {
+		m_pDeviceContext->CopyResource(pTarget, pDrawn);
+		return;
+	}
+	CComPtr<ID3D11RenderTargetView> pRTV;
+	if (SUCCEEDED(m_pDevice->CreateRenderTargetView(pTarget, nullptr, &pRTV))) {
+		const FLOAT black[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+		m_pDeviceContext->ClearRenderTargetView(pRTV, black);
+	}
+	Tex2D_t& source = f.t <= 0.0f ? m_FrameMaker.BeforePicture() : m_FrameMaker.Made(madeIndex);
+	TextureCopyRect(source, pTarget, CRect(0, 0, (int)m_FrameMaker.Width(), (int)m_FrameMaker.Height()), m_FrameMaker.Rect(),
+		m_pPS_Simple, nullptr, 0, false);
+	HRESULT hrOverlays = S_OK;
+	DrawOverlays(pTarget, hrOverlays, rt);
+}
+
+bool CDX11VideoProcessor::FgPresent(const CPresentSchedule::Plan& f, CComPtr<ID3D11Texture2D>& pBackBuffer, const bool bTrace,
+	CPacingTrace::Picture row)
+{
+	const double ticksPerMs = GetPreciseTicksPerSecond() / 1000.0;
+	m_tickPictureDone = 0;
+	MarkPictureSubmitted();
+	// Render ahead learns from the pictures Choose plans, not from these: a frame is not a
+	// picture's time from its sample.
+	WaitForScheduledPresent(f, false);
+	if (bTrace) {
+		row.flags |= CPacingTrace::Scheduled | (f.t > 0.0f && f.t < 1.0f ? CPacingTrace::Generated : 0);
+		row.flags &= ~(CPacingTrace::Repeated | CPacingTrace::Dropped);
+		row.tickTarget = f.tickRefresh;
+		row.tickStamp = f.tickStamp;
+		row.tickDue = f.tickDue;
+		row.tickGpuDone = (long long)m_tickPictureDone;
+		ReadShownForTrace(row.before);
+		CRefTime rtClock;
+		if (SUCCEEDED(m_pFilter->StreamTime(rtClock))) {
+			row.rtClockAtCall = rtClock;   // what pacing_report puts the frame on the screen by
+		}
+	}
+	m_tickPresentCall = GetPreciseTick();
+	g_bPresent = true;
+	const HRESULT hr = m_pDXGISwapChain1->Present(1, 0);
+	g_bPresent = false;
+	const uint64_t tickReturn = GetPreciseTick();
+	DLogIf(FAILED(hr), L"CDX11VideoProcessor::FgPresent() : Present() failed with error {}", HR2Str(hr));
+	if (bTrace) {
+		CRefTime rtClock;
+		if (SUCCEEDED(m_pFilter->StreamTime(rtClock))) {
+			row.rtClockAtReturn = rtClock;
+		}
+	}
+	if (SUCCEEDED(hr)) {
+		UINT presentId = 0;
+		if (SUCCEEDED(m_pDXGISwapChain1->GetLastPresentCount(&presentId))) {
+			m_PresentSchedule.Presented(presentId, f, (long long)m_tickPresentCall,
+				(double)(tickReturn - m_tickPresentCall) / ticksPerMs, m_tickPictureDone != 0);
+		}
+	}
+	MeasurePresentQueue();
+	if (bTrace) {
+		row.tickPresentCall = (long long)m_tickPresentCall;
+		row.tickPresentReturn = (long long)tickReturn;
+		ReadShownForTrace(row.after);
+		m_PacingTrace.Add(row);
+	}
+	m_bScheduled = true;
+	m_bCadenceMadeQueued = true;
+	pBackBuffer.Release();
+	if (hr == DXGI_ERROR_INVALID_CALL && m_pFilter->m_bIsD3DFullscreen) {
+		InitSwapChain(false);
+		return false;
+	}
+	if (FAILED(m_pDXGISwapChain1->GetBuffer(0, IID_PPV_ARGS(&pBackBuffer)))) {
+		pBackBuffer.Release();
+		return false;
+	}
+	return true;
+}
+
+bool CDX11VideoProcessor::FgPresentHeld(CComPtr<ID3D11Texture2D>& pBackBuffer, const bool bTrace)
+{
+	m_bFgHeld = false;
+	return FgPresent(m_fgHeld, pBackBuffer, bTrace, m_fgHeldRow);
+}
+
+bool CDX11VideoProcessor::FgPresentFrames(const int n, CComPtr<ID3D11Texture2D>& pBackBuffer, ID3D11Texture2D* pDrawn,
+	const long long tickDue, const bool bTrace, const CPacingTrace::Picture& traced)
 {
 	CPresentSchedule::Plan* const frames = m_fgFrames;
-	if (n == 1 && frames[0].t >= 1.0f) {
-		return true;   // this picture alone on its refresh, as any
-	}
 	const double ticksPerMs = GetPreciseTicksPerSecond() / 1000.0;
 	const auto RtOf = [&](const CPresentSchedule::Plan& f) {
 		return m_rtStart - (REFERENCE_TIME)((double)(tickDue - f.tickDue) * 10000000.0 / GetPreciseTicksPerSecond());
 	};
-
-	// This picture as drawn, with everything over it, for its own frame.
-	D3D11_TEXTURE2D_DESC bb = {};
-	pBackBuffer->GetDesc(&bb);
-	if (FAILED(m_TexCadenceKeep.CheckCreate(m_pDevice, bb.Format, bb.Width, bb.Height, Tex2D_Default))) {
-		frames[n - 1].t = 1.0f;   // no copy of it: it alone, on the last refresh
-		return true;
-	}
-	m_pDeviceContext->CopyResource(m_TexCadenceKeep.pTexture, pBackBuffer);
 
 	// Whether a cut lies between the last picture and this one, once the GPU is done with this
 	// one: nothing is made across a cut, and each refresh shows the drawn picture nearer it.
@@ -448,72 +531,31 @@ bool CDX11VideoProcessor::FgPresentFrames(const int n, CComPtr<ID3D11Texture2D>&
 		m_fgPlanned = m_fgShort = 0;
 	}
 
-	// Each frame put in the back buffer: this picture as drawn, the one before as it was drawn
-	// with what goes over it drawn again, or a made one with the same. The last is presented by
-	// Render; the ones before it here, each on its own refresh.
-	const UINT w = m_FrameMaker.Width(), h = m_FrameMaker.Height();
-	for (int i = 0; i < n; i++) {
-		CPresentSchedule::Plan& f = frames[i];
-		if (f.t <= 0.0f && !m_FrameMaker.HavePair()) {
-			f.t = 1.0f;
-		}
-		if (f.t >= 1.0f) {
-			m_pDeviceContext->CopyResource(pBackBuffer, m_TexCadenceKeep.pTexture);
-		} else {
-			CComPtr<ID3D11RenderTargetView> pRTV;
-			if (SUCCEEDED(m_pDevice->CreateRenderTargetView(pBackBuffer, nullptr, &pRTV))) {
-				const FLOAT black[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
-				m_pDeviceContext->ClearRenderTargetView(pRTV, black);
-			}
-			Tex2D_t& source = f.t <= 0.0f ? m_FrameMaker.BeforePicture() : m_FrameMaker.Made(index[i]);
-			TextureCopyRect(source, pBackBuffer, CRect(0, 0, (int)w, (int)h), m_FrameMaker.Rect(), m_pPS_Simple, nullptr, 0, false);
-			HRESULT hrOverlays = S_OK;
-			DrawOverlays(pBackBuffer, hrOverlays, RtOf(f));
-		}
-		if (i == n - 1) {
-			break;
-		}
-
-		m_tickPictureDone = 0;
-		MarkPictureSubmitted();
-		WaitForScheduledPresent(f, bMeasure && i == 0);
+	// Every frame but the last on its own refresh; the last composed and held.
+	for (int i = 0; i + 1 < n; i++) {
+		const CPresentSchedule::Plan& f = frames[i];
+		FgCompose(pBackBuffer, f, index[i], pDrawn, RtOf(f));
 		CPacingTrace::Picture row = traced;
-		if (bTrace) {
-			row.flags |= CPacingTrace::Scheduled | (f.t > 0.0f && f.t < 1.0f ? CPacingTrace::Generated : 0);
-			row.flags &= ~(CPacingTrace::Repeated | CPacingTrace::Dropped);
-			row.rtStart = RtOf(f);
-			row.tickTarget = f.tickRefresh;
-			row.tickStamp = f.tickStamp;
-			row.tickDue = f.tickDue;
-			row.tickGpuDone = (long long)m_tickPictureDone;
-			ReadShownForTrace(row.before);
-		}
-		m_tickPresentCall = GetPreciseTick();
-		g_bPresent = true;
-		const HRESULT hr = m_pDXGISwapChain1->Present(1, 0);
-		g_bPresent = false;
-		const uint64_t tickReturn = GetPreciseTick();
-		DLogIf(FAILED(hr), L"CDX11VideoProcessor::FgPresentFrames() : Present() failed with error {}", HR2Str(hr));
-		if (SUCCEEDED(hr)) {
-			UINT presentId = 0;
-			if (SUCCEEDED(m_pDXGISwapChain1->GetLastPresentCount(&presentId))) {
-				m_PresentSchedule.Presented(presentId, f, (long long)m_tickPresentCall,
-					(double)(tickReturn - m_tickPresentCall) / ticksPerMs, m_tickPictureDone != 0);
-			}
-		}
-		if (bTrace) {
-			row.tickPresentCall = (long long)m_tickPresentCall;
-			row.tickPresentReturn = (long long)tickReturn;
-			ReadShownForTrace(row.after);
-			m_PacingTrace.Add(row);
-		}
-		m_bCadenceMadeQueued = true;
-		pBackBuffer.Release();
-		if (FAILED(m_pDXGISwapChain1->GetBuffer(0, IID_PPV_ARGS(&pBackBuffer)))) {
-			pBackBuffer.Release();
+		row.rtStart = RtOf(f);
+		if (!FgPresent(f, pBackBuffer, bTrace, row)) {
 			return false;
 		}
 	}
+	const CPresentSchedule::Plan& last = frames[n - 1];
+	D3D11_TEXTURE2D_DESC bb = {};
+	pBackBuffer->GetDesc(&bb);
+	if (FAILED(m_TexFgHeld.CheckCreate(m_pDevice, bb.Format, bb.Width, bb.Height, Tex2D_DefaultShaderRTarget))) {
+		// Nowhere to hold it: on its refresh now, as the interval used to end.
+		FgCompose(pBackBuffer, last, index[n - 1], pDrawn, RtOf(last));
+		CPacingTrace::Picture row = traced;
+		row.rtStart = RtOf(last);
+		return FgPresent(last, pBackBuffer, bTrace, row);
+	}
+	FgCompose(m_TexFgHeld.pTexture, last, index[n - 1], pDrawn, RtOf(last));
+	m_fgHeld = last;
+	m_fgHeldRow = traced;
+	m_fgHeldRow.rtStart = RtOf(last);
+	m_bFgHeld = true;
 	return true;
 }
 

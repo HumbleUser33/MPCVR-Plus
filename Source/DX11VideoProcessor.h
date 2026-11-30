@@ -621,11 +621,25 @@ private:
 	CFrameMaker::Generator FgGenerator() const;   // the generator the setting asks the frame maker for
 	static constexpr int kMaxFrames = CFrameMaker::kMaxMade + 1;
 	CPresentSchedule::Plan m_fgFrames[kMaxFrames];
-	// The frames before the last of this picture, each made or taken and presented on its
-	// refresh, and the back buffer made ready for the last, which Render presents. False when
-	// the swap chain's buffer could not be had again.
-	bool FgPresentFrames(int n, CComPtr<ID3D11Texture2D>& pBackBuffer, long long tickDue, bool bMeasure, bool bTrace,
+	// The frames of this picture's interval, each made or taken: all but the last presented on
+	// their refreshes, the last composed and held for the next picture's Render to present once
+	// that picture is on the GPU (m_bFgHeld). pDrawn: this picture as drawn, everything over it.
+	// False when the swap chain's buffer could not be had again.
+	bool FgPresentFrames(int n, CComPtr<ID3D11Texture2D>& pBackBuffer, ID3D11Texture2D* pDrawn, long long tickDue, bool bTrace,
 		const CPacingTrace::Picture& traced);
+	// The frame held from the picture before, which Render put in the back buffer before drawing
+	// this one, presented on its refresh.
+	bool FgPresentHeld(CComPtr<ID3D11Texture2D>& pBackBuffer, bool bTrace);
+	// One frame into pTarget: the drawn picture (t 1), the one before as it was drawn (t 0), or a
+	// made one, with what goes over it drawn again at rt.
+	void FgCompose(ID3D11Texture2D* pTarget, const CPresentSchedule::Plan& f, int madeIndex, ID3D11Texture2D* pDrawn, REFERENCE_TIME rt);
+	// The back buffer presented for f, on its refresh, and the next one taken.
+	bool FgPresent(const CPresentSchedule::Plan& f, CComPtr<ID3D11Texture2D>& pBackBuffer, bool bTrace, CPacingTrace::Picture row);
+	Tex2D_t m_TexFgDraw;                       // the picture drawn beside the back buffer, which holds the held frame
+	Tex2D_t m_TexFgHeld;                       // the last frame of the last interval, composed
+	bool m_bFgHeld = false;
+	CPresentSchedule::Plan m_fgHeld;
+	CPacingTrace::Picture m_fgHeldRow;
 	// Made pictures planned and not made for want of time, of the last ones planned: past a
 	// share of them, the frame maker steps down (CFrameMaker::StepDown).
 	unsigned m_fgPlanned = 0, m_fgShort = 0;
