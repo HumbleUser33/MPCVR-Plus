@@ -3753,7 +3753,7 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 	// it opens a shot, and what a picture made before it would be made from. Timed with
 	// the steps before it, while the statistics show.
 	m_bCadenceMeasured = false;
-	const bool bCadence = field && frameStartTime != INVALID_TIME && CadenceActive() && !m_renderRect.IsRectEmpty();
+	const bool bCadence = field && frameStartTime != INVALID_TIME && (CadenceActive() || FgEvery() > 0) && !m_renderRect.IsRectEmpty();
 	if (bCadence && !m_bCadenceWasActive) {
 		CadenceReset();   // the last picture it kept may be from long before
 	}
@@ -3849,6 +3849,8 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 	// (CPresentSchedule). It is what "render ahead" has become: every picture asked for
 	// early and presented for a refresh chosen in advance, whatever drew it.
 	CPresentSchedule::Plan plan;
+	int nFrames = 0;                  // the frame generation's for this picture (ChooseFrames)
+	long long tickPictureDue = 0;
 	if (bTimed && m_bDlssRenderAhead) {
 		ReadPresentSchedule();
 		CRefTime rtNow;
@@ -3864,7 +3866,12 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 				m_RenderAhead.MaxLatencyMs());
 			// What a made picture would take now, with the margin CadencePresentMade allows it.
 			m_PresentSchedule.SetMadeMs(m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade && m_FrameMaker.Ready() ? m_FrameMaker.MadeMs() + 1.0 : 0.0);
-			plan = m_PresentSchedule.Choose(tickNow, tickDue, frameMs, drawMs);
+			// The frame generation's frames once the film has settled; Choose's plan until then,
+			// and wherever it has nothing to make.
+			m_PresentSchedule.SetFrameGeneration(FgEvery());
+			nFrames = field ? m_PresentSchedule.ChooseFrames(tickNow, tickDue, frameMs, m_fgFrames, kMaxFrames) : 0;
+			tickPictureDue = tickDue;
+			plan = nFrames > 0 ? m_fgFrames[nFrames - 1] : m_PresentSchedule.Choose(tickNow, tickDue, frameMs, drawMs);
 			CadenceUpdateAhead();
 			// A second field belongs to its sample, and the sample is all that can be left out.
 			if (plan.bSkipNext && !m_bDoubleFrames) {
@@ -3909,6 +3916,20 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 		bMadeShown = CadencePresentMade(plan, pBackBuffer, field == 1, bTrace, traced);
 		if (!pBackBuffer) {
 			return E_FAIL;
+		}
+	}
+	// The frame generation: the frames before this picture's last, each on its refresh, and the
+	// last made ready in the back buffer, presented below as any picture.
+	if (nFrames > 0) {
+		if (!FgPresentFrames(nFrames, pBackBuffer, tickPictureDue, field == 1, bTrace, traced) || !pBackBuffer) {
+			return E_FAIL;
+		}
+		plan = m_fgFrames[nFrames - 1];
+		if (bTrace && plan.t < 1.0f) {
+			traced.flags |= plan.t > 0.0f ? CPacingTrace::Generated : 0;
+			traced.rtStart = m_rtStart - (REFERENCE_TIME)((double)(tickPictureDue - plan.tickDue) * 10000000.0 / GetPreciseTicksPerSecond());
+			traced.tickDue = plan.tickDue;
+			traced.tickStamp = plan.tickStamp;
 		}
 	}
 

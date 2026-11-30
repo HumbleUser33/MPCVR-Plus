@@ -67,6 +67,7 @@ void CFrameMaker::SetGenerator(const Generator generator)
 		return;
 	}
 	m_wanted = generator;
+	m_vfgMode = CVfgGenerator::Medium;
 	if (generator != Generator::Vfg) {
 		StopVfg();
 		m_Vfg.Release();
@@ -76,11 +77,27 @@ void CFrameMaker::SetGenerator(const Generator generator)
 	m_madeCount = m_madeNext = 0;
 }
 
+bool CFrameMaker::StepDown()
+{
+	if (m_wanted != Generator::Vfg) {
+		return false;
+	}
+	if (m_vfgMode == CVfgGenerator::Medium) {
+		// The low model: loaded as the medium was, EchoFG making the pictures meanwhile.
+		StopVfg();
+		m_vfgMode = CVfgGenerator::Low;
+		m_madeCount = m_madeNext = 0;
+		return true;
+	}
+	SetGenerator(Generator::EchoFG);
+	return true;
+}
+
 std::wstring CFrameMaker::VfgStatus() const
 {
 	switch (m_vfgState.load()) {
 	case kVfgLoading: return L"loading its model";
-	case kVfgReady:   return m_Vfg.Status() + L", medium";
+	case kVfgReady:   return m_Vfg.Status() + (m_vfgMode == CVfgGenerator::Low ? L", low" : L", medium");
 	case kVfgFailed:  return m_Vfg.Status();
 	default:          return {};
 	}
@@ -104,9 +121,9 @@ void CFrameMaker::StartVfg()
 	}
 	m_vfgState.store(kVfgLoading);
 	CComPtr<ID3D11Device> pDevice = m_pDevice;
-	const UINT w = Width(), h = Height();
-	m_vfgThread = std::thread([this, pDevice, w, h, format]() {
-		const bool ok = m_Vfg.Init(pDevice) && m_Vfg.Ensure(w, h, format, CVfgGenerator::Medium);
+	const UINT w = Width(), h = Height(), mode = m_vfgMode;
+	m_vfgThread = std::thread([this, pDevice, w, h, format, mode]() {
+		const bool ok = m_Vfg.Init(pDevice) && m_Vfg.Ensure(w, h, format, mode);
 		m_vfgState.store(ok ? kVfgReady : kVfgFailed);
 	});
 }

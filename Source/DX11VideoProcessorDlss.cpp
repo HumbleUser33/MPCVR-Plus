@@ -413,7 +413,9 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 	const bool bNR = m_bDlssNRActive && m_iDlssNRStabilizer > 0;
 	const bool bSR = m_bDlssSRActive && DlssSRWillRun(rect, dstRect, rotation);
 	const bool bDlaa = m_bDlaaAfterActive && DlaaAfterStepCounted();
-	if (!bNR && !bSR && !bDlaa) {
+	// The frame generation: EchoFG's raw vectors, and the cut nothing is made across.
+	const bool bFG = FgEvery() > 0 && m_VendorId == PCIV_NVIDIA;
+	if (!bNR && !bSR && !bDlaa && !bFG) {
 		if (m_MotionStage.IsCreated()) {
 			ReleaseMotion();
 			UpdateStatsStatic();
@@ -441,6 +443,7 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 		text += bNR ? L" DLSS 5 NR" : L"";
 		text += bSR ? L" DLSS SR" : L"";
 		text += bDlaa ? L" DLAA" : L"";
+		text += bFG ? L" FG" : L"";
 		if (text != m_strMotion) {
 			m_strMotion = text;
 			UpdateStatsStatic();
@@ -461,8 +464,8 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 	}
 
 	CMotionStage::Work work;
-	work.bClean = true;   // DLSS 5 NR's network, DLSS SR and the DLAA all take the cleaned vectors
-	work.bCut = bSR || bDlaa || CadenceActive();
+	work.bClean = bNR || bSR || bDlaa;   // DLSS 5 NR's network, DLSS SR and the DLAA take the cleaned vectors
+	work.bCut = bSR || bDlaa || bFG || CadenceActive();
 	m_DlssStageTimes.Begin(m_pDeviceContext, CGpuStageTimes::Motion);
 	m_MotionStage.Measure(m_pDeviceContext, pView, work, ++m_cutCounter);
 	m_DlssStageTimes.End(m_pDeviceContext, CGpuStageTimes::Motion);

@@ -140,9 +140,11 @@ void CPresentSchedule::Reset()
 {
 	const int cadenceSlips = m_cadenceSlips;
 	const unsigned timesOffGrid = m_timesOffGrid;
+	const int fgEvery = m_fgEvery;
 	*this = CPresentSchedule();
 	m_cadenceSlips = cadenceSlips;
 	m_timesOffGrid = timesOffGrid;
+	m_fgEvery = fgEvery;
 }
 
 void CPresentSchedule::Flush()
@@ -154,6 +156,113 @@ void CPresentSchedule::Flush()
 	m_lastGap = 0;
 	m_bSlipWaiting = false;
 	m_bSlipNext = false;
+	m_bFgLocked = false;
+}
+
+void CPresentSchedule::SetFrameGeneration(const int every)
+{
+	const int clamped = std::clamp(every, 0, 8);
+	if (clamped != m_fgEvery) {
+		m_fgEvery = clamped;
+		m_bFgLocked = false;   // set again from the picture shown next
+	}
+}
+
+double CPresentSchedule::FrameDelayMs() const
+{
+	return m_bFgLocked ? m_fgDelta / TicksPerMs() : 0.0;
+}
+
+int CPresentSchedule::ChooseFrames(const long long tickNow, const long long tickStamp, const double frameMs, Plan* out, const int max)
+{
+	// Nothing to do until Choose has settled the film, and nothing for a film with a picture
+	// for every refresh it would present on, or more.
+	if (!m_fgEvery || !Ready(tickNow) || frameMs <= 0 || !m_bLast || m_sinceFlush < kSettling || max < 1) {
+		return 0;
+	}
+	const double frameTicks = frameMs * TicksPerMs();
+	const double perFrame = frameTicks / m_period;
+	if (perFrame < (double)m_fgEvery + 0.02) {
+		return 0;
+	}
+	if (!m_bFgLocked) {
+		// The delay the film settled on: the last picture's refresh against its time.
+		m_fgDelta = (double)(RefreshTime(m_lastRefresh) - m_lastDue);
+		m_fgPhase = m_lastRefresh;
+		m_bFgLocked = true;
+	}
+	const long long tickDue = SmoothDue(tickStamp, frameMs);
+	double span = (double)(tickDue - m_lastDue);
+	if (span < 0.5 * frameTicks || span > 8.5 * frameTicks) {
+		span = frameTicks;   // a clock that moved: the step as the film has it
+	}
+	const long long whole = std::llround(perFrame);
+	if (whole >= 1 && std::abs(perFrame - (double)whole) < 0.02) {
+		// A whole step: the delay drawn towards the one that puts this picture on a refresh of
+		// its own, an eighth of the way a picture, which follows the two clocks' drift and
+		// keeps the drawn pictures on the screen as they are. Past half a refresh it is drawn
+		// towards the other refresh instead, and the pictures between take the one more or
+		// one less refresh in their spacing.
+		const double x = RefreshIndex((long long)std::llround((double)tickDue + m_fgDelta));
+		m_fgDelta += ((double)std::llround(x) - x) * m_period / 8.0;
+	}
+	const double callPhase = std::min(kCallPhase * m_period, kCallPhaseMaxMs * TicksPerMs());
+	const double guard = std::min(kGuardPhase * m_period, kGuardMaxMs * TicksPerMs());
+	const long long first = (long long)std::ceil(RefreshIndex(tickNow + (long long)guard)) + m_depth;
+	int n = 0;
+	long long last = m_lastRefresh;
+	for (long long r = m_lastRefresh + 1; n < max; r++) {
+		const double tau = (double)RefreshTime(r) - m_fgDelta;
+		if (tau > (double)tickDue + 0.05 * span) {
+			break;
+		}
+		if (m_fgEvery > 1 && ((r - m_fgPhase) % m_fgEvery + m_fgEvery) % m_fgEvery != 0) {
+			continue;
+		}
+		last = r;
+		if (r < first) {
+			// Its refresh can no longer be had: what it would have shown is left out.
+			if (m_sinceFlush >= kSettling) {
+				m_fgLate++;
+			}
+			continue;
+		}
+		double t = (tau - (double)m_lastDue) / span;
+		t = t >= 0.95 ? 1.0 : t <= 0.05 ? 0.0 : t;
+		Plan& p = out[n++];
+		p = Plan();
+		p.bValid = true;
+		p.bFrame = true;
+		p.bBetween = t < 1.0;
+		p.t = (float)t;
+		p.refresh = r;
+		p.tickRefresh = RefreshTime(r);
+		p.tickWanted = RefreshTime(r - m_depth - 1) + (long long)callPhase;
+		p.tickCall = std::max(tickNow, p.tickWanted);
+		p.tickDue = t >= 1.0 ? tickDue : (long long)std::llround(tau);
+		p.tickStamp = t >= 1.0 ? tickStamp : p.tickDue;
+	}
+	// The step goes by the pictures drawn, whatever was shown for them.
+	m_lastDue = tickDue;
+	m_lastRefresh = last;
+	m_lastGap = 0;
+	m_dropRun = 0;
+	if (n == 0) {
+		// Every refresh it had has passed: it is shown on the first it can, as Choose would.
+		Plan& p = out[n++];
+		p = Plan();
+		p.bValid = true;
+		p.bFrame = true;
+		p.t = 1.0f;
+		p.refresh = std::max(first, m_lastRefresh + 1);
+		p.tickRefresh = RefreshTime(p.refresh);
+		p.tickWanted = RefreshTime(p.refresh - m_depth - 1) + (long long)callPhase;
+		p.tickCall = std::max(tickNow, p.tickWanted);
+		p.tickDue = tickDue;
+		p.tickStamp = tickStamp;
+		m_lastRefresh = p.refresh;
+	}
+	return n;
 }
 
 void CPresentSchedule::SetCadenceSlips(const int mode)
@@ -691,7 +800,12 @@ void CPresentSchedule::MadeLate()
 void CPresentSchedule::Presented(unsigned presentId, const Plan& plan, long long tickCalled, double msInside, bool bReady)
 {
 	const bool bSettled = m_sinceFlush >= kSettling;
-	if (plan.bBetween) {
+	if (plan.bFrame) {
+		// The frame generation's: ChooseFrames keeps the step by the drawn pictures itself.
+		if (bSettled && plan.t > 0.0f && plan.t < 1.0f) {
+			m_fgMade++;
+		}
+	} else if (plan.bBetween) {
 		// A made picture between two drawn ones: on the screen like any, but the step, the
 		// cadence and the counts go by the drawn pictures alone.
 		if (bSettled) {
@@ -739,7 +853,13 @@ void CPresentSchedule::Presented(unsigned presentId, const Plan& plan, long long
 		// they were. Which of the two is the ordinary choice in Choose.
 		shownOn = std::max(plan.refresh + 1,
 			(long long)std::ceil(RefreshIndex(tickReturned + (long long)lateGuard)) + m_depth);
-		if (!plan.bBetween) {
+		if (plan.bFrame) {
+			// The frames after it take their refreshes from there.
+			m_lastRefresh = std::max(m_lastRefresh, shownOn);
+			if (bSettled) {
+				m_late++;
+			}
+		} else if (!plan.bBetween) {
 			m_lastRefresh = shownOn;
 			m_lastGap = 0; // the cadence is found again from the nearest refresh
 			if (bSettled) {

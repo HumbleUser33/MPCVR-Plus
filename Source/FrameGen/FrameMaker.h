@@ -66,6 +66,10 @@ public:
 	// it is ready, and for good where it cannot be (VfgStatus says why).
 	void SetGenerator(Generator generator);
 	Generator Wanted() const { return m_wanted; }
+	// One step cheaper, when the GPU has no room for what is made: VFG's medium model to its
+	// low one, then EchoFG. False when nothing is cheaper.
+	bool StepDown();
+	unsigned VfgMode() const { return m_vfgMode; }
 	bool VfgReady() const { return m_vfgState.load() == kVfgReady; }
 	bool VfgLoading() const { return m_vfgState.load() == kVfgLoading; }
 	std::wstring VfgStatus() const;
@@ -84,6 +88,7 @@ public:
 	ID3D11ShaderResourceView* Before() const { return m_pictures[1 - m_last].pShaderResource; }
 	ID3D11Texture2D* LastTexture() const { return m_pictures[m_last].pTexture; }
 	ID3D11Texture2D* BeforeTexture() const { return m_pictures[1 - m_last].pTexture; }
+	Tex2D_t& BeforePicture() { return m_pictures[1 - m_last]; }
 	const CRect& Rect() const { return m_rect; }
 	UINT Width() const { return (UINT)m_rect.Width(); }
 	UINT Height() const { return (UINT)m_rect.Height(); }
@@ -127,6 +132,7 @@ private:
 
 	static constexpr int kVfgNone = 0, kVfgLoading = 1, kVfgReady = 2, kVfgFailed = 3;
 	Generator m_wanted = Generator::EchoFG;
+	unsigned m_vfgMode = CVfgGenerator::Medium;
 	CVfgGenerator m_Vfg;
 	std::thread m_vfgThread;
 	std::atomic<int> m_vfgState = kVfgNone;

@@ -316,6 +316,8 @@ public:
 		bool bSlipMade = false;
 		bool bSlipOnCut = false;
 		bool bBetween = false;
+		bool bFrame = false;       // one of the frame generation's (ChooseFrames): the step is its own
+		float t = 1.0f;            // and where it falls between the last picture (0) and this one (1)
 		long long refresh = 0;     // the refresh it is for
 		long long tickCall = 0;    // when to call Present
 		long long tickWanted = 0;  // when it would have been called, had the picture come in time
@@ -354,6 +356,31 @@ public:
 	// a forced slip adds (bSlipMade); not valid when there is none, or no time left for it.
 	// t: where that refresh falls between the two pictures' own times, 0 to 1.
 	Plan MadePlan(long long tickNow, const Plan& next, double& t) const;
+
+	// Frame generation: every refresh -- or every `every`-th, a rate the screen's divides --
+	// shows the film as it is at that refresh's own moment, a constant delay after it, and
+	// no refresh repeats the one before. The delay is set where the film has settled, the last
+	// picture's own refresh against its time; where a frame lasts a whole number of refreshes
+	// it follows the drift between the film's clock and the screen's, so that the drawn
+	// pictures keep falling on refreshes of their own, and where one more or one less refresh
+	// is owed the pictures made between two take it in their spacing, and nothing slips. 0:
+	// off, the schedule is Choose's alone. Kept across Reset and Flush.
+	void SetFrameGeneration(int every);
+	int FrameGeneration() const { return m_fgEvery; }
+	// For the picture with this stamp, once the film has settled: the plans of every refresh
+	// from the last one shown up to it, in order, each with its t (Plan::t) -- 1, this picture
+	// itself; 0, the one before as it was drawn; between, a picture to make. At most max.
+	// 0 when frame generation has nothing to do here (off, not settled, a film at the
+	// screen's rate or faster, a refresh time DXGI has not given): Choose then, for this
+	// picture. A frame whose refresh can no longer be had is left out (FramesLate).
+	int ChooseFrames(long long tickNow, long long tickStamp, double frameMs, Plan* out, int max);
+	double FrameDelayMs() const;   // that delay; 0 until it is set
+	unsigned FramesMade() const { return m_fgMade; }    // shown, made between two
+	unsigned FramesLate() const { return m_fgLate; }    // left out, their refresh passed
+	// A frame planned as made was shown as the drawn picture nearest it instead: a cut, or no
+	// time to make it.
+	void FrameNotMade() { if (m_sinceFlush >= kSettling) m_fgNotMade++; }
+	unsigned FramesNotMade() const { return m_fgNotMade; }
 	// The last moment the GPU can finish a picture planned for plan.refresh and still have
 	// it shown there, less the guard: that refresh, where the picture is flipped to the
 	// screen itself (depth 0), and the refresh before where the desktop composes it (depth 1,
@@ -431,7 +458,9 @@ private:
 		bool bCounted = false;     // presented once the film had settled: late counts if it is
 		bool bReady = false;       // the GPU had finished it when Present was called
 	};
-	static constexpr int kPending = 16;
+	// Room for every frame the frame generation presents between two drawn pictures, a few
+	// pictures' worth, while DXGI catches up with what reached the screen.
+	static constexpr int kPending = 32;
 	Pending m_pending[kPending] = {};
 	int m_nPending = 0;
 
@@ -462,6 +491,13 @@ private:
 	unsigned m_slipsForced = 0;
 	unsigned m_madeShown = 0;
 	unsigned m_madeLate = 0;
+
+	// Frame generation (SetFrameGeneration, ChooseFrames).
+	int m_fgEvery = 0;
+	bool m_bFgLocked = false;      // its delay set since the last flush
+	double m_fgDelta = 0;          // ticks: a refresh shows the film as it was this long before it
+	long long m_fgPhase = 0;       // every > 1: the refreshes it presents on are those of this phase
+	unsigned m_fgMade = 0, m_fgLate = 0, m_fgNotMade = 0;
 
 	// The pictures' times as the schedule goes by them (kDueGain).
 	bool m_bDue = false;

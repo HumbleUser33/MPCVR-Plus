@@ -609,6 +609,22 @@ private:
 	// The picture at t between the last two into the made picture index: on the motion stage's
 	// vectors when it measured this picture, else on the pair's (CFrameMaker::Make).
 	bool CadenceMake(float t, int index, bool bTime);
+	bool m_bMadeGeneratorSet = false;          // the frame maker was told the generator asked for
+
+	// Frame generation: every refresh, or every k-th, shows the film at its own moment
+	// (CPresentSchedule::ChooseFrames, DX11VideoProcessorCadence.cpp). FgEvery: 0 off, 1 every
+	// refresh, k the rate asked for at most, the largest the screen's divides.
+	int FgEvery() const;
+	static constexpr int kMaxFrames = CFrameMaker::kMaxMade + 1;
+	CPresentSchedule::Plan m_fgFrames[kMaxFrames];
+	// The frames before the last of this picture, each made or taken and presented on its
+	// refresh, and the back buffer made ready for the last, which Render presents. False when
+	// the swap chain's buffer could not be had again.
+	bool FgPresentFrames(int n, CComPtr<ID3D11Texture2D>& pBackBuffer, long long tickDue, bool bMeasure, bool bTrace,
+		const CPacingTrace::Picture& traced);
+	// Made pictures planned and not made for want of time, of the last ones planned: past a
+	// share of them, the frame maker steps down (CFrameMaker::StepDown).
+	unsigned m_fgPlanned = 0, m_fgShort = 0;
 	std::atomic<int> m_cadenceAhead = 0;       // how much earlier samples are asked for so that one can be made, 100 ns
 	unsigned m_cadenceMadeFailed = 0;          // forced slips a made picture could not be had for
 	// MPCVR_CADENCE_DUMP: the first made pictures kept with the two they were made between
