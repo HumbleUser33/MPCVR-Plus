@@ -206,8 +206,10 @@
 #define IDF_CS_11_ECHO_FIX_TILES        2107
 #define IDF_CS_11_ECHO_FIX_DECIDE       2108
 #define IDF_CS_11_ECHO_FIX_APPLY        2109
-// EchoFG, EchoStorm's frame synthesis (Source/FrameGen/echo/EchoSynth11.cpp); 2110 is the
-// frame generation branch's
+// A consumer's view of the shared motion (Source/Motion/MotionStage.cpp), in the number the
+// frame generation branch had for its own motion, which it will never bring here
+#define IDF_PS_11_MOTION_VIEW           2110
+// EchoFG, EchoStorm's frame synthesis (Source/FrameGen/echo/EchoSynth11.cpp)
 #define IDF_CS_11_ECHO_SYNTH_CLEAR      2111
 #define IDF_CS_11_ECHO_SYNTH_ERR0       2112
 #define IDF_CS_11_ECHO_SYNTH_BOX5       2113

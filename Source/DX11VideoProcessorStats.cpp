@@ -200,6 +200,12 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		Step(L"Convert", text, Ms(CGpuStageTimes::ShaderConvert));
 	}
 
+	// The motion, measured once on this picture for everything after that wants it
+	// (CMotionStage): how, for whom, and how many measurements it took, which is one.
+	if (m_MotionStage.IsCreated() && !m_strMotion.empty()) {
+		Step(L"Motion", std::format(L"{}; {} a picture", m_strMotion, m_MotionStage.MeasuredOnLast()), Ms(CGpuStageTimes::Motion));
+	}
+
 	// DLSS 5 NR where it runs: at the source's size before the resizing, or after it.
 	// A session that is not running says why, where it would have run.
 	const auto DlssNRSteps = [&](bool bAfterUpscale) {
@@ -232,9 +238,10 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		}
 		if (m_iDlssNRStabilizer > 0) {
 			SubStep(L"stabilizer", std::format(L"{}, {}{}", m_iDlssNRStabilizer,
-				m_DlssStabilizer.IsCreated() ? m_DlssStabilizer.GetStatusLine() : std::wstring(L"not started"),
-				m_DlssStabilizer.GetMotionVectors() ? L", vectors to DLSS" : L""),
-				Sum(Ms(CGpuStageTimes::NRMotion), Ms(CGpuStageTimes::NRStabilize)));
+				!m_DlssStabilizer.IsCreated() ? std::wstring(L"not started")
+					: m_MotionStage.HasFlow() ? std::wstring(L"on the shared motion") : m_MotionStage.GetStatusLine(),
+				m_pDlssNRVectorsGiven ? L", vectors to DLSS" : L""),
+				Ms(CGpuStageTimes::NRStabilize));
 		}
 	};
 	DlssNRSteps(false);
@@ -334,7 +341,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		}
 		Step(L"Scaling", text, Sum(extra, Ms(CGpuStageTimes::Resize)));
 		if (bDlssSR && !m_strDlssSRMotion.empty()) {
-			SubStep(L"motion", m_strDlssSRMotion, Ms(CGpuStageTimes::SRMotion));
+			SubStep(L"motion", m_strDlssSRMotion, -1);
 		} else if (m_bDlssSR && !bDlssSR) {
 			// Ticked and not enlarging: why, or that nothing needed enlarging.
 			SubStep(L"DLSS SR", m_DlssSR.GetStatsLine(), -1);
@@ -356,7 +363,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 			Step(L"DLAA", std::format(L"DLSS SR {} at {}x{}", space == std::wstring::npos ? sr : sr.substr(space + 1),
 				pOut->desc.Width, pOut->desc.Height), Ms(CGpuStageTimes::SR));
 			if (!m_strDlssSRMotion.empty()) {
-				SubStep(L"motion", m_strDlssSRMotion, Ms(CGpuStageTimes::SRMotion));
+				SubStep(L"motion", m_strDlssSRMotion, -1);
 			}
 		} else {
 			Step(L"DLAA", DlssSRSupportedHere() ? m_DlssSR.GetStatsLine() : std::wstring(L"not available on this adapter"), -1);

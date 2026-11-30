@@ -176,6 +176,7 @@ IDF_CS_11_ECHO_FIX_LUMA         FILE                    "..\\_bin\\shaders\\cs_e
 IDF_CS_11_ECHO_FIX_TILES        FILE                    "..\\_bin\\shaders\\cs_echo_fix_tiles.cso"
 IDF_CS_11_ECHO_FIX_DECIDE       FILE                    "..\\_bin\\shaders\\cs_echo_fix_decide.cso"
 IDF_CS_11_ECHO_FIX_APPLY        FILE                    "..\\_bin\\shaders\\cs_echo_fix_apply.cso"
+IDF_PS_11_MOTION_VIEW           FILE                    "..\\_bin\\shaders\\ps_motion_view.cso"
 IDF_CS_11_ECHO_SYNTH_CLEAR      FILE                    "..\\_bin\\shaders\\cs_echo_synth_clear.cso"
 IDF_CS_11_ECHO_SYNTH_ERR0       FILE                    "..\\_bin\\shaders\\cs_echo_synth_err0.cso"
 IDF_CS_11_ECHO_SYNTH_BOX5       FILE                    "..\\_bin\\shaders\\cs_echo_synth_box5.cso"

@@ -69,6 +69,7 @@ REM The cadence slips: their scene cut frame, and EchoStorm's motion and synthes
 fxc /nologo /O2 /T cs_5_0 /Fo cs_scene_cut_luma.cso "%SH%\cs_scene_cut_luma.hlsl" >NUL || EXIT /B 1
 FOR %%p IN (0 1 2 3 4 5) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_flow%%p.cso "%SH%\cs_echo_flow.hlsl" /DPASS=%%p >NUL || EXIT /B 1
 FOR %%e IN (Luma TileMode Decide Apply) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_fix_%%e.cso "%SH%\cs_echo_flowfix.hlsl" /E %%e >NUL || EXIT /B 1
+fxc /nologo /O2 /T ps_4_0 /Fo ps_motion_view.cso "%SH%\ps_motion_view.hlsl" >NUL || EXIT /B 1
 FOR %%e IN (Clear Err0 Box5 ErrA Splat Hyp1 Hyp2 Holes Synth MarkPrep MarkLarge MarkUpdate GrainStat) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_synth_%%e.cso "%SH%\cs_echo_synth.hlsl" /E %%e >NUL || EXIT /B 1
 rc /nologo /fo detector_shaders.res detector_shaders.rc || EXIT /B 1
 
@@ -101,7 +102,7 @@ IF EXIST "%ECHOS%\engine\own_synth.cpp" (
 
 cl /nologo /EHsc /std:c++20 /O2 /MT /DNOMINMAX /DWINVER=0x0601 /D_WIN32_WINNT=0x0601 ^
    /DUNICODE /D_UNICODE /I"%INC%" /I"%SRC%" %ORTFLAGS% %ECHOFLAGS% harness.cpp %ORTLIB% %ECHOSRC% ^
-   "%SRC%\DLSS\DlssNR.cpp" "%SRC%\DLSS\DlssOpticalFlow.cpp" "%SRC%\DLSS\DlssStabilizer.cpp" ^
+   "%SRC%\DLSS\DlssNR.cpp" "%SRC%\DLSS\DlssOpticalFlow.cpp" "%SRC%\DLSS\DlssStabilizer.cpp" "%SRC%\Motion\MotionStage.cpp" ^
    "%SRC%\DLSS\DlssSR.cpp" "%SRC%\DLSS\DlssCompose.cpp" "%SRC%\Upscale\MpvShader.cpp" ^
    "%SRC%\DX11Helper.cpp" "%SRC%\Utils\Util.cpp" "%SRC%\Logo\LogoAnalysis.cpp" ^
    "%SRC%\DLSS\DlssTiming.cpp" "%SRC%\Cadence\SceneCut.cpp" "%SRC%\FrameGen\echo\EchoFlow.cpp" ^

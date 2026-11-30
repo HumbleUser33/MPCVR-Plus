@@ -29,29 +29,6 @@ namespace {
 // Measured in tools/dlssnr_probe --tstab.
 constexpr float kTolerance    = 0.02f;   // how far the history may stray from the current 3x3 neighbourhood
 constexpr float kReprojection = 0.03f;   // input luma error where trust in a vector starts to fall
-constexpr float kConsistency  = 1.0f;    // forward/backward mismatch, flow pixels, where trust starts to fall
-constexpr float kCostLow      = 48.0f;   // matching cost where trust starts to fall
-constexpr float kCostHigh     = 160.0f;  // and where it is gone
-constexpr float kTrustedShare = 0.05f;   // fewer trusted blocks than this share: no global motion (--tsrstill)
-
-// A cut, for cs_dlss_scene_cut.hlsl: a residual and a histogram that move, and either the
-// light at once or the picture's structure. Chosen on 48 minutes of six films (--tcutscan),
-// where ffmpeg's scene score passed 0.3 on 296 pictures: every one called, 571 in all. The light alone missed the cuts out of a chase or a
-// car under trees, whose residual was already high (ratio x4 to x29, correlation 0.1 at most);
-// the correlation alone missed the flashes, which DLSS dims as it darkens a bright shot after
-// a dark one. What came closest without being called: dust and blur in a chase.
-constexpr float kCutHistogram   = 0.20f; // L1 distance of the two flow frames' luma histograms
-constexpr float kCutResidual    = 0.001f;// the residual after the global motion, mean squared luma
-constexpr float kCutLightHist   = 0.25f; // the light at once: the histogram past this
-constexpr float kCutLightRatio  = 30.0f; // and the residual this many times the 8 pictures' before
-constexpr float kCutCorrelation = 0.25f; // or the picture: the median group's normalized correlation under this
-constexpr float kCutRatio       = 3.0f;  // and the residual this many times
-
-// About 540 lines of flow whatever the video: 1.6 ms on an RTX 3050 (--tflow).
-UINT FlowFactor(UINT height)
-{
-	return height >= 1440 ? 4 : (height >= 720 ? 2 : 1);
-}
 
 } // namespace
 
@@ -93,138 +70,23 @@ CDlssStabilizer::FlowSettings CDlssStabilizer::ForDlssNR(float factor)
 
 bool CDlssStabilizer::Matches(UINT width, UINT height, bool bMotionOnly, const FlowSettings& flow) const
 {
-	return m_width == width && m_height == height && m_bMotionOnly == bMotionOnly
+	return !m_bSteadyingOnly && m_width == width && m_height == height && m_bMotionOnly == bMotionOnly
 		&& m_FlowSettings == flow && m_pPSStabilize;
 }
 
-HRESULT CDlssStabilizer::CreateResources(ID3D11Device* pDevice, UINT width, UINT height, bool bMotionOnly, const FlowSettings& flow)
+HRESULT CDlssStabilizer::CreateSteadyingResources(ID3D11Device* pDevice, UINT width, UINT height)
 {
-	HRESULT hr = S_OK;
-	const struct { UINT resid; ID3D11PixelShader** ppShader; } shaders[] = {
-		{ IDF_PS_11_DLSS_STAB_FLOWFRAME,  &m_pPSFlowFrame  },
-		{ IDF_PS_11_DLSS_STAB_FLOWMOTION, &m_pPSFlowMotion },
-		{ IDF_PS_11_DLSS_STAB_STABILIZE,  &m_pPSStabilize  },
-	};
-	for (const auto& s : shaders) {
-		LPVOID data = nullptr;
-		DWORD size = 0;
-		hr = GetDataFromResource(data, size, s.resid);
-		if (SUCCEEDED(hr)) {
-			hr = pDevice->CreatePixelShader(data, size, nullptr, s.ppShader);
-		}
-		if (FAILED(hr)) {
-			DLog(L"CDlssStabilizer::Create() : shader {} failed with error {}", s.resid, HR2Str(hr));
-			return hr;
-		}
-	}
-
-	hr = m_Pass.Create(pDevice, 32);
-
+	LPVOID data = nullptr;
+	DWORD size = 0;
+	HRESULT hr = GetDataFromResource(data, size, IDF_PS_11_DLSS_STAB_STABILIZE);
 	if (SUCCEEDED(hr)) {
-		hr = m_TexMotion.CheckCreate(pDevice, DXGI_FORMAT_R16G16_FLOAT, width, height, Tex2D_DefaultShaderRTargetUAVShared);
+		hr = pDevice->CreatePixelShader(data, size, nullptr, &m_pPSStabilize);
 	}
-	if (SUCCEEDED(hr)) {
-		hr = pDevice->CreateRenderTargetView(m_TexMotion.pTexture, nullptr, &m_pMotionTarget);
-	}
-	if (SUCCEEDED(hr)) {
-		hr = CPassTarget::Create(pDevice, width, height, DXGI_FORMAT_R8_UNORM, m_Confidence);
-	}
-	if (SUCCEEDED(hr) && flow.snap) {
-		// The global motion, measured on the GPU and read there: nothing waits for it.
-		LPVOID data = nullptr;
-		DWORD size = 0;
-		hr = GetDataFromResource(data, size, IDF_CS_11_DLSS_GLOBAL_MOTION);
-		if (SUCCEEDED(hr)) {
-			hr = pDevice->CreateComputeShader(data, size, nullptr, &m_pCSGlobalMotion);
-		}
-		if (SUCCEEDED(hr)) {
-			hr = GetDataFromResource(data, size, IDF_PS_11_DLSS_STAB_SNAPMOTION);
-		}
-		if (SUCCEEDED(hr)) {
-			hr = pDevice->CreatePixelShader(data, size, nullptr, &m_pPSSnapMotion);
-		}
-		if (SUCCEEDED(hr)) {
-			hr = GetDataFromResource(data, size, IDF_PS_11_DLSS_STAB_BLOCKMOTION);
-		}
-		if (SUCCEEDED(hr)) {
-			hr = pDevice->CreatePixelShader(data, size, nullptr, &m_pPSBlockMotion);
-		}
-		if (SUCCEEDED(hr)) {
-			D3D11_TEXTURE2D_DESC desc = {};
-			desc.Width            = 1;
-			desc.Height           = 1;
-			desc.MipLevels        = 1;
-			desc.ArraySize        = 1;
-			desc.Format           = DXGI_FORMAT_R32G32B32A32_FLOAT;
-			desc.SampleDesc.Count = 1;
-			desc.Usage            = D3D11_USAGE_DEFAULT;
-			desc.BindFlags        = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-			hr = pDevice->CreateTexture2D(&desc, nullptr, &m_pGlobalMotion);
-		}
-		if (SUCCEEDED(hr)) {
-			hr = pDevice->CreateShaderResourceView(m_pGlobalMotion, nullptr, &m_pGlobalMotionView);
-		}
-		if (SUCCEEDED(hr)) {
-			hr = pDevice->CreateUnorderedAccessView(m_pGlobalMotion, nullptr, &m_pGlobalMotionTarget);
-		}
-		if (SUCCEEDED(hr) && flow.globalRefine > 0) {
-			hr = GetDataFromResource(data, size, IDF_CS_11_DLSS_GLOBAL_STEP);
-			if (SUCCEEDED(hr)) {
-				hr = pDevice->CreateComputeShader(data, size, nullptr, &m_pCSRefineStep);
-			}
-		}
-		if (SUCCEEDED(hr) && flow.globalRefine > 0) {
-			hr = GetDataFromResource(data, size, IDF_CS_11_DLSS_GLOBAL_SOLVE);
-			if (SUCCEEDED(hr)) {
-				hr = pDevice->CreateComputeShader(data, size, nullptr, &m_pCSRefineSolve);
-			}
-		}
-		if (SUCCEEDED(hr) && flow.cutDetect) {
-			hr = GetDataFromResource(data, size, IDF_CS_11_DLSS_SCENE_SUMS);
-			if (SUCCEEDED(hr)) {
-				hr = pDevice->CreateComputeShader(data, size, nullptr, &m_pCSSceneSums);
-			}
-			if (SUCCEEDED(hr)) {
-				hr = GetDataFromResource(data, size, IDF_CS_11_DLSS_SCENE_CUT);
-			}
-			if (SUCCEEDED(hr)) {
-				hr = pDevice->CreateComputeShader(data, size, nullptr, &m_pCSSceneCut);
-			}
-			if (SUCCEEDED(hr)) {
-				D3D11_BUFFER_DESC desc = {};
-				desc.ByteWidth = 16 * sizeof(float);
-				desc.Usage     = D3D11_USAGE_DEFAULT;
-				desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-				hr = pDevice->CreateBuffer(&desc, nullptr, &m_pCutState);
-			}
-			if (SUCCEEDED(hr)) {
-				D3D11_SHADER_RESOURCE_VIEW_DESC view = {};
-				view.Format              = DXGI_FORMAT_R32_FLOAT;
-				view.ViewDimension       = D3D11_SRV_DIMENSION_BUFFER;
-				view.Buffer.NumElements  = 16;
-				hr = pDevice->CreateShaderResourceView(m_pCutState, &view, &m_pCutStateView);
-			}
-			if (SUCCEEDED(hr)) {
-				D3D11_UNORDERED_ACCESS_VIEW_DESC target = {};
-				target.Format             = DXGI_FORMAT_R32_FLOAT;
-				target.ViewDimension      = D3D11_UAV_DIMENSION_BUFFER;
-				target.Buffer.NumElements = 16;
-				hr = pDevice->CreateUnorderedAccessView(m_pCutState, &target, &m_pCutStateTarget);
-			}
-		}
-		if (SUCCEEDED(hr) && !bMotionOnly) {
-			// The network's vectors, beside PASS 1's raw motion, which the stabilizer
-			// keeps warping its history with.
-			hr = m_TexVectors.CheckCreate(pDevice, DXGI_FORMAT_R16G16_FLOAT, width, height, Tex2D_DefaultShaderRTargetUAVShared);
-			if (SUCCEEDED(hr)) {
-				hr = pDevice->CreateRenderTargetView(m_TexVectors.pTexture, nullptr, &m_pVectorsTarget);
-			}
-		}
-		DLogIf(FAILED(hr), L"CDlssStabilizer::Create() : the global motion failed with error {}", HR2Str(hr));
-	}
-	if (bMotionOnly) {
+	if (FAILED(hr)) {
+		DLog(L"CDlssStabilizer::Create() : shader {} failed with error {}", IDF_PS_11_DLSS_STAB_STABILIZE, HR2Str(hr));
 		return hr;
 	}
+	hr = m_Pass.Create(pDevice, 32);
 	for (int i = 0; i < 2 && SUCCEEDED(hr); i++) {
 		hr = CPassTarget::Create(pDevice, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT, m_History[i]);
 		if (SUCCEEDED(hr)) {
@@ -259,7 +121,37 @@ HRESULT CDlssStabilizer::Create(ID3D11Device* pDevice, ID3D11DeviceContext* pCon
 		return E_INVALIDARG;
 	}
 
-	HRESULT hr = CreateResources(pDevice, width, height, bMotionOnly, flow);
+	// Its motion, and its two slots: PASS 1's raw motion that the history is warped with,
+	// and with snap the vectors the network is given (PASS 3), sent out of the picture on
+	// a cut as flow.cutDetect says; motion only, the one DLSS takes.
+	HRESULT hr = m_Stage.Create(pDevice, pContext, width, height, pInputLayout, pVertexShader, pSamplerPoint, pSamplerLinear, flow);
+	if (SUCCEEDED(hr)) {
+		CMotionStage::Output raw;
+		raw.kind = CMotionStage::Kind::Raw;
+		raw.width = width;
+		raw.height = height;
+		CMotionStage::Output cleaned = raw;
+		cleaned.kind = CMotionStage::Kind::Cleaned;
+		cleaned.bCut = flow.cutDetect;
+		if (!bMotionOnly || !flow.snap) {
+			hr = m_Stage.Want(kRawSlot, raw);
+		}
+		if (SUCCEEDED(hr) && flow.snap) {
+			hr = m_Stage.Want(kVectorsSlot, cleaned);
+		}
+	}
+	if (SUCCEEDED(hr)) {
+		// The stabilizing pass is made motion only too: Matches has always asked for it.
+		hr = bMotionOnly ? S_OK : CreateSteadyingResources(pDevice, width, height);
+		if (SUCCEEDED(hr) && bMotionOnly) {
+			LPVOID data = nullptr;
+			DWORD size = 0;
+			hr = GetDataFromResource(data, size, IDF_PS_11_DLSS_STAB_STABILIZE);
+			if (SUCCEEDED(hr)) {
+				hr = pDevice->CreatePixelShader(data, size, nullptr, &m_pPSStabilize);
+			}
+		}
+	}
 	if (FAILED(hr)) {
 		DLog(L"CDlssStabilizer::Create() : {}x{} failed with error {}", width, height, HR2Str(hr));
 		Release();
@@ -268,7 +160,6 @@ HRESULT CDlssStabilizer::Create(ID3D11Device* pDevice, ID3D11DeviceContext* pCon
 		return hr;
 	}
 
-	m_pDevice        = pDevice;
 	m_pInputLayout   = pInputLayout;
 	m_pVertexShader  = pVertexShader;
 	m_pSamplerPoint  = pSamplerPoint;
@@ -278,125 +169,76 @@ HRESULT CDlssStabilizer::Create(ID3D11Device* pDevice, ID3D11DeviceContext* pCon
 	m_bMotionOnly    = bMotionOnly;
 	m_FlowSettings   = flow;
 
-	m_flowFactor = flow.flowFactor > 0 ? std::clamp(flow.flowFactor, 1.0f, 4.0f) : (float)FlowFactor(height);
-	CDlssOpticalFlow::Options options;
-	options.gridSize      = flow.gridSize;
-	options.perfLevel     = flow.perfLevel;
-	options.bidirectional = flow.bidirectional;
-	options.cost          = flow.cost;
-	options.temporalHints = flow.temporalHints;
-	// Rounded down, as the whole divisions it replaces were; exact for every working size
-	// in double, two thirds included.
-	const UINT flowW = (UINT)std::floor((double)width / m_flowFactor);
-	const UINT flowH = (UINT)std::floor((double)height / m_flowFactor);
-	m_bFlow = m_Flow.Init(pDevice, pContext, flowW, flowH, options);
-	if (m_bFlow && m_pPSBlockMotion) {
-		// PASS 4's blocks, one pixel per vector, known once the engine has its grid.
-		for (int i = 0; i < 2 && SUCCEEDED(hr); i++) {
-			hr = CPassTarget::Create(pDevice, m_Flow.OutputWidth(), m_Flow.OutputHeight(), DXGI_FORMAT_R32G32B32A32_FLOAT, m_BlockField[i]);
-		}
-		// The refinement's sums, a pixel per 16 x 16 group of the flow frame, and the cut
-		// detection's after them.
-		for (int i = 0; i < 2 && SUCCEEDED(hr) && (m_pCSRefineStep || m_pCSSceneSums); i++) {
-			D3D11_TEXTURE2D_DESC desc = {};
-			desc.Width            = (m_Flow.Width() + 15) / 16;
-			desc.Height           = (m_Flow.Height() + 15) / 16;
-			desc.MipLevels        = 1;
-			desc.ArraySize        = 1;
-			desc.Format           = DXGI_FORMAT_R32G32B32A32_FLOAT;
-			desc.SampleDesc.Count = 1;
-			desc.Usage            = D3D11_USAGE_DEFAULT;
-			desc.BindFlags        = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-			hr = pDevice->CreateTexture2D(&desc, nullptr, &m_pRefinePartial[i]);
-			if (SUCCEEDED(hr)) {
-				hr = pDevice->CreateShaderResourceView(m_pRefinePartial[i], nullptr, &m_pRefinePartialView[i]);
-			}
-			if (SUCCEEDED(hr)) {
-				hr = pDevice->CreateUnorderedAccessView(m_pRefinePartial[i], nullptr, &m_pRefinePartialTarget[i]);
-			}
-		}
-		if (FAILED(hr)) {
-			Release();
-			m_failedWidth  = width;
-			m_failedHeight = height;
-			return hr;
-		}
-	}
-
-	if (m_bFlow) {
-		m_status = std::format(L"Optical Flow {}x{}", m_Flow.Width(), m_Flow.Height());
+	if (m_Stage.HasFlow()) {
+		m_status = m_Stage.GetStatusLine();
 	} else {
 		// Without motion the history cannot be trusted anywhere: every picture goes
 		// through as the network left it.
 		m_status = std::format(L"{} (Optical Flow: {})", bMotionOnly ? L"no motion vectors" : L"nothing steadied",
-			m_Flow.GetStatusLine());
+			m_Stage.GetStatusLine());
 	}
+	Reset();
+	return S_OK;
+}
 
-	const FLOAT zero[4] = { 0, 0, 0, 0 };
-	pContext->ClearRenderTargetView(m_pMotionTarget, zero);
-	pContext->ClearRenderTargetView(m_Confidence.pRenderTarget, zero);
-	if (m_pVectorsTarget) {
-		pContext->ClearRenderTargetView(m_pVectorsTarget, zero);
+HRESULT CDlssStabilizer::CreateSteadying(ID3D11Device* pDevice, UINT width, UINT height,
+	ID3D11InputLayout* pInputLayout, ID3D11VertexShader* pVertexShader,
+	ID3D11SamplerState* pSamplerPoint, ID3D11SamplerState* pSamplerLinear)
+{
+	CheckPointer(pDevice, E_POINTER);
+	if (MatchesSteadying(width, height)) {
+		return S_OK;
 	}
+	if (width == m_failedWidth && height == m_failedHeight) {
+		return E_FAIL;
+	}
+	Release();
+	if (width < 16 || height < 16) {
+		return E_INVALIDARG;
+	}
+	const HRESULT hr = CreateSteadyingResources(pDevice, width, height);
+	if (FAILED(hr)) {
+		DLog(L"CDlssStabilizer::CreateSteadying() : {}x{} failed with error {}", width, height, HR2Str(hr));
+		Release();
+		m_failedWidth  = width;
+		m_failedHeight = height;
+		return hr;
+	}
+	m_pInputLayout   = pInputLayout;
+	m_pVertexShader  = pVertexShader;
+	m_pSamplerPoint  = pSamplerPoint;
+	m_pSamplerLinear = pSamplerLinear;
+	m_width          = width;
+	m_height         = height;
+	m_bSteadyingOnly = true;
+	m_status = L"on the shared motion";
 	Reset();
 	return S_OK;
 }
 
 void CDlssStabilizer::Release()
 {
-	m_Flow.Release();
-	m_bFlow = false;
-	m_pPSFlowFrame.Release();
-	m_pPSFlowMotion.Release();
+	m_Stage.Release();
 	m_pPSStabilize.Release();
-	m_pPSSnapMotion.Release();
-	m_pPSBlockMotion.Release();
-	m_BlockField[0] = Target{};
-	m_BlockField[1] = Target{};
-	m_iBlockField = 0;
-	m_bBlockHistory = false;
-	m_pCSGlobalMotion.Release();
-	m_pCSRefineStep.Release();
-	m_pCSRefineSolve.Release();
-	m_pCSSceneSums.Release();
-	m_pCSSceneCut.Release();
-	m_pCutStateTarget.Release();
-	m_pCutStateView.Release();
-	m_pCutState.Release();
-	m_bCutStateStale = true;
-	for (int i = 0; i < 2; i++) {
-		m_pRefinePartialTarget[i].Release();
-		m_pRefinePartialView[i].Release();
-		m_pRefinePartial[i].Release();
-	}
-	m_pGlobalMotionTarget.Release();
-	m_pGlobalMotionView.Release();
-	m_pGlobalMotion.Release();
 	m_Pass.Release();
-	m_pMotionTarget.Release();
-	m_TexMotion.Release();
-	m_pVectorsTarget.Release();
-	m_TexVectors.Release();
-	m_Confidence = Target{};
 	m_History[0] = Target{};
 	m_History[1] = Target{};
 	m_Input[0] = Target{};
 	m_Input[1] = Target{};
 	m_pResultTarget.Release();
 	m_TexResult.Release();
-	m_pDevice.Release();
 	m_pInputLayout   = nullptr;
 	m_pVertexShader  = nullptr;
 	m_pSamplerPoint  = nullptr;
 	m_pSamplerLinear = nullptr;
 	m_width  = 0;
 	m_height = 0;
-	m_bMotionOnly   = false;
+	m_bMotionOnly    = false;
+	m_bSteadyingOnly = false;
 	m_FlowSettings  = FlowSettings();
 	m_iHistory      = 0;
 	m_iInput        = 0;
 	m_bHistoryValid = false;
-	m_bHaveMotion   = false;
 	m_bHaveResult   = false;
 	m_bLastReset    = true;
 	m_failedWidth   = 0;
@@ -406,20 +248,17 @@ void CDlssStabilizer::Release()
 
 void CDlssStabilizer::Reset()
 {
-	m_Flow.Reset();
-	m_bBlockHistory = false;
-	m_bCutStateStale = true;   // no cut across a seek: the residuals before it are not this shot's
+	m_Stage.Reset();
 	m_bHistoryValid = false;
-	m_bHaveMotion   = false;
 	m_bHaveResult   = false;
 }
 
 ID3D11Texture2D* CDlssStabilizer::GetMotionVectors() const
 {
-	if (!m_width || !m_bFlow) {
+	if (!m_width || m_bSteadyingOnly) {
 		return nullptr;
 	}
-	return m_pVectorsTarget ? m_TexVectors.pTexture.p : m_TexMotion.pTexture.p;
+	return m_Stage.SlotTexture(m_FlowSettings.snap ? kVectorsSlot : kRawSlot);
 }
 
 void CDlssStabilizer::Draw(ID3D11DeviceContext* pContext, ID3D11PixelShader* pShader,
@@ -430,171 +269,47 @@ void CDlssStabilizer::Draw(ID3D11DeviceContext* pContext, ID3D11PixelShader* pSh
 		{ m_pSamplerPoint, m_pSamplerLinear }, constants, count);
 }
 
-void CDlssStabilizer::MeasureGlobalMotion(ID3D11DeviceContext* pContext)
-{
-	// Only the blocks PASS 1 would trust count, by the same measures.
-	{
-		const float constants[] = {
-			(float)m_Flow.GridSize(), kConsistency, kCostLow, kCostHigh,
-			(float)m_Flow.Width(), (float)m_Flow.Height(), m_Flow.Bidirectional() ? 1.0f : 0.0f, m_Flow.HasCost() ? 1.0f : 0.0f,
-			kTrustedShare
-		};
-		m_Pass.SetConstants(pContext, constants, std::size(constants));
-	}
-	ID3D11ShaderResourceView* views[3] = { m_Flow.ForwardFlow(), m_Flow.BackwardFlow(), m_Flow.ForwardCost() };
-	ID3D11UnorderedAccessView* pTarget = m_pGlobalMotionTarget;
-	ID3D11Buffer* pConstants = m_Pass.Constants();
-	pContext->CSSetShader(m_pCSGlobalMotion, nullptr, 0);
-	pContext->CSSetShaderResources(0, (UINT)std::size(views), views);
-	pContext->CSSetConstantBuffers(0, 1, &pConstants);
-	pContext->CSSetUnorderedAccessViews(0, 1, &pTarget, nullptr);
-	pContext->Dispatch(1, 1, 1);
-
-	// Unbound, so the next pass can read what this one wrote.
-	ID3D11ShaderResourceView* noViews[4] = {};
-	ID3D11UnorderedAccessView* noTargets[2] = {};
-	ID3D11Buffer* noConstants = nullptr;
-	pContext->CSSetShaderResources(0, (UINT)std::size(noViews), noViews);
-	pContext->CSSetUnorderedAccessViews(0, (UINT)std::size(noTargets), noTargets, nullptr);
-
-	// Then refined on the flow frames themselves (cs_dlss_global_refine.hlsl).
-	if (m_pCSRefineStep && m_pCSRefineSolve && m_pRefinePartial[1]) {
-		{
-			const float constants[] = { (float)m_Flow.GridSize(), m_FlowSettings.globalNear, 2000.0f, 0.5f, m_FlowSettings.globalRobust };
-			m_Pass.SetConstants(pContext, constants, std::size(constants));
-		}
-		const UINT groupsX = (m_Flow.Width() + 15) / 16, groupsY = (m_Flow.Height() + 15) / 16;
-		for (int step = 0; step < m_FlowSettings.globalRefine; step++) {
-			ID3D11ShaderResourceView* stepViews[4] = { m_Flow.CurrentFrame(), m_Flow.PreviousFrame(), m_pGlobalMotionView, m_Flow.ForwardFlow() };
-			ID3D11UnorderedAccessView* stepTargets[2] = { m_pRefinePartialTarget[0], m_pRefinePartialTarget[1] };
-			pContext->CSSetShader(m_pCSRefineStep, nullptr, 0);
-			pContext->CSSetShaderResources(0, (UINT)std::size(stepViews), stepViews);
-			pContext->CSSetUnorderedAccessViews(0, (UINT)std::size(stepTargets), stepTargets, nullptr);
-			pContext->Dispatch(groupsX, groupsY, 1);
-			pContext->CSSetShaderResources(0, (UINT)std::size(noViews), noViews);
-			pContext->CSSetUnorderedAccessViews(0, (UINT)std::size(noTargets), noTargets, nullptr);
-
-			ID3D11ShaderResourceView* solveViews[2] = { m_pRefinePartialView[0], m_pRefinePartialView[1] };
-			pContext->CSSetShader(m_pCSRefineSolve, nullptr, 0);
-			pContext->CSSetShaderResources(0, (UINT)std::size(solveViews), solveViews);
-			pContext->CSSetUnorderedAccessViews(0, 1, &pTarget, nullptr);
-			pContext->Dispatch(1, 1, 1);
-			pContext->CSSetShaderResources(0, (UINT)std::size(noViews), noViews);
-			pContext->CSSetUnorderedAccessViews(0, (UINT)std::size(noTargets), noTargets, nullptr);
-		}
-	}
-	// Then whether this picture is a cut (cs_dlss_scene_cut.hlsl), from the two flow
-	// frames, the last moved by the final global motion: its sums over every pixel, the
-	// refinement's having left out those whose block vector strays from it, which on a
-	// cut is nearly all of them; then the decision.
-	if (m_pCSSceneCut && m_pCSSceneSums && m_pCutStateTarget && m_pRefinePartial[1]) {
-		if (m_bCutStateStale) {
-			const FLOAT zero[4] = { 0, 0, 0, 0 };
-			pContext->ClearUnorderedAccessViewFloat(m_pCutStateTarget, zero);
-			m_bCutStateStale = false;
-		}
-		ID3D11ShaderResourceView* sumViews[3] = { m_Flow.CurrentFrame(), m_Flow.PreviousFrame(), m_pGlobalMotionView };
-		ID3D11UnorderedAccessView* sumTargets[2] = { m_pRefinePartialTarget[0], m_pRefinePartialTarget[1] };
-		pContext->CSSetShader(m_pCSSceneSums, nullptr, 0);
-		pContext->CSSetShaderResources(0, (UINT)std::size(sumViews), sumViews);
-		pContext->CSSetUnorderedAccessViews(0, (UINT)std::size(sumTargets), sumTargets, nullptr);
-		pContext->Dispatch((m_Flow.Width() + 15) / 16, (m_Flow.Height() + 15) / 16, 1);
-		pContext->CSSetShaderResources(0, (UINT)std::size(noViews), noViews);
-		pContext->CSSetUnorderedAccessViews(0, (UINT)std::size(noTargets), noTargets, nullptr);
-
-		{
-			const float constants[] = { kCutHistogram, kCutRatio, kCutResidual, kCutCorrelation, kCutLightHist, kCutLightRatio };
-			m_Pass.SetConstants(pContext, constants, std::size(constants));
-		}
-		ID3D11ShaderResourceView* cutViews[4] = { m_Flow.CurrentFrame(), m_Flow.PreviousFrame(), m_pRefinePartialView[0], m_pRefinePartialView[1] };
-		ID3D11UnorderedAccessView* cutTarget = m_pCutStateTarget;
-		pContext->CSSetShader(m_pCSSceneCut, nullptr, 0);
-		pContext->CSSetConstantBuffers(0, 1, &pConstants);
-		pContext->CSSetShaderResources(0, (UINT)std::size(cutViews), cutViews);
-		pContext->CSSetUnorderedAccessViews(0, 1, &cutTarget, nullptr);
-		pContext->Dispatch(1, 1, 1);
-		pContext->CSSetShaderResources(0, (UINT)std::size(noViews), noViews);
-		pContext->CSSetUnorderedAccessViews(0, (UINT)std::size(noTargets), noTargets, nullptr);
-		m_bCutMeasured = true;
-	}
-	pContext->CSSetConstantBuffers(0, 1, &noConstants);
-	pContext->CSSetShader(nullptr, nullptr, 0);
-}
-
 void CDlssStabilizer::PrepareMotion(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pInput)
 {
-	m_bCutMeasured = false;
-	if (!m_width || !pContext || !pInput) {
+	if (!m_width || m_bSteadyingOnly || !pContext || !pInput) {
 		return;
 	}
+	CMotionStage::Work work;
+	work.bClean = m_FlowSettings.snap;
+	work.bCut = m_FlowSettings.cutDetect;
+	m_Stage.Measure(pContext, pInput, work);
 
-	if (m_bFlow) {
-		const float frameConstants[4] = { (float)m_flowFactor, (float)m_FlowSettings.flowBlur, 0, 0 };
-		Draw(pContext, m_pPSFlowFrame, { m_Flow.FrameTarget() }, m_Flow.Width(), m_Flow.Height(),
-			{ pInput }, frameConstants, std::size(frameConstants));
-
-		m_bHaveMotion = m_Flow.Execute();
-		const bool bSnap = m_pPSSnapMotion && m_BlockField[0].pTexture;
-		if (m_bHaveMotion && (!m_bMotionOnly || !bSnap)) {
-			// The stabilizer's own motion and the trust in it (PASS 1); motion only
-			// and not drawn to the global motion, the raw vectors DLSS is given.
-			const float motionConstants[12] = {
-				(float)m_width / m_Flow.Width(), (float)m_height / m_Flow.Height(), (float)m_Flow.GridSize(), kConsistency,
-				(float)m_Flow.Width(), (float)m_Flow.Height(), kCostLow, kCostHigh,
-				m_Flow.Bidirectional() ? 1.0f : 0.0f, m_Flow.HasCost() ? 1.0f : 0.0f, 0, 0
-			};
-			Draw(pContext, m_pPSFlowMotion, { m_pMotionTarget, m_Confidence.pRenderTarget }, m_width, m_height,
-				{ m_Flow.ForwardFlow(), m_Flow.BackwardFlow(), m_Flow.ForwardCost() }, motionConstants, std::size(motionConstants));
-		}
-		if (m_bHaveMotion && bSnap) {
-			// The vectors DLSS is given, DLSS Super Resolution's or the network's: the
-			// global motion, the blocks drawn to it and steadied (PASS 4), then blended
-			// into the working size (PASS 3).
-			MeasureGlobalMotion(pContext);
-			const float scaleX = (float)m_width / m_Flow.Width(), scaleY = (float)m_height / m_Flow.Height();
-			const int write = 1 - m_iBlockField;
-			const float blockConstants[28] = {
-				scaleX, scaleY, (float)m_Flow.GridSize(), kConsistency,
-				(float)m_Flow.Width(), (float)m_Flow.Height(), kCostLow, kCostHigh,
-				m_Flow.Bidirectional() ? 1.0f : 0.0f, m_Flow.HasCost() ? 1.0f : 0.0f, m_FlowSettings.snapLow, m_FlowSettings.snapHigh,
-				(float)m_FlowSettings.snapGate, m_FlowSettings.snapDeadZone, (float)m_FlowSettings.vectorRadius, m_FlowSettings.vectorSigma,
-				m_FlowSettings.vectorTemporal, m_bBlockHistory ? 1.0f : 0.0f, (float)m_FlowSettings.vectorShift, m_FlowSettings.vectorSupportLow,
-				m_FlowSettings.vectorSupportHigh, (float)m_FlowSettings.vectorRefine, m_FlowSettings.vectorReach, m_FlowSettings.vectorTexture,
-				m_FlowSettings.vectorEvidence, 0, 0, 0
-			};
-			Draw(pContext, m_pPSBlockMotion, { m_BlockField[write].pRenderTarget }, m_Flow.OutputWidth(), m_Flow.OutputHeight(),
-				{ m_Flow.ForwardFlow(), m_Flow.BackwardFlow(), m_Flow.ForwardCost(), m_pGlobalMotionView, m_BlockField[m_iBlockField].pShaderResource,
-				  m_Flow.CurrentFrame(), m_Flow.PreviousFrame(), m_pCutStateView },
-				blockConstants, std::size(blockConstants));
-			// Out of the picture on a cut: twice its size away, wherever a pixel is.
-			const float snapConstants[8] = { scaleX, scaleY, (float)m_Flow.GridSize(), m_FlowSettings.snapDeadZone,
-				2.0f * m_width, 2.0f * m_height, 0, 0 };
-			Draw(pContext, m_pPSSnapMotion, { m_bMotionOnly ? m_pMotionTarget.p : m_pVectorsTarget.p }, m_width, m_height,
-				{ m_BlockField[write].pShaderResource, m_pGlobalMotionView, m_pCutStateView }, snapConstants, std::size(snapConstants));
-			m_iBlockField = write;
-			m_bBlockHistory = true;
-		}
-		if (m_bHaveMotion) {
-			return;
-		}
-
-		// No flow for this picture: no motion for the network, no trust in the history.
-		m_bBlockHistory = false;
-		const FLOAT zero[4] = { 0, 0, 0, 0 };
-		pContext->ClearRenderTargetView(m_pMotionTarget, zero);
-		pContext->ClearRenderTargetView(m_Confidence.pRenderTarget, zero);
-		if (m_pVectorsTarget) {
-			pContext->ClearRenderTargetView(m_pVectorsTarget, zero);
-		}
+	// Its slots drawn now, as they always were: the measuring tools read them at once.
+	CMotionStage::Output raw;
+	raw.kind = CMotionStage::Kind::Raw;
+	raw.width = m_width;
+	raw.height = m_height;
+	CMotionStage::Output cleaned = raw;
+	cleaned.kind = CMotionStage::Kind::Cleaned;
+	cleaned.bCut = m_FlowSettings.cutDetect;
+	if (!m_bMotionOnly || !m_FlowSettings.snap) {
+		m_Stage.Vectors(pContext, kRawSlot, raw);
 	}
-	// Without Optical Flow there is no motion at all, and Stabilize starts the
-	// history over on every picture: what the network left goes through as it is.
+	if (m_FlowSettings.snap) {
+		m_Stage.Vectors(pContext, kVectorsSlot, cleaned);
+	}
 }
 
 void CDlssStabilizer::Stabilize(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pInput,
 	ID3D11ShaderResourceView* pNetwork, float strength, bool bNewPicture)
 {
-	if (!m_width || !pContext || !pInput || !pNetwork || m_bMotionOnly) {
+	if (m_bSteadyingOnly || m_bMotionOnly) {
+		return;
+	}
+	Stabilize(pContext, pInput, pNetwork, strength, bNewPicture,
+		m_Stage.VectorsView(kRawSlot), m_Stage.SlotConfidence(kRawSlot), m_Stage.HaveMotion());
+}
+
+void CDlssStabilizer::Stabilize(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pInput,
+	ID3D11ShaderResourceView* pNetwork, float strength, bool bNewPicture,
+	ID3D11ShaderResourceView* pMotion, ID3D11ShaderResourceView* pConfidence, bool bHaveMotion)
+{
+	if (!m_width || !pContext || !pInput || !pNetwork || m_bMotionOnly || !m_pPSStabilize) {
 		return;
 	}
 
@@ -603,7 +318,7 @@ void CDlssStabilizer::Stabilize(ID3D11DeviceContext* pContext, ID3D11ShaderResou
 	// both move on with the pictures only.
 	const bool bAdvance = bNewPicture || !m_bHaveResult;
 	if (bAdvance) {
-		m_bLastReset = !m_bHistoryValid || !m_bHaveMotion;
+		m_bLastReset = !m_bHistoryValid || !bHaveMotion || !pMotion;
 	}
 	const int iRead     = bAdvance ? m_iHistory : 1 - m_iHistory;
 	const int iPrevious = bAdvance ? m_iInput : 1 - m_iInput;
@@ -620,8 +335,8 @@ void CDlssStabilizer::Stabilize(ID3D11DeviceContext* pContext, ID3D11ShaderResou
 	};
 
 	Draw(pContext, m_pPSStabilize, { m_History[1 - iRead].pRenderTarget, m_pResultTarget }, m_width, m_height,
-		{ pInput, pNetwork, m_History[iRead].pShaderResource, m_TexMotion.pShaderResource, m_Input[iPrevious].pShaderResource,
-		  m_Confidence.pShaderResource },
+		{ pInput, pNetwork, m_History[iRead].pShaderResource, pMotion, m_Input[iPrevious].pShaderResource,
+		  pConfidence },
 		constants, std::size(constants));
 
 	// This input is the previous one for the next picture's reprojection check.

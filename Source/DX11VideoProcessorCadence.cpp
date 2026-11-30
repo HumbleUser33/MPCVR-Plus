@@ -147,7 +147,7 @@ void CDX11VideoProcessor::CadenceReset()
 	m_bCadenceHaveLast = false;
 	m_bCadenceHaveBefore = false;
 	m_bCadenceMeasured = false;
-	m_SceneCut.Reset();
+	m_MotionStage.ResetCutOnly();
 	m_CadenceFlow.Forget();
 	m_cadenceAhead.store(0, std::memory_order_relaxed);
 }
@@ -155,7 +155,7 @@ void CDX11VideoProcessor::CadenceReset()
 void CDX11VideoProcessor::CadenceRelease()
 {
 	CadenceReset();
-	m_SceneCut.Release();
+	m_MotionStage.ReleaseCutOnly();
 	m_CadenceFlow.Release();
 	m_CadenceSynth.Release();
 	for (auto& t : m_TexCadencePicture) {
@@ -340,10 +340,6 @@ void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 			}
 		}
 	}
-	if (!m_SceneCut.IsReady() && !m_SceneCut.Init(m_pDevice)) {
-		return;
-	}
-
 	// The probe of the GPU's pace (CadenceEchoMs), while made pictures may be wanted.
 	bool bProbe = m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade && !m_bCadenceMakeFailed && !m_bCadenceProbePending;
 	if (bProbe && !m_pCadenceProbe[0]) {
@@ -365,8 +361,18 @@ void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 	m_bCadenceHaveBefore = m_bCadenceHaveLast;
 	m_bCadenceHaveLast = true;
 	m_iCadencePicture = cur;
-	m_bCadenceMeasured = m_SceneCut.Measure(m_pDevice, m_pDeviceContext, m_TexCadencePicture[cur].pShaderResource,
-		w, h, CadenceEncoding(), kWhiteNits, ++m_cadenceId);
+	// Whether it opens a shot: the shared motion stage said so already when it measured this
+	// picture for DLSS (MeasureMotion), with the global motion; otherwise the same test is
+	// made here without it, on this copy (CMotionStage::MeasureCutOnly), as it always was.
+	if (m_bMotionMeasured && m_MotionStage.CutMeasured()) {
+		m_cadenceId = m_motionId;
+		m_bCadenceMeasured = true;
+		m_MotionStage.ResetCutOnly();   // its last picture is no longer the one before
+	} else {
+		m_cadenceId = ++m_cutCounter;
+		m_bCadenceMeasured = m_MotionStage.MeasureCutOnly(m_pDevice, m_pDeviceContext, m_TexCadencePicture[cur].pShaderResource,
+			w, h, CadenceEncoding(), kWhiteNits, m_cadenceId);
+	}
 	if (bProbe) {
 		m_pDeviceContext->End(m_pCadenceProbe[2]);
 		m_pDeviceContext->End(m_pCadenceProbe[0]);
@@ -418,11 +424,12 @@ int CDX11VideoProcessor::CadenceReadCut(CPacingTrace::Picture* pTraced)
 		return -1;
 	}
 	float state[16] = {};
-	const int cut = m_SceneCut.Read(m_pDeviceContext, m_cadenceId, state);
+	const int cut = m_MotionStage.ReadCut(m_pDeviceContext, m_cadenceId, state);
 	if (cut >= 0) {
 		m_bCadenceMeasured = false;
-		// The trace's cut columns are DLSS SR's when it runs (CCutReadback).
-		if (pTraced && !m_bDlssSRActive && pTraced->cutHist < 0) {
+		// The trace's cut columns are the motion stage's when it tested this picture
+		// (CCutReadback).
+		if (pTraced && !m_bMotionCutTraced && pTraced->cutHist < 0) {
 			CPacingTrace::TakeCut(*pTraced, state);
 		}
 		if (pTraced && cut) {

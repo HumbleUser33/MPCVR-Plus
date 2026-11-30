@@ -89,6 +89,7 @@
     <ClCompile Include="DX11VideoProcessorMpv.cpp" />
     <ClCompile Include="DX11VideoProcessorPresent.cpp" />
     <ClCompile Include="Cadence\SceneCut.cpp" />
+    <ClCompile Include="Motion\MotionStage.cpp" />
     <ClCompile Include="FrameGen\echo\EchoFlow.cpp" />
     <ClCompile Include="FrameGen\echo\EchoSynth11.cpp" />
     <ClCompile Include="DX11VideoProcessorCadence.cpp" />
@@ -143,6 +144,7 @@
     <ClInclude Include="DLSS\DlssTiming.h" />
     <ClInclude Include="DLSS\DwmKeepAlive.h" />
     <ClInclude Include="Cadence\SceneCut.h" />
+    <ClInclude Include="Motion\MotionStage.h" />
     <ClInclude Include="FrameGen\echo\EchoFlow.h" />
     <ClInclude Include="FrameGen\echo\EchoSynth11.h" />
     <ClInclude Include="DLSS\NgxRuntime.h" />

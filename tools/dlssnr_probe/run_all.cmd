@@ -46,6 +46,9 @@ REM stabilizer's port check never reached a report. The stabilizer's own default
 REM are Windows wallpapers the HTPC does not have: it measures on the film frame.
 CALL :Run "the DLSS passes against the harness" "dlssnr_harness.exe --tsrport --nomodels"
 CALL :Run "the stabilizer against the harness"  "dlssnr_harness.exe --tstabport --timage" "%REF%"
+REM The motion measured once for every consumer, against each one's own: the same vectors
+REM where they must be, no worse elsewhere, and the view of a turned screen.
+CALL :Run "the motion measured once for everyone" "dlssnr_harness.exe --tmotionshare --nonr"
 CALL :Run "the prescalers against the harness" "dlssnr_harness.exe --tmpvport --nonr --nomodels"
 CALL :Run "the pipeline"                       "dlssnr_harness.exe --tpipeline --nonr --nomodels"
 CALL :Run "upscalers on film"                  "dlssnr_harness.exe --tupscale --nonr --nomodels"

@@ -754,7 +754,7 @@ void CDX11VideoProcessor::ReleaseVP()
 	m_TexsPostScale.Release();
 	ReleaseDlssNRTextures(true);
 	m_DlssSR.ReleaseFeature();
-	m_DlssSRMotion.Release();
+	ReleaseMotion();
 	m_SRCutReadback.Release();
 	m_HdrTraceReadback.Release();
 	m_RenderAhead.Reset();
@@ -3587,6 +3587,7 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 		m_FieldDrawn = field;
 		m_bDlssNewPicture = true; // not a redraw: the stabilizer may advance
 		m_bDlssSRNewPicture = true;
+		m_bMotionNewPicture = true;
 	}
 
 	RenewSwapChainIfStuck();
@@ -4161,7 +4162,7 @@ void CDX11VideoProcessor::UpdateTexures()
 		// The stabilizer follows the working size, and motion vectors of another
 		// size must not sit in the parameter block when the feature is created.
 		// DlssNRPass makes a new one.
-		if (m_DlssStabilizer.IsCreated() && !m_DlssStabilizer.Matches(ww, wh, false, DlssNRFlow())) {
+		if (m_DlssStabilizer.IsCreated() && !m_DlssStabilizer.MatchesSteadying(ww, wh)) {
 			ReleaseDlssNRTextures(false);
 		}
 
@@ -4712,8 +4713,15 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 		pInputTexture = &m_TexSrcVideo;
 	}
 
+	// The motion of this picture, once, for everything after that wants it, on the first
+	// picture of the chain in RGB (CMotionStage). A snapshot for the player is not the film.
+	if (bAllowDlss && pInputTexture) {
+		MeasureMotion(pInputTexture, rSrc, rotation, dstRect);
+	}
+
 	const bool bDlssHere = m_bDlssNRActive && bAllowDlss && !m_bDlssNRAfterUpscale;
 	if (bDlssHere && pInputTexture) {
+		m_motionPlaceNR = CMotionStage::Place{};   // the stage's own picture
 		Tex2D_t* pDlssResult = nullptr;
 		if (S_OK == DlssNRPass(pInputTexture, rSrc, &pDlssResult) && pDlssResult) {
 			pInputTexture = pDlssResult;
@@ -4837,6 +4845,8 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 		const auto DlaaStep = [&]() {
 			StepSetting();
 			Tex2D_t* pDlaa = nullptr;
+			m_motionPlaceSR = CMotionStage::Place::Of(m_MotionStage.Width(), m_MotionStage.Height(), dstRect, rect,
+				(UINT)rect.Width(), (UINT)rect.Height(), m_motionRotation, m_bMotionFlip);
 			if (m_bDlaaAfterActive && bAllowDlss && S_OK == DlaaAfterScalingPass(pInputTexture, rect, &pDlaa) && pDlaa) {
 				const CRect rDlaa(0, 0, pDlaa->desc.Width, pDlaa->desc.Height);
 				hr = TextureCopyRect(*pDlaa, pRT, rDlaa, rect, m_pPS_Simple, nullptr, 0, false);
@@ -4854,6 +4864,8 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 
 		if (m_bDlssNRActive && bAllowDlss && m_bDlssNRAfterUpscale) {
 			StepSetting();
+			m_motionPlaceNR = CMotionStage::Place::Of(m_MotionStage.Width(), m_MotionStage.Height(), dstRect, rect,
+				m_TexDlssOut.desc.Width, m_TexDlssOut.desc.Height, m_motionRotation, m_bMotionFlip);
 			Tex2D_t* pDlssResult = nullptr;
 			if (S_OK == DlssNRPass(pInputTexture, rect, &pDlssResult) && pDlssResult) {
 				// The network writes into its own shared texture, so the result
@@ -6016,7 +6028,7 @@ void CDX11VideoProcessor::Flush()
 		m_tickDlssNRRecover = GetPreciseTick();
 	}
 	m_DlssSR.RequestReset();
-	m_DlssSRMotion.Reset();
+	m_MotionStage.Reset();
 
 	m_DoviExtensionMetadata = {};
 	m_lastDoViDynamicConstantsBuffer = {};

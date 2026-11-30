@@ -157,7 +157,8 @@ notice its absence.
 | DLSS 5 neural reconstruction (NGX feature 18) | `Source/DLSS/DlssNR.cpp`, `Source/DX11VideoProcessorDlss.cpp` | `--frames 300` |
 | DLSS 5 NR at a working size below the picture's | `Source/DLSS/DlssCompose.cpp` | `--tnrscale` |
 | Temporal stabilizer on Optical Flow | `Source/DLSS/DlssStabilizer.cpp`, `DlssOpticalFlow.cpp` | `--tstab`, `--tstabport` |
-| DLSS Super Resolution 4.5, with its own motion | `Source/DLSS/DlssSR.cpp`, `DlssStabilizer.cpp`, `Source/DX11VideoProcessorDlss.cpp` | `--tsr`, `--tsrport`, `--tsrstill` |
+| DLSS Super Resolution 4.5 | `Source/DLSS/DlssSR.cpp`, `Source/DX11VideoProcessorDlss.cpp` | `--tsr`, `--tsrport`, `--tsrstill` |
+| The motion measured once a picture for DLSS 5 NR, its stabilizer, DLSS SR, the DLAA and the cadence slips' cut | `Source/Motion/MotionStage.cpp`, `Shaders/d3d11/ps_motion_view.hlsl`, `MeasureMotion` in `Source/DX11VideoProcessorDlss.cpp` | `--tmotionshare`, `--tstabport`, `--tsrport` |
 | Render ahead | `Source/DX11VideoProcessorPresent.cpp`, `DX11VideoProcessor.cpp` | `playback_test --seconds` |
 | Cadence slips on a scene cut, or covered by a picture EchoFG makes, watched only where they come often (`kSlipsOften`) | `Source/DLSS/DlssTiming.cpp` (`CPresentSchedule`), `Source/DX11VideoProcessorCadence.cpp`, `Source/Cadence/`, `Source/FrameGen/echo/` | `--tcadence`, `--tcadencemade` |
 | The settings page, nine tabs in one, made under upstream's main page CLSID | `Source/SettingsPage/`, `Source/dllmain.cpp` (`MainProp`), `GetPages` in `Source/VideoRenderer.cpp` | `playback_test --mainpage`, `--frame`; `mpchc_drive --class MPC-BE --shots` |

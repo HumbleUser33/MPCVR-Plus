@@ -191,6 +191,8 @@ REM each pass (Source\FrameGen\echo\EchoFlow.cpp), as the frame generation branc
 %fxc_cs5% /Fo "%workdir%\cs_echo_fix_tiles.cso"  "d3d11\cs_echo_flowfix.hlsl" /E TileMode
 %fxc_cs5% /Fo "%workdir%\cs_echo_fix_decide.cso" "d3d11\cs_echo_flowfix.hlsl" /E Decide
 %fxc_cs5% /Fo "%workdir%\cs_echo_fix_apply.cso"  "d3d11\cs_echo_flowfix.hlsl" /E Apply
+REM A consumer's view of the shared motion (Source\Motion\MotionStage.cpp).
+%fxc_ps4% /Fo "%workdir%\ps_motion_view.cso"     "d3d11\ps_motion_view.hlsl"
 REM EchoFG, EchoStorm's frame synthesis: an entry point for each pass (Source\FrameGen\echo\EchoSynth11.cpp).
 %fxc_cs5% /Fo "%workdir%\cs_echo_synth_clear.cso" "d3d11\cs_echo_synth.hlsl" /E Clear
 %fxc_cs5% /Fo "%workdir%\cs_echo_synth_err0.cso" "d3d11\cs_echo_synth.hlsl" /E Err0
