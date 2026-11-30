@@ -61,20 +61,31 @@ HRESULT ReadTiming(ID3D11DeviceContext* pContext, CComPtr<ID3D11Query> (&q)[3], 
 
 } // namespace
 
-void CFrameMaker::SetGenerator(const Generator generator)
+void CFrameMaker::SetGenerator(const Generator generator, const unsigned vfgMode)
 {
-	if (generator == m_wanted) {
+	const unsigned mode = std::min(vfgMode, (unsigned)CVfgGenerator::High);
+	if (generator == m_wanted && mode == m_vfgAsked && mode == m_vfgMode) {
 		return;
 	}
 	m_wanted = generator;
-	m_vfgMode = CVfgGenerator::Medium;
+	m_vfgAsked = mode;
+	m_bSteppedOffVfg = false;
 	if (generator != Generator::Vfg) {
 		StopVfg();
 		m_Vfg.Release();
 		m_vfgState.store(kVfgNone);
+	} else if (mode != m_vfgMode) {
+		// Another model, loaded as the first was, EchoFG making the pictures meanwhile.
+		StopVfg();
 	}
+	m_vfgMode = mode;
 	// Another generator, another cost: its times start again.
 	m_madeCount = m_madeNext = 0;
+}
+
+const wchar_t* CFrameMaker::ModeName(const unsigned mode)
+{
+	return mode == CVfgGenerator::Low ? L"low" : mode == CVfgGenerator::High ? L"high" : L"medium";
 }
 
 void CFrameMaker::SetMotion(const Source source, const CMotionStage::FlowSettings& pairFlow)
@@ -107,14 +118,15 @@ bool CFrameMaker::StepDown()
 	if (m_wanted != Generator::Vfg) {
 		return false;
 	}
-	if (m_vfgMode == CVfgGenerator::Medium) {
-		// The low model: loaded as the medium was, EchoFG making the pictures meanwhile.
+	if (m_vfgMode > CVfgGenerator::Low) {
+		// The model below: loaded as the first was, EchoFG making the pictures meanwhile.
 		StopVfg();
-		m_vfgMode = CVfgGenerator::Low;
+		m_vfgMode--;
 		m_madeCount = m_madeNext = 0;
 		return true;
 	}
-	SetGenerator(Generator::EchoFG);
+	SetGenerator(Generator::EchoFG, m_vfgAsked);
+	m_bSteppedOffVfg = true;
 	return true;
 }
 
@@ -122,7 +134,8 @@ std::wstring CFrameMaker::VfgStatus() const
 {
 	switch (m_vfgState.load()) {
 	case kVfgLoading: return L"loading its model";
-	case kVfgReady:   return m_Vfg.Status() + (m_vfgMode == CVfgGenerator::Low ? L", low" : L", medium");
+	case kVfgReady:   return m_Vfg.Status() + L", " + ModeName(m_vfgMode)
+		+ (m_vfgMode != m_vfgAsked ? std::format(L" ({} had no time)", ModeName(m_vfgAsked)) : std::wstring());
 	case kVfgFailed:  return m_Vfg.Status();
 	default:          return {};
 	}

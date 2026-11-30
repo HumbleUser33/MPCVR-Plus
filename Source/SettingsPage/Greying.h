@@ -67,6 +67,7 @@ struct Greying {
 	bool bHdrCurveValues;    // its preset, strength and values
 	bool bFrameGenList;      // Frame generation, and its label
 	bool bFrameGenCap;       // its "At most" box and rate
+	bool bFrameGenVfg;       // NVIDIA VFG's model, and its label
 	bool bCadenceSlips;      // the Presentation tab's two hiccup boxes
 	bool bMotionDlss;        // the vectors DLSS is given, and their label
 	bool bMotionMade;        // what EchoFG's pictures stand on, and its label
@@ -148,6 +149,7 @@ inline Greying GreyingFor(const Settings_t& s, bool bWin8, bool bWin10, bool bDo
 	const bool bRenderAhead = s.bUseD3D11 && s.bDlssRenderAhead;
 	g.bFrameGenList = bRenderAhead;
 	g.bFrameGenCap = bRenderAhead && s.iFrameGen != FRAMEGEN_Off;
+	g.bFrameGenVfg = bRenderAhead && (s.iFrameGen == FRAMEGEN_Auto || s.iFrameGen == FRAMEGEN_Vfg);
 	g.bCadenceSlips = bRenderAhead && s.iFrameGen == FRAMEGEN_Off;
 
 	// The motion vectors, measured once for all who take them (MeasureMotion): DLSS's with any

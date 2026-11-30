@@ -253,10 +253,10 @@ void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 
 	// What a made picture needs, made while the film plays and not when a slip needs it:
 	// creating it takes longer than the refresh the picture is for.
-	// The generator asked for, once: a step down for want of time (FgPresentFrames) holds until
-	// the setting, the film or the device changes.
+	// The generator and VFG's model asked for, once: a step down for want of time
+	// (FgPresentFrames) holds until the setting, the film or the device changes.
 	if (!m_bMadeGeneratorSet) {
-		m_FrameMaker.SetGenerator(FgGenerator());
+		m_FrameMaker.SetGenerator(FgGenerator(), (unsigned)std::clamp(m_iFrameGenVfgQuality, 0, FRAMEGEN_VFG_COUNT - 1));
 		m_bMadeGeneratorSet = true;
 	}
 	// What EchoFG's pictures stand on, and how Optical Flow runs when the frame maker measures
@@ -346,7 +346,7 @@ void CDX11VideoProcessor::CadenceUpdateAhead()
 // largest rate the screen's divides that is not above it (50 asked on 60 Hz holds 30). NVIDIA
 // VFG alone, where it cannot run, is none. Render ahead and the flip model, which schedule the
 // pictures.
-int CDX11VideoProcessor::FgEvery() const
+int CDX11VideoProcessor::FgAsked() const
 {
 	if (m_iFrameGen == FRAMEGEN_Off || !m_bDlssRenderAhead || !m_pDXGISwapChain1 || m_dRefreshPeriodMs <= 0) {
 		return 0;
@@ -359,6 +359,23 @@ int CDX11VideoProcessor::FgEvery() const
 	}
 	const double hz = 1000.0 / m_dRefreshPeriodMs;
 	return std::clamp((int)std::ceil(hz / std::max(m_iFrameGenCap, 1) - 1e-3), 1, 8);
+}
+
+// A screen no faster than the film at the rate held has no refresh between two pictures to make
+// one for: a player that switches the display to the film's own rate puts a 24 fps film on 24Hz
+// and a 25 fps one on 25Hz. Nothing then runs for the frame generation -- the motion it would
+// stand on, the pictures it would keep, VFG's model, the earlier samples -- and the pictures go
+// as with it off. The bound is the schedule's own (CPresentSchedule::ChooseFrames).
+bool CDX11VideoProcessor::FgNothingBetween(const int every) const
+{
+	const double filmMs = m_pFilter->m_FrameStats.GetAverageFrameDuration() / 10000.0 / (m_bDoubleFrames ? 2 : 1);
+	return filmMs > 0 && m_dRefreshPeriodMs > 0 && filmMs < m_dRefreshPeriodMs * ((double)every + 0.02);
+}
+
+int CDX11VideoProcessor::FgEvery() const
+{
+	const int every = FgAsked();
+	return every > 0 && !FgNothingBetween(every) ? every : 0;
 }
 
 // Auto and NVIDIA VFG ask for VFG, which the frame maker loads while EchoFG makes the pictures;
@@ -482,6 +499,7 @@ bool CDX11VideoProcessor::FgPresentFrames(const int n, CComPtr<ID3D11Texture2D>&
 		}
 	}
 	int cut = 0;
+	long long tickGpuDone = 0;   // when the GPU was seen done with this picture; 0, not by then
 	if (tickFirstMade) {
 		if (!m_pCadenceDrawnQuery) {
 			const D3D11_QUERY_DESC qd = { D3D11_QUERY_EVENT, 0 };
@@ -494,6 +512,9 @@ bool CDX11VideoProcessor::FgPresentFrames(const int n, CComPtr<ID3D11Texture2D>&
 				BOOL bDone = FALSE;
 				const HRESULT hrDone = m_pDeviceContext->GetData(m_pCadenceDrawnQuery, &bDone, sizeof(bDone), D3D11_ASYNC_GETDATA_DONOTFLUSH);
 				const long long tickNow = (long long)GetPreciseTick();
+				if (hrDone == S_OK && bDone) {
+					tickGpuDone = tickNow;
+				}
 				if ((hrDone == S_OK && bDone) || FAILED(hrDone) || tickNow >= tickFirstMade || m_pFilter->m_filterState != State_Running) {
 					break;
 				}
@@ -525,9 +546,12 @@ bool CDX11VideoProcessor::FgPresentFrames(const int n, CComPtr<ID3D11Texture2D>&
 			// How short, and how long before its refresh this picture was drawn: what render ahead
 			// has to give the frame generation.
 			m_fgShortNoted++;
-			m_PacingTrace.Note(std::format(L"frame generation: frame {} of {} not made, {:.1f} ms short; the picture drawn {:.1f} ms before that refresh, the made ones taking {:.1f} ms each",
+			m_PacingTrace.Note(std::format(L"frame generation: frame {} of {} not made, {:.1f} ms short; the picture drawn {:.1f} ms before that refresh, {}, the made ones taking {:.1f} ms each, the queue {} deep",
 				i + 1, n, (double)(tickMade - m_PresentSchedule.ReadyBy(f)) / ticksPerMs,
-				(double)(f.tickRefresh - (long long)m_tickSampleStart) / ticksPerMs, madeMs));
+				(double)(f.tickRefresh - (long long)m_tickSampleStart) / ticksPerMs,
+				tickGpuDone ? std::format(L"done {:.1f} ms after", (double)(tickGpuDone - (long long)m_tickSampleStart) / ticksPerMs)
+					: std::wstring(L"not done in time"),
+				madeMs, m_PresentSchedule.Depth()));
 		}
 		if (cut == 1 || !bPair || !bInTime || made >= CFrameMaker::kMaxMade || !CadenceMake(f.t, made, made == 0)) {
 			m_fgShort += (bInTime || !bCounted) ? 0 : 1;
@@ -538,13 +562,16 @@ bool CDX11VideoProcessor::FgPresentFrames(const int n, CComPtr<ID3D11Texture2D>&
 		index[i] = made++;
 	}
 	// Too little time too often, one in twenty over some four seconds at 60Hz: one step cheaper
-	// (VFG's low model, then EchoFG), which settles again before it is judged.
+	// (VFG's model below, down to its low one, then EchoFG), which settles again before it is
+	// judged.
 	if (m_fgPlanned >= 240) {
 		if (m_fgShort * 20 > m_fgPlanned && m_FrameMaker.StepDown()) {
 			m_fgWarm = 0;
+			m_fgShortNoted = 0;   // the next generator's shortfalls noted too
 			if (m_PacingTrace.Enabled()) {
-				m_PacingTrace.Note(std::format(L"frame generation: {} of {} pictures with no time to be made, one step cheaper",
-					m_fgShort, m_fgPlanned));
+				m_PacingTrace.Note(std::format(L"frame generation: {} of {} pictures with no time to be made, one step cheaper: {}",
+					m_fgShort, m_fgPlanned, m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg
+						? std::format(L"VFG {}", CFrameMaker::ModeName(m_FrameMaker.VfgMode())) : std::wstring(L"EchoFG")));
 			}
 		}
 		m_fgPlanned = m_fgShort = 0;

@@ -668,8 +668,19 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"Auto: NVIDIA VFG where its runtime is installed and the GPU takes it (RTX 40 and later), "
 		"EchoFG elsewhere. NVIDIA VFG: VFG alone, nothing where it cannot run. EchoFG: on any card.\n"
 		"Nothing is made across a change of shot. A picture with no time to be made shows the drawn "
-		"picture nearer it, and when that comes too often the renderer takes a cheaper model, then "
-		"EchoFG. Each picture is asked for a frame earlier. Needs Direct3D 11 and render ahead." },
+		"picture nearer it, and when that comes too often the renderer takes VFG's model below, then "
+		"EchoFG. Each picture is asked for a frame earlier. Needs Direct3D 11 and render ahead.\n"
+		"Nothing is made either on a screen at the film's own rate, where every refresh already has "
+		"its picture: a player that switches the display mode for each film puts a 24 fps film on "
+		"24Hz. Give it a faster mode there -- 24 fps on 120Hz or 60, 25 on 100 or 50 -- and the "
+		"statistics say what is made." },
+	{ IDC_FRAMEGEN_VFG,
+		L"NVIDIA VFG's model. Against the pictures truly between two of a film at 1080p, on an "
+		"RTX 4060: low 38.44 dB for 1.1 ms of GPU a picture, medium 38.85 for 4.4 ms, high 38.93 "
+		"for 31.6 ms -- longer than a 60Hz refresh, which only small pictures, or few of them a "
+		"second (At most), leave time for.\n"
+		"When the GPU has no time for the model asked for, the renderer takes the one below, then "
+		"EchoFG, and the statistics say so. Another model is loaded while EchoFG makes the pictures." },
 	{ IDC_FRAMEGEN_CAPPED,
 		L"At most this many pictures a second, the largest rate the screen's divides that is not "
 		"above it, each held for as many refreshes: 60 on a 120Hz screen is every second refresh, "
@@ -936,6 +947,9 @@ void CVRSettingsPPage::FillCombos()
 	Combo_AddData(Item(IDC_FRAMEGEN), L"Auto (VFG, else EchoFG)", FRAMEGEN_Auto);
 	Combo_AddData(Item(IDC_FRAMEGEN), L"NVIDIA VFG",              FRAMEGEN_Vfg);
 	Combo_AddData(Item(IDC_FRAMEGEN), L"EchoFG",                  FRAMEGEN_EchoFG);
+	Combo_AddData(Item(IDC_FRAMEGEN_VFG), L"Low",                  FRAMEGEN_VFG_Low);
+	Combo_AddData(Item(IDC_FRAMEGEN_VFG), L"Medium (recommended)", FRAMEGEN_VFG_Medium);
+	Combo_AddData(Item(IDC_FRAMEGEN_VFG), L"High",                 FRAMEGEN_VFG_High);
 	for (const int rate : { 24, 25, 30, 48, 50, 60, 72, 90, 100, 120, 144, 240 }) {
 		Combo_AddData(Item(IDC_FRAMEGEN_CAP), std::to_wstring(rate).c_str(), rate);
 	}
@@ -1127,6 +1141,7 @@ void CVRSettingsPPage::SetControls()
 	SetCheck(IDC_CADENCE_MADE, m_SetsPP.iCadenceSlips == CADENCE_SLIPS_OnCutOrMade);
 	SetCheck(IDC_SWAPCHAIN_RENEW, m_SetsPP.bSwapChainRenew);
 	Combo_SelectData(Item(IDC_FRAMEGEN), m_SetsPP.iFrameGen);
+	Combo_SelectData(Item(IDC_FRAMEGEN_VFG), m_SetsPP.iFrameGenVfgQuality);
 	SetCheck(IDC_FRAMEGEN_CAPPED, m_SetsPP.bFrameGenCapped);
 	Combo_SelectData(Item(IDC_FRAMEGEN_CAP), m_SetsPP.iFrameGenCap);
 	ShowFrameGenStatus();
@@ -1276,6 +1291,15 @@ void CVRSettingsPPage::EnableControls()
 	Enable(IDC_CADENCE_MADE, grey.bCadenceSlips && m_SetsPP.iCadenceSlips != CADENCE_SLIPS_Off);
 	for (const int id : { IDC_FRAMEGEN_GROUP, IDC_STATIC_FRAMEGEN, IDC_FRAMEGEN, IDC_FRAMEGEN_STATUS, IDC_STATIC_FRAMEGEN_NOTE }) {
 		Enable(id, grey.bFrameGenList);
+	}
+	// VFG's model with a list that may ask for VFG; the 32-bit filter has no VFG.
+#ifdef _WIN64
+	const bool bVfgModel = grey.bFrameGenVfg;
+#else
+	const bool bVfgModel = false;
+#endif
+	for (const int id : { IDC_STATIC_FRAMEGEN_VFG, IDC_FRAMEGEN_VFG }) {
+		Enable(id, bVfgModel);
 	}
 	Enable(IDC_FRAMEGEN_CAPPED, grey.bFrameGenCap);
 	for (const int id : { IDC_FRAMEGEN_CAP, IDC_STATIC_FRAMEGEN_CAP }) {
@@ -1894,6 +1918,7 @@ INT_PTR CVRSettingsPPage::OnSectionMessage(HWND hDlg, UINT uMsg, WPARAM wParam, 
 				{ IDC_DEBLOCK,     &m_SetsPP.iDeblock,                true  },
 				{ IDC_FRAMEGEN,     &m_SetsPP.iFrameGen,              true  },   // the hiccup boxes follow it
 				{ IDC_FRAMEGEN_CAP, &m_SetsPP.iFrameGenCap,           false },
+				{ IDC_FRAMEGEN_VFG, &m_SetsPP.iFrameGenVfgQuality,    false },
 				{ IDC_MOTION_DLSS,  &m_SetsPP.iMotionDlss,            false },
 				{ IDC_MOTION_MADE,  &m_SetsPP.iMotionMade,            false },
 			};

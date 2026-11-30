@@ -357,14 +357,16 @@ STYLE DS_SETFONT | DS_CONTROL | WS_CHILD
 FONT 8, "MS Shell Dlg", 400, 0, 0x0
 BEGIN
     LTEXT           "Pictures made between the film's own, so that every refresh shows the film at its own moment; and the motion every step that follows it is given.",IDC_STATIC,7,4,446,8
-    GROUPBOX        "Frame generation",IDC_FRAMEGEN_GROUP,7,16,222,100
+    GROUPBOX        "Frame generation",IDC_FRAMEGEN_GROUP,7,16,222,126
     LTEXT           "Pictures made by",IDC_STATIC_FRAMEGEN,14,32,62,8
     COMBOBOX        IDC_FRAMEGEN,80,30,142,80,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    CONTROL         "At most",IDC_FRAMEGEN_CAPPED,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,52,44,10
-    COMBOBOX        IDC_FRAMEGEN_CAP,60,50,44,120,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "pictures a second",IDC_STATIC_FRAMEGEN_CAP,108,52,114,8
-    LTEXT           "",IDC_FRAMEGEN_STATUS,14,70,208,18
-    LTEXT           "Nothing is made across a change of shot. With it on, no 60Hz hiccup is left to place: the Presentation tab's two boxes have nothing to do.",IDC_STATIC_FRAMEGEN_NOTE,14,90,208,24
+    LTEXT           "VFG model",IDC_STATIC_FRAMEGEN_VFG,14,50,62,8
+    COMBOBOX        IDC_FRAMEGEN_VFG,80,48,142,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    CONTROL         "At most",IDC_FRAMEGEN_CAPPED,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,70,44,10
+    COMBOBOX        IDC_FRAMEGEN_CAP,60,68,44,120,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "pictures a second",IDC_STATIC_FRAMEGEN_CAP,108,70,114,8
+    LTEXT           "",IDC_FRAMEGEN_STATUS,14,88,208,18
+    LTEXT           "Nothing is made across a change of shot, nor on a screen at the film's own rate. With it on, no 60Hz hiccup is left to place: the Presentation tab's two boxes have nothing to do.",IDC_STATIC_FRAMEGEN_NOTE,14,108,208,32
     GROUPBOX        "Motion vectors",IDC_MOTION_GROUP,235,16,218,158
     LTEXT           "Optical Flow resolution",IDC_STATIC_FLOW_DIVIDER,242,30,204,8
     CONTROL         "",IDC_SLIDER10,"msctls_trackbar32",WS_TABSTOP | 0x400,242,40,160,14

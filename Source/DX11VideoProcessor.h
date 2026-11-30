@@ -614,12 +614,18 @@ private:
 	bool m_bMadeGeneratorSet = false;          // the frame maker was told the generator asked for
 
 	// Frame generation: every refresh, or every k-th, shows the film at its own moment
-	// (CPresentSchedule::ChooseFrames, DX11VideoProcessorCadence.cpp). FgEvery: 0 off, 1 every
-	// refresh, k the rate asked for at most, the largest the screen's divides.
+	// (CPresentSchedule::ChooseFrames, DX11VideoProcessorCadence.cpp). FgAsked: what the settings
+	// ask for, 0 off, 1 every refresh, k the rate asked for at most, the largest the screen's
+	// divides. FgEvery: the same, and 0 where there is nothing to make (FgNothingBetween).
+	int FgAsked() const;
 	int FgEvery() const;
+	// No refresh between two pictures of the film at that rate: a player that puts the screen at
+	// the film's own rate, 24 fps on 24Hz.
+	bool FgNothingBetween(int every) const;
 	int  m_iFrameGen = FRAMEGEN_Off;           // user settings
 	bool m_bFrameGenCapped = false;
 	int  m_iFrameGenCap = FRAMEGEN_CAP_DEF;
+	int  m_iFrameGenVfgQuality = FRAMEGEN_VFG_Medium;
 	CFrameMaker::Generator FgGenerator() const;   // the generator the setting asks the frame maker for
 	static constexpr int kMaxFrames = CFrameMaker::kMaxMade + 1;
 	CPresentSchedule::Plan m_fgFrames[kMaxFrames];

@@ -486,6 +486,7 @@ CDX11VideoProcessor::CDX11VideoProcessor(CMpcVideoRenderer* pFilter, const Setti
 	m_iFrameGen            = config.iFrameGen;
 	m_bFrameGenCapped      = config.bFrameGenCapped;
 	m_iFrameGenCap         = config.iFrameGenCap;
+	m_iFrameGenVfgQuality  = config.iFrameGenVfgQuality;
 	// With the frame generation every refresh has its own picture: no slip to place.
 	m_PresentSchedule.SetCadenceSlips(m_iFrameGen == FRAMEGEN_Off ? m_iCadenceSlips : CADENCE_SLIPS_Off);
 
@@ -5697,15 +5698,17 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 		CadenceReset();
 		UpdateStatsPresent();
 	}
-	if (config.iFrameGen != m_iFrameGen || config.bFrameGenCapped != m_bFrameGenCapped || config.iFrameGenCap != m_iFrameGenCap) {
-		// Another generator is told the frame maker at the next picture, and the schedule takes
-		// the new rate from the picture shown next.
-		if (config.iFrameGen != m_iFrameGen) {
+	if (config.iFrameGen != m_iFrameGen || config.bFrameGenCapped != m_bFrameGenCapped || config.iFrameGenCap != m_iFrameGenCap
+			|| config.iFrameGenVfgQuality != m_iFrameGenVfgQuality) {
+		// Another generator, or VFG's model, is told the frame maker at the next picture, and the
+		// schedule takes the new rate from the picture shown next.
+		if (config.iFrameGen != m_iFrameGen || config.iFrameGenVfgQuality != m_iFrameGenVfgQuality) {
 			m_bMadeGeneratorSet = false;
 		}
 		m_iFrameGen = config.iFrameGen;
 		m_bFrameGenCapped = config.bFrameGenCapped;
 		m_iFrameGenCap = config.iFrameGenCap;
+		m_iFrameGenVfgQuality = config.iFrameGenVfgQuality;
 		m_PresentSchedule.SetCadenceSlips(m_iFrameGen == FRAMEGEN_Off ? m_iCadenceSlips : CADENCE_SLIPS_Off);
 		CadenceReset();
 		UpdateStatsPresent();

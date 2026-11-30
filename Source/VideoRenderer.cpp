@@ -131,6 +131,7 @@
 #define OPT_FrameGenCap                    L"FrameGenCap"
 #define OPT_MotionDlss                     L"MotionForDlss"
 #define OPT_MotionMade                     L"MotionForMade"
+#define OPT_FrameGenVfgQuality             L"FrameGenVfgQuality"
 
 static std::atomic_int g_nInstance = 0;
 
@@ -435,6 +436,9 @@ static void ReadSettings(CRegKey& key, Settings_t& sets)
 	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_MotionMade, dw)) {
 		sets.iMotionMade = discard<int>((int)dw, MOTION_MADE_Auto, MOTION_MADE_Auto, MOTION_MADE_COUNT - 1);
 	}
+	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_FrameGenVfgQuality, dw)) {
+		sets.iFrameGenVfgQuality = discard<int>((int)dw, FRAMEGEN_VFG_Medium, FRAMEGEN_VFG_Low, FRAMEGEN_VFG_COUNT - 1);
+	}
 }
 
 static void WriteSettings(CRegKey& key, const Settings_t& sets)
@@ -529,6 +533,7 @@ static void WriteSettings(CRegKey& key, const Settings_t& sets)
 	key.SetDWORDValue(OPT_FrameGenCap,         sets.iFrameGenCap);
 	key.SetDWORDValue(OPT_MotionDlss,          sets.iMotionDlss);
 	key.SetDWORDValue(OPT_MotionMade,          sets.iMotionMade);
+	key.SetDWORDValue(OPT_FrameGenVfgQuality,  sets.iFrameGenVfgQuality);
 }
 
 // The settings are this renderer's own. The original is often on the same machine -- MPC-HC

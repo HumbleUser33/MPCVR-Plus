@@ -454,6 +454,8 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 			if (m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg) {
 				const std::wstring why = m_FrameMaker.VfgStatus();
 				who += std::format(L" (VFG {})", why.empty() ? std::wstring(L"not started") : why);
+			} else if (m_FrameMaker.SteppedOffVfg()) {
+				who += L" (VFG's low model had no time)";
 			}
 		}
 		const double hz = m_dRefreshPeriodMs > 0 ? 1000.0 / m_dRefreshPeriodMs : 0.0;
@@ -463,6 +465,16 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		Line(L"    pictures", std::format(L"{} made, {} not made, {} late; the film {:.1f} ms behind each refresh",
 			m_PresentSchedule.FramesMade(), m_PresentSchedule.FramesNotMade(), m_PresentSchedule.FramesLate(),
 			m_PresentSchedule.FrameDelayMs()), -1, false);
+	} else if (const int asked = FgAsked(); asked > 0 && FgNothingBetween(asked)) {
+		// Asked for, and no refresh between two pictures: the screen at the film's own rate, as a
+		// player that switches the display mode for each film puts it. Said, since nothing else
+		// on the screen does.
+		const double hz = 1000.0 / m_dRefreshPeriodMs;
+		const double filmMs = m_pFilter->m_FrameStats.GetAverageFrameDuration() / 10000.0 / (m_bDoubleFrames ? 2 : 1);
+		Line(L"  Frame gen", asked == 1
+			? std::format(L"nothing to make: {:.3f} fps on {:.3f} Hz, every refresh has its picture", 1000.0 / filmMs, hz)
+			: std::format(L"nothing to make: {:.3f} fps, {:.1f} held ({} asked, {:.0f} Hz)", 1000.0 / filmMs, hz / asked,
+				m_iFrameGenCap, hz), -1.0, false);
 	}
 
 	// What the steps cost together, against the time a picture lasts: the first thing

@@ -489,6 +489,8 @@
 #define IDC_STATIC_MOTION_MADE             4027
 #define IDC_MOTION_MADE                    4028
 #define IDC_STATIC_DLSSNR_MOTION           4029
+#define IDC_STATIC_FRAMEGEN_VFG            4030
+#define IDC_FRAMEGEN_VFG                   4031
 #define IDC_STATIC_SDRTM                1066
 #define IDC_COMBO_SDRTM                 1067
 #define IDC_STATIC_DVTM                 1068

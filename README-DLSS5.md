@@ -2962,6 +2962,14 @@ textures on the GPU: `--tfgport` has it make the bench's picture to the bit, its
 216 ms and a picture take 4.29 ms of GPU at 1080p and 5.46 at 4K. Its model loads on a thread of
 its own, EchoFG making the pictures meanwhile.
 
+**VFG's model** is the tab's *VFG model*, one of the three its SDK has: on the film at 1080p the low
+one made 38.44 dB for 1.1 ms of GPU a picture, the medium 38.85 for 4.4 ms, the high 38.93 for
+31.6 ms, longer than a refresh lasts at 60Hz. Medium is the default. In the filter, in a 1280x720
+window under DLSS 5 NR and DLSS SR, where the drawn picture took 22 ms of GPU, a picture took 0.9 ms
+with the low model, 4.5 with the medium and 27.7 with the high: the high one left 192 pictures of
+241 without time, and the renderer took the medium, which missed the first picture of an interval
+by less than half a millisecond, 26 times in 241, and gave way to the low one in turn.
+
 **Its runtime is NVIDIA's** and never comes with the filter. It is NVIDIA's Video Effects SDK, as
 NVIDIA publishes it for Python: the `nvidia-vfx` package of `pypi.nvidia.com`, a zip whose
 `nvvfx\libs` folder holds it. Copy that folder's files into a folder `nvidia-vfx` beside the
@@ -2981,8 +2989,9 @@ measured better than Auto (the table under *Optical Flow, once*).
 then shows the drawn picture nearer its moment, which the bench found better than any generator
 (28 dB where the best made 16). A picture with no time left to be made before its refresh shows
 the drawn picture nearer it too, and when that comes to one in twenty, the renderer takes VFG's
-low model, then EchoFG. Each picture is asked for a frame, a refresh and the pictures made between
-earlier, so that it is there before the first refresh after the one before it.
+model below the one asked for, down to the low one, then EchoFG; the statistics say which makes the
+pictures and which had no time. Each picture is asked for a frame, a refresh and the pictures made
+between earlier, so that it is there before the first refresh after the one before it.
 
 **Measured**, the test film at 23.976 fps on 60Hz under DLSS 5 NR and DLSS SR, the pacing trace:
 1652 pictures in 27.5 s with EchoFG, one for every refresh, none repeated or dropped, on the screen
@@ -2992,6 +3001,18 @@ from −5.0 to +1.2 ms of their moment where the 3:2 cadence gave +11.7 to +32.9
 *At most N pictures a second* shows only every k-th refresh, the largest rate the screen's divides
 that is not above N, each picture at that refresh's moment: 60 on a 120Hz screen is every second
 refresh; 50 asked on 60Hz holds 30. Less for the GPU to make.
+
+**On a screen at the film's own rate nothing is made**: every refresh already shows a picture of its
+own. A player that switches the display mode for each film puts it there -- MPC-HC, from its
+fullscreen options, gives a 24 fps film 24Hz and a 25 fps one 25Hz -- and the frame generation then
+stands aside: no motion is measured for it, no picture kept, no model loaded, no sample asked for
+earlier, and the statistics' *Frame gen* line says *nothing to make* with the two rates. For pictures
+to be made the player has to give those films a faster mode; one that is a whole number of
+refreshes a picture -- 24 fps on 120Hz, 25 on 100 or 50 -- does not judder with the frame
+generation off either. Measured in a window under DLSS 5 NR and DLSS SR, EchoFG, 12 s each: a test
+film at 25 fps made 1041 pictures and left 10 at 60Hz, made 475 and left 4 at 50Hz, and at 25Hz
+said *nothing to make*, its *Motion* step measuring for the stabilizer alone; one at 24 fps made 930
+and left 6 at 60Hz; none late, none repeated or dropped.
 
 ### Optical Flow, once
 
@@ -3230,6 +3251,7 @@ See *Frame generation*. Direct3D 11 and render ahead.
 | Setting | Default | What it does |
 |---|---|---|
 | Pictures made by | Off | *Auto*: NVIDIA VFG where its runtime is installed and the GPU takes it, EchoFG elsewhere. *NVIDIA VFG*: VFG alone, nothing where it cannot run. *EchoFG*: on any card. With any of them on, the Presentation tab's two hiccup boxes are greyed: no hiccup is left to place. Registry `FrameGen` |
+| VFG model | Medium | *Low*, *Medium*, *High*: NVIDIA VFG's model, with *Auto* or *NVIDIA VFG*; 64-bit only. On the film at 1080p, RTX 4060: 38.44 dB for 1.1 ms of GPU a picture, 38.85 for 4.4 ms, 38.93 for 31.6 ms. When the GPU has no time for it, the renderer takes the one below, then EchoFG, and the statistics say so. Registry `FrameGenVfgQuality` |
 | At most | off, 60 | Unticked, every refresh. Ticked, at most this many pictures a second, the largest rate the screen's divides that is not above it. Registry `FrameGenCapped`, `FrameGenCap` |
 | Motion vectors: Optical Flow resolution | Auto | 1/4, 1/3, 1/2, 2/3, Full or Auto: the fraction of the film's picture Optical Flow measures the motion on, once a picture, for DLSS 5 NR, DLSS SR, the DLAA after scaling and EchoFG. Auto is as fine as the finest of those that run asks for (*Optical Flow, once*). Was DLSS 5 NR's own, on its working picture; the saved value is kept and means the film's picture now. Applies on the next picture. Registry `DlssNRFlowDivider` |
 | Motion vectors: Given to DLSS | Cleaned | *Cleaned*: each block drawn to the picture's global motion within its noise, the moving ones steadied. *Raw*: Optical Flow as it comes, which made DLSS SR shimmer more (*DLSS Super Resolution*). For DLSS 5 NR's network, DLSS SR and the DLAA after scaling; both leave the picture on a cut for DLSS SR. Registry `MotionForDlss` |
@@ -3349,7 +3371,7 @@ steps work in.
 | DLAA | *Apply DLAA after scaling*: DLSS's DLAA at the size the picture is shown at, its mode and preset, with where its vectors come from as *motion* under it. Before DLSS 5 NR after the upscaling, or after it with *Run it after DLSS 5 NR*. Asked for and not running, it says why |
 | Finish | What runs at the size the picture is shown at: a correction, the tone mapping, the sharpening and its level, the player's shaders, the dither |
 | Cadence | With *Hide the 60Hz hiccup on scene changes*: the picture copied out of the back buffer and measured for a scene change, every picture while a hiccup may come. Under it, *EchoFG* is the interpolated frame (*Otherwise, show an interpolated frame*): the median of its last five times on the GPU, each brought to the GPU's clock of the moment, which decides whether one is made, and not in the total, since it is made every few seconds and not for every picture |
-| Frame gen | With *Frame generation*: who makes the pictures (VFG and its model, or EchoFG and why not VFG), the rate held, and what a picture made costs the GPU, not in the total. Under it, how many were made, how many a cut or the time left had shown as the drawn picture nearer them, how many were late, and how far behind each refresh the film is shown |
+| Frame gen | With *Frame generation*: who makes the pictures (VFG and its model, the one asked for when it had no time, or EchoFG and why not VFG), the rate held, and what a picture made costs the GPU, not in the total. Under it, how many were made, how many a cut or the time left had shown as the drawn picture nearer them, how many were late, and how far behind each refresh the film is shown. On a screen no faster than the film, *nothing to make* and the two rates |
 
 Each time is the mean of the last 32 pictures, measured on the GPU with timestamps read back
 later, never waited for, and only while the statistics are shown. A step whose text does not
@@ -3874,6 +3896,7 @@ playback_test.exe --file <film> --cadence N   the cadence slips: 0 where they fa
 playback_test.exe --file <film> --peakcuts 0|1   the measured peak starts over at a cut or not (pacing_report.py --peak)
 playback_test.exe --nrscale 70 --nrscaleto 100   DLSS 5 NR's working size, and another taken while it plays
 playback_test.exe --file <film> --framegen N --fgcap N   the frame generation (0 off .. 3 EchoFG), at most N pictures a second
+playback_test.exe --file <film> --framegen 2 --vfgquality N   NVIDIA VFG's model, 0 low .. 2 high (--hz N: the screen at N Hz for the run)
 playback_test.exe --file <film> --motiondlss N --motionmade N --flowdivider N   the motion vectors: DLSS's, EchoFG's, Optical Flow's resolution (--nrstab N: the stabilizer)
 dlssnr_harness.exe --tfgmotion --fgvariants   Optical Flow run otherwise and the combined vectors, on the scenes and EchoFG on the film
 playback_test.exe --filter <ax>   any of the above with another build of the x64 filter

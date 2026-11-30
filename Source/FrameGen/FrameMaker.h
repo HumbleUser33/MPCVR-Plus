@@ -74,14 +74,19 @@ public:
 	// What the last picture made stood on, for the statistics.
 	std::wstring MotionText() const;
 
-	// Which makes the pictures: VFG is loaded at the next Prepare, and EchoFG makes them until
-	// it is ready, and for good where it cannot be (VfgStatus says why).
-	void SetGenerator(Generator generator);
+	// Which makes the pictures, and with VFG which of its models (CVfgGenerator::Mode): VFG is
+	// loaded at the next Prepare, and EchoFG makes them until it is ready, and for good where it
+	// cannot be (VfgStatus says why). Asked again, it takes back the model asked for after a
+	// step down.
+	void SetGenerator(Generator generator, unsigned vfgMode);
 	Generator Wanted() const { return m_wanted; }
-	// One step cheaper, when the GPU has no room for what is made: VFG's medium model to its
-	// low one, then EchoFG. False when nothing is cheaper.
+	// One step cheaper, when the GPU has no room for what is made: VFG's model one lower, high
+	// to medium to low, then EchoFG. False when nothing is cheaper.
 	bool StepDown();
 	unsigned VfgMode() const { return m_vfgMode; }
+	// EchoFG makes the pictures because VFG's low model had no time either.
+	bool SteppedOffVfg() const { return m_bSteppedOffVfg; }
+	static const wchar_t* ModeName(unsigned mode);
 	bool VfgReady() const { return m_vfgState.load() == kVfgReady; }
 	bool VfgLoading() const { return m_vfgState.load() == kVfgLoading; }
 	bool VfgFailed() const { return m_vfgState.load() == kVfgFailed; }
@@ -146,7 +151,9 @@ private:
 
 	static constexpr int kVfgNone = 0, kVfgLoading = 1, kVfgReady = 2, kVfgFailed = 3;
 	Generator m_wanted = Generator::EchoFG;
-	unsigned m_vfgMode = CVfgGenerator::Medium;
+	unsigned m_vfgAsked = CVfgGenerator::Medium;   // the model the settings ask for
+	unsigned m_vfgMode = CVfgGenerator::Medium;    // the one loaded, lower after a step down
+	bool m_bSteppedOffVfg = false;
 	CVfgGenerator m_Vfg;
 	std::thread m_vfgThread;
 	std::atomic<int> m_vfgState = kVfgNone;

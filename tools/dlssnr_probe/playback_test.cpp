@@ -158,6 +158,7 @@ static int g_filmPreferDovi = -1; // --prefdovi 0|1
 static int g_filmCadence = -1;    // --cadence 0..2: where the cadence slips go (CADENCE_SLIPS_*)
 static int g_filmFrameGen = -1;   // --framegen 0..3: the frame generation (FRAMEGEN_*)
 static int g_filmFrameGenCap = 0; // --fgcap N: and at most N pictures a second; 0, every refresh
+static int g_filmVfgQuality = -1; // --vfgquality 0..2: NVIDIA VFG's model (FRAMEGEN_VFG_*)
 static int g_filmMotionDlss = -1; // --motiondlss 0|1: the vectors DLSS is given (MOTION_DLSS_*)
 static int g_filmMotionMade = -1; // --motionmade 0..3: what EchoFG's pictures stand on (MOTION_MADE_*)
 static int g_filmFlowDivider = -1; // --flowdivider 0..5: Optical Flow's resolution (DLSSNR_FLOW_*)
@@ -1889,14 +1890,14 @@ static int ShowGreying()
 	wrong += wrongCurve;
 
 	// The frame generation: its list with Direct3D 11 and render ahead, its rate with the list and
-	// a generator chosen; the hiccup boxes of the Presentation tab only with it off; and nothing
-	// else on the page moves with it.
+	// a generator chosen, VFG's model with a choice that may ask for VFG; the hiccup boxes of the
+	// Presentation tab only with it off; and nothing else on the page moves with it.
 	printf("\nThe frame generation\n\n");
-	printf("%-9s %-9s %-9s %-8s %-8s %-8s %-6s\n", "D3D11", "ahead", "frame gen", "list", "rate", "hiccups", "others");
+	printf("%-9s %-9s %-9s %-8s %-8s %-9s %-8s %-6s\n", "D3D11", "ahead", "frame gen", "list", "rate", "VFG model", "hiccups", "others");
 	int wrongFg = 0;
 	for (const bool bD3D11 : { false, true }) {
 		for (const bool bAhead : { false, true }) {
-			for (const int fg : { (int)FRAMEGEN_Off, (int)FRAMEGEN_Auto, (int)FRAMEGEN_EchoFG }) {
+			for (const int fg : { (int)FRAMEGEN_Off, (int)FRAMEGEN_Auto, (int)FRAMEGEN_Vfg, (int)FRAMEGEN_EchoFG }) {
 				Settings_t sets;
 				sets.bUseD3D11 = bD3D11;
 				sets.bDlssRenderAhead = bAhead;
@@ -1910,20 +1911,23 @@ static int ShowGreying()
 					&& g.bDlssSRBox == p.bDlssSRBox && g.bDlaaAfterBox == p.bDlaaAfterBox && g.bHdrCurveBox == p.bHdrCurveBox;
 				const bool bList = bD3D11 && bAhead;
 				const bool bWrong = g.bFrameGenList != bList || g.bFrameGenCap != (bList && fg != FRAMEGEN_Off)
+					|| g.bFrameGenVfg != (bList && (fg == FRAMEGEN_Auto || fg == FRAMEGEN_Vfg))
 					|| g.bCadenceSlips != (bList && fg == FRAMEGEN_Off) || !bOthersKept;
 				wrongFg += bWrong;
-				printf("%-9s %-9s %-9s %-8s %-8s %-8s %-6s%s\n", bD3D11 ? "yes" : "no", bAhead ? "on" : "off",
-					fg == FRAMEGEN_Off ? "off" : fg == FRAMEGEN_Auto ? "auto" : "EchoFG",
-					g.bFrameGenList ? "live" : "GREYED", g.bFrameGenCap ? "live" : "GREYED", g.bCadenceSlips ? "live" : "GREYED",
-					bOthersKept ? "kept" : "MOVED", bWrong ? "   <-- WRONG" : "");
+				printf("%-9s %-9s %-9s %-8s %-8s %-9s %-8s %-6s%s\n", bD3D11 ? "yes" : "no", bAhead ? "on" : "off",
+					fg == FRAMEGEN_Off ? "off" : fg == FRAMEGEN_Auto ? "auto" : fg == FRAMEGEN_Vfg ? "VFG" : "EchoFG",
+					g.bFrameGenList ? "live" : "GREYED", g.bFrameGenCap ? "live" : "GREYED", g.bFrameGenVfg ? "live" : "GREYED",
+					g.bCadenceSlips ? "live" : "GREYED", bOthersKept ? "kept" : "MOVED", bWrong ? "   <-- WRONG" : "");
 			}
 		}
 	}
 	printf("\n%s\n", wrongFg
 		? "The frame generation's list has to be live with Direct3D 11 and render ahead, its rate with a\n"
-		  "generator chosen, the hiccup boxes only with it off, and nothing else on the page may move with it."
+		  "generator chosen, VFG's model with Auto or VFG, the hiccup boxes only with it off, and nothing\n"
+		  "else on the page may move with it."
 		: "The frame generation's list is live with Direct3D 11 and render ahead, its rate with a generator\n"
-		  "chosen, the hiccup boxes only with it off, and nothing else on the page moves with it.");
+		  "chosen, VFG's model with Auto or VFG, the hiccup boxes only with it off, and nothing else on the\n"
+		  "page moves with it.");
 	wrong += wrongFg;
 
 	// The motion vectors: what DLSS is given, with any DLSS step; what EchoFG's pictures stand
@@ -1955,7 +1959,8 @@ static int ShowGreying()
 						const bool bOthersKept = g.bUpscalingList == p.bUpscalingList && g.bDownscalingList == p.bDownscalingList
 							&& g.bSuperRes == p.bSuperRes && g.bChromaList == p.bChromaList && g.bCleaning == p.bCleaning
 							&& g.bDlssSRBox == p.bDlssSRBox && g.bDlaaAfterBox == p.bDlaaAfterBox && g.bHdrCurveBox == p.bHdrCurveBox
-							&& g.bFrameGenList == p.bFrameGenList && g.bFrameGenCap == p.bFrameGenCap && g.bCadenceSlips == p.bCadenceSlips
+							&& g.bFrameGenList == p.bFrameGenList && g.bFrameGenCap == p.bFrameGenCap && g.bFrameGenVfg == p.bFrameGenVfg
+							&& g.bCadenceSlips == p.bCadenceSlips
 							&& g.bMotionDlss == p.bMotionDlss && g.bMotionMade == p.bMotionMade && g.bMotionResolution == p.bMotionResolution;
 						const bool bDlss = bD3D11 && dlss != 0;
 						const bool bList = bD3D11 && bAhead;
@@ -2220,6 +2225,9 @@ static Result RunConfig(HMODULE hFilter, HWND hwnd, const Config& config, SIZE s
 				sets.iFrameGenCap = g_filmFrameGenCap;
 			}
 		}
+		if (g_filmVfgQuality >= 0) {
+			sets.iFrameGenVfgQuality = g_filmVfgQuality;
+		}
 		if (g_filmMotionDlss >= 0) {
 			sets.iMotionDlss = g_filmMotionDlss;
 		}
@@ -2306,9 +2314,13 @@ static Result RunConfig(HMODULE hFilter, HWND hwnd, const Config& config, SIZE s
 		if (g_filmFrameGen >= 0) {
 			printf("   framegen kept: %d, capped %d at %d\n", back.iFrameGen, (int)back.bFrameGenCapped, back.iFrameGenCap);
 		}
-		// The motion vectors, the last fields of Settings_t now.
+		// The motion vectors.
 		if (g_filmMotionDlss >= 0 || g_filmMotionMade >= 0 || g_filmFlowDivider >= 0) {
 			printf("   motion kept  : DLSS %d, EchoFG %d, resolution %d\n", back.iMotionDlss, back.iMotionMade, back.iDlssNRFlowDivider);
+		}
+		// NVIDIA VFG's model, the last field of Settings_t now.
+		if (g_filmVfgQuality >= 0) {
+			printf("   VFG kept     : model %d\n", back.iFrameGenVfgQuality);
 		}
 		if (g_filmPeakCuts >= 0) {
 			printf("   peak kept    : start over at a cut %d, dither moving %d\n", (int)back.bSdrPeakSceneCuts,
@@ -3801,6 +3813,8 @@ int wmain(int argc, wchar_t* argv[])
 			g_filmFrameGen = std::clamp(_wtoi(argv[i + 1]), 0, FRAMEGEN_COUNT - 1);
 		} else if (!wcscmp(argv[i], L"--fgcap") && i + 1 < argc) {
 			g_filmFrameGenCap = std::clamp(_wtoi(argv[i + 1]), 0, FRAMEGEN_CAP_MAX);
+		} else if (!wcscmp(argv[i], L"--vfgquality") && i + 1 < argc) {
+			g_filmVfgQuality = std::clamp(_wtoi(argv[i + 1]), 0, FRAMEGEN_VFG_COUNT - 1);
 		} else if (!wcscmp(argv[i], L"--motiondlss") && i + 1 < argc) {
 			g_filmMotionDlss = std::clamp(_wtoi(argv[i + 1]), 0, MOTION_DLSS_COUNT - 1);
 		} else if (!wcscmp(argv[i], L"--motionmade") && i + 1 < argc) {

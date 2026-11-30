@@ -252,6 +252,16 @@ enum : int {
 constexpr inline auto FRAMEGEN_CAP_MIN = 24;
 constexpr inline auto FRAMEGEN_CAP_MAX = 240;
 constexpr inline auto FRAMEGEN_CAP_DEF = 60;
+// NVIDIA VFG's model (Settings_t::iFrameGenVfgQuality), as its SDK numbers them. Against the
+// pictures truly between two of a film at 1080p, on the RTX 4060 (tools/dlssnr_probe/FG_BENCH.md):
+// low 38.44 dB for 1.1 ms of GPU a picture, medium 38.85 for 4.4 ms, high 38.93 for 31.6 ms.
+// Appended only.
+enum : int {
+    FRAMEGEN_VFG_Low = 0,
+    FRAMEGEN_VFG_Medium,
+    FRAMEGEN_VFG_High,
+    FRAMEGEN_VFG_COUNT
+};
 
 // The motion vectors DLSS is given -- DLSS 5 NR's network, DLSS Super Resolution and the
 // DLAA after scaling (Settings_t::iMotionDlss): NVIDIA Optical Flow cleaned (each block drawn
@@ -471,6 +481,10 @@ struct Settings_t {
 	int  iMotionDlss;
 	int  iMotionMade;
 
+	// NVIDIA VFG's model, FRAMEGEN_VFG_*: the one asked for, from which the renderer steps down
+	// when the GPU has no time for it.
+	int  iFrameGenVfgQuality;
+
 	Settings_t() {
 		SetDefault();
 	}
@@ -586,6 +600,7 @@ struct Settings_t {
 		iFrameGenCap                    = FRAMEGEN_CAP_DEF;
 		iMotionDlss                     = MOTION_DLSS_Cleaned;
 		iMotionMade                     = MOTION_MADE_Auto;
+		iFrameGenVfgQuality             = FRAMEGEN_VFG_Medium;
 	}
 };
 
