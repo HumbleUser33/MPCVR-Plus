@@ -957,4 +957,513 @@ static int RunFgMotion(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool bFilmOn
 	return rc;
 }
 
+// ---- the variants: what else the motion could be ------------------------------------------
+//
+// --tfgmotion --fgvariants: Optical Flow run otherwise than the filter runs it -- on the
+// picture at another size, a vector for each 2 or each pixel instead of each 4, its slow
+// preset, its frame blurred as DLSS SR has it, without the last picture's flow to start
+// from -- and the Combined built on the raw vectors as well as on the cleaned ones, against
+// the truth as the sources above are: the synthetic scenes at 1920x1080 and 3840x2160, and
+// EchoFG on the film, cells of 4 above 2560 pixels as the filter makes them.
+
+namespace {
+
+struct FgVariant {
+	enum Kind { Flow, Echo, Combine };
+	std::string name;
+	Kind kind = Flow;
+	CMotionStage::FlowSettings flow;
+	int base = -1;   // Combine: the Flow variant combined with EchoStorm
+};
+
+std::string FgFraction(float factor)
+{
+	return factor == 1.5f ? std::string("2/3") : std::format("1/{}", (int)factor);
+}
+
+// What the filter's Auto measures a picture this high at: about 540 lines.
+float FgAutoFactor(int H)
+{
+	return H >= 1440 ? 4.0f : (H >= 720 ? 2.0f : 1.0f);
+}
+
+std::vector<FgVariant> FgVariantList(int H)
+{
+	std::vector<FgVariant> v;
+	const auto flow = [&](const std::string& name, const CMotionStage::FlowSettings& s) {
+		FgVariant f;
+		f.name = name;
+		f.flow = s;
+		v.push_back(f);
+		return (int)v.size() - 1;
+	};
+	const float autoFactor = FgAutoFactor(H);
+	CMotionStage::FlowSettings s;
+	const int raw = flow("OF raw, " + FgFraction(autoFactor) + " (Auto)", s);
+	for (const float f : { 1.0f, 1.5f, 2.0f, 3.0f, 4.0f }) {
+		if (f != autoFactor) {
+			s = {};
+			s.flowFactor = f;
+			flow("OF raw, " + FgFraction(f), s);
+		}
+	}
+	s = {};
+	s.gridSize = 2;
+	flow("OF raw, grid 2", s);
+	s = {};
+	s.gridSize = 1;
+	flow("OF raw, grid 1", s);
+	s = {};
+	s.flowFactor = 1;
+	s.gridSize = 2;
+	flow("OF raw, 1/1, grid 2", s);
+	s = {};
+	s.perfLevel = NV_OF_PERF_LEVEL_SLOW;
+	flow("OF raw, slow", s);
+	s = {};
+	s.flowBlur = 1;
+	flow("OF raw, blur 1", s);
+	s = {};
+	s.temporalHints = false;
+	flow("OF raw, no hints", s);
+	const int sr = flow("OF cleaned, SR", CDlssStabilizer::ForDlssSR());
+	FgVariant echo;
+	echo.name = "EchoStorm";
+	echo.kind = FgVariant::Echo;
+	v.push_back(echo);
+	for (const int base : { raw, sr }) {
+		FgVariant c;
+		c.name = base == raw ? "Combined, OF raw" : "Combined, OF SR";
+		c.kind = FgVariant::Combine;
+		c.base = base;
+		v.push_back(c);
+	}
+	return v;
+}
+
+// Every variant at one size, measured on the same pictures.
+struct CFgVariantSources {
+	std::vector<FgVariant> list;
+	std::vector<std::unique_ptr<CDlssStabilizer>> flows;   // a Flow variant's
+	std::vector<std::unique_ptr<FgField>> fields;          // a Combine variant's
+	CEchoFlow echo;
+	std::map<ID3D11Texture2D*, CComPtr<ID3D11ShaderResourceView>> views;
+	UINT W = 0, H = 0, encoding = 0;
+
+	bool Create(ID3D11Device* dev, ID3D11DeviceContext* ctx, CStabilizerPasses& sp, UINT w, UINT h, UINT enc, std::string& error)
+	{
+		W = w;
+		H = h;
+		encoding = enc;
+		list = FgVariantList((int)h);
+		flows.clear();
+		fields.clear();
+		flows.resize(list.size());
+		fields.resize(list.size());
+		for (size_t k = 0; k < list.size(); k++) {
+			if (list[k].kind == FgVariant::Flow) {
+				flows[k] = std::make_unique<CDlssStabilizer>();
+				if (FAILED(flows[k]->Create(dev, ctx, W, H, sp.InputLayout(), sp.VertexShader(), sp.SamplerPoint(), sp.SamplerLinear(),
+						true, list[k].flow))) {
+					error = "Optical Flow for " + list[k].name;
+					return false;
+				}
+			} else if (list[k].kind == FgVariant::Combine) {
+				fields[k] = std::make_unique<FgField>();
+				if (!fields[k]->Create(dev, W, H, DXGI_FORMAT_R16G16_FLOAT)) {
+					error = "the combined fields";
+					return false;
+				}
+			}
+		}
+		if (!echo.Init(dev) || !echo.Ensure(dev, W, H)) {
+			error = "EchoStorm: " + std::string(CW2A(echo.Status().c_str()));
+			return false;
+		}
+		return true;
+	}
+
+	void Reset()
+	{
+		for (auto& f : flows) {
+			if (f) {
+				f->Reset();
+			}
+		}
+		echo.Forget();
+	}
+
+	ID3D11ShaderResourceView* View(ID3D11Device* dev, ID3D11Texture2D* tex)
+	{
+		if (!tex) {
+			return nullptr;
+		}
+		CComPtr<ID3D11ShaderResourceView>& v = views[tex];
+		if (!v) {
+			dev->CreateShaderResourceView(tex, nullptr, &v);
+		}
+		return v;
+	}
+
+	bool HasFlow(size_t k) const { return flows[k] && flows[k]->HasFlow(); }
+
+	ID3D11Texture2D* Field(size_t k) const
+	{
+		switch (list[k].kind) {
+		case FgVariant::Flow: return HasFlow(k) ? flows[k]->GetMotionVectors() : nullptr;
+		case FgVariant::Echo: return echo.Motion();
+		default: return HasFlow((size_t)list[k].base) ? fields[k]->tex.p : nullptr;
+		}
+	}
+
+	void Combine(ID3D11Device* dev, ID3D11DeviceContext* ctx, CFgPasses& fp, size_t k, ID3D11ShaderResourceView* cur, ID3D11ShaderResourceView* prev)
+	{
+		CFgPasses::Constants c;
+		c.size[0] = W;
+		c.size[1] = H;
+		c.encoding = encoding;
+		fp.Run(ctx, CFgPasses::Combine, { cur, prev, View(dev, flows[(size_t)list[k].base]->GetMotionVectors()), echo.MotionView() },
+			fields[k]->uav, 0, c);
+	}
+
+	// The motion of cur since prev into every variant; prev null for the first picture.
+	void Measure(ID3D11Device* dev, ID3D11DeviceContext* ctx, CFgPasses& fp, ID3D11ShaderResourceView* cur, ID3D11ShaderResourceView* prev)
+	{
+		for (size_t k = 0; k < list.size(); k++) {
+			if (HasFlow(k)) {
+				flows[k]->PrepareMotion(ctx, cur);
+			}
+		}
+		echo.Measure(ctx, cur, prev, encoding, 203.0f);
+		if (!prev) {
+			return;
+		}
+		for (size_t k = 0; k < list.size(); k++) {
+			if (list[k].kind == FgVariant::Combine && HasFlow((size_t)list[k].base)) {
+				Combine(dev, ctx, fp, k, cur, prev);
+			}
+		}
+	}
+};
+
+struct FgVariantScore {
+	double mean = 0, detail = 0, edge = 0, uncovered = -1, bars = -1, ms = -1;
+	int n = 0;
+};
+
+bool RunFgVariantScenes(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFactory* factory, CStabilizerPasses& sp, CFgPasses& fp,
+	const FgConfig& cfg)
+{
+	std::vector<float> big;
+	std::string error;
+	if (!LoadPicture(factory, L"upscale_refs\\4K1.png", cfg.BW, cfg.BH, big, error)) {
+		Check(false, ("the picture: " + error).c_str());
+		return false;
+	}
+	CFgVariantSources src;
+	const bool bCreated = src.Create(dev, ctx, sp, cfg.W, cfg.H, cfg.encoding, error);
+	Check(bCreated, std::format("every variant at {}x{}{}", cfg.W, cfg.H, bCreated ? "" : ": " + error).c_str());
+	if (!bCreated) {
+		return false;
+	}
+	Tex2D_t frames[2];
+	const DXGI_FORMAT format = cfg.encoding ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM;
+	for (Tex2D_t& t : frames) {
+		if (FAILED(t.Create(dev, format, cfg.W, cfg.H, Tex2D_DefaultShader))) {
+			Check(false, "the pictures' textures");
+			return false;
+		}
+	}
+	Out("\n  %s: what each Optical Flow variant runs as\n", cfg.what);
+	for (size_t k = 0; k < src.list.size(); k++) {
+		if (src.flows[k]) {
+			Out("  %-24s %S\n", src.list[k].name.c_str(), src.flows[k]->GetStatusLine().c_str());
+		}
+	}
+
+	std::vector<FgVariantScore> score(src.list.size());
+	for (const FgScene& s : kFgScenes) {
+		std::vector<FgErrors> e(src.list.size());
+		src.Reset();
+		FgFrame f;
+		bool bRead = true;
+		for (int t = 0; t < kFgSteps && bRead; t++) {
+			MakeFgFrame(big, cfg.BW, cfg.BH, cfg.W, cfg.H, s, (float)t, f);
+			const int cur = t & 1;
+			if (cfg.encoding) {
+				const std::vector<uint32_t> pq = ToPq(f.bgra);
+				ctx->UpdateSubresource(frames[cur].pTexture, 0, nullptr, pq.data(), 4 * cfg.W, 0);
+			} else {
+				ctx->UpdateSubresource(frames[cur].pTexture, 0, nullptr, f.bgra.data(), 4 * cfg.W, 0);
+			}
+			src.Measure(dev, ctx, fp, frames[cur].pShaderResource, t ? frames[1 - cur].pShaderResource.p : nullptr);
+			if (t < kFgSettle) {
+				continue;
+			}
+			for (size_t k = 0; k < src.list.size() && bRead; k++) {
+				ID3D11Texture2D* field = src.Field(k);
+				if (!field) {
+					continue;
+				}
+				std::vector<float> vx, vy;
+				bRead = ReadField(dev, ctx, field, cfg.W, cfg.H, vx, vy);
+				if (bRead) {
+					e[k].Add(f, vx, vy);
+				}
+			}
+		}
+		Check(bRead, (std::string("the vectors read back: ") + s.name).c_str());
+		const bool bMoving = s.vx != 0 || s.vy != 0 || s.bObject;
+		for (size_t k = 0; k < src.list.size(); k++) {
+			if (!src.Field(k)) {
+				continue;
+			}
+			FgVariantScore& v = score[k];
+			if (bMoving) {
+				v.mean += FgErrors::Mean(e[k].all);
+				v.detail += FgErrors::Mean(e[k].detail);
+				const double edge = FgErrors::Mean(e[k].edge);
+				v.edge += edge > 0 ? edge : 0;
+				v.n++;
+			}
+			if (s.bObject) {
+				v.uncovered = FgErrors::Mean(e[k].uncovered);
+			}
+			if (s.bFence) {
+				v.bars = FgErrors::Mean(e[k].fence);
+			}
+		}
+		// The cost, on the 48 px pan: the last two pictures in turn, each alone.
+		if (s.vx == 48.0f) {
+			int turn = 0;
+			ID3D11ShaderResourceView* const pic[2] = { frames[0].pShaderResource, frames[1].pShaderResource };
+			for (size_t k = 0; k < src.list.size(); k++) {
+				switch (src.list[k].kind) {
+				case FgVariant::Flow:
+					if (src.HasFlow(k)) {
+						score[k].ms = GpuMs(dev, ctx, 20, [&] { src.flows[k]->PrepareMotion(ctx, pic[turn ^= 1]); });
+					}
+					break;
+				case FgVariant::Echo:
+					score[k].ms = GpuMs(dev, ctx, 20, [&] { turn ^= 1; src.echo.Measure(ctx, pic[turn], pic[1 - turn], cfg.encoding, 203.0f); });
+					break;
+				default:
+					if (src.HasFlow((size_t)src.list[k].base)) {
+						score[k].ms = GpuMs(dev, ctx, 20, [&] { turn ^= 1; src.Combine(dev, ctx, fp, k, pic[turn], pic[1 - turn]); });
+					}
+					break;
+				}
+			}
+		}
+	}
+
+	Out("\n  %s, over the scenes that move: endpoint error in pixels, the mean, where there is detail, along\n"
+		"  the edges; then what the object uncovers and the bars; the GPU a picture\n", cfg.what);
+	Out("  %-24s %9s %9s %9s %9s %9s   %s\n", "", "mean", "detail", "edges", "uncovered", "bars", "GPU");
+	for (size_t k = 0; k < src.list.size(); k++) {
+		const FgVariantScore& v = score[k];
+		if (!v.n) {
+			Out("  %-24s (did not run)\n", src.list[k].name.c_str());
+			continue;
+		}
+		Out("  %-24s", src.list[k].name.c_str());
+		FgCell(v.mean / v.n);
+		FgCell(v.detail / v.n);
+		FgCell(v.edge / v.n);
+		FgCell(v.uncovered);
+		FgCell(v.bars);
+		if (src.list[k].kind == FgVariant::Combine) {
+			Out("   +%.2f ms (with %s and EchoStorm)\n", v.ms, src.list[(size_t)src.list[k].base].name.c_str());
+		} else {
+			Out("   %.2f ms\n", v.ms);
+		}
+	}
+	return true;
+}
+
+// The film at W x H, one picture in `step`, EchoFG making the ones between from each
+// variant's vectors.
+bool RunFgVariantFilm(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFactory* factory, CStabilizerPasses& sp, CFgPasses& fp,
+	int W, int H, int step)
+{
+	const wchar_t* const root = L"upscale_refs\\fg_truth";
+	std::vector<std::wstring> segments;
+	for (int i = 1; i <= 16; i++) {
+		const std::wstring dir = std::format(L"{}\\seg{}", root, i);
+		if (GetFileAttributesW((dir + L"\\f001.png").c_str()) != INVALID_FILE_ATTRIBUTES) {
+			segments.push_back(dir);
+		}
+	}
+	if (segments.empty()) {
+		Out("\n  (no film: upscale_refs\\fg_truth\\seg1.. holds none)\n");
+		return true;
+	}
+	std::string error;
+	CFgVariantSources src;
+	if (!src.Create(dev, ctx, sp, W, H, 0, error)) {
+		Check(false, ("the variants for the film: " + error).c_str());
+		return false;
+	}
+	const size_t count = src.list.size();
+	std::vector<std::unique_ptr<CEchoSynth11>> synth(count);
+	for (size_t k = 0; k < count; k++) {
+		synth[k] = std::make_unique<CEchoSynth11>();
+		synth[k]->SetAnalysisScale(W > 2560 ? 4 : 2);   // as the filter's frame maker has it
+		if (!synth[k]->Init(dev) || !synth[k]->Ensure(dev, W, H)) {
+			Check(false, ("EchoFG: " + std::string(CW2A(synth[k]->Status().c_str()))).c_str());
+			return false;
+		}
+	}
+	Tex2D_t frames[2], out;
+	CComPtr<ID3D11UnorderedAccessView> outUav;
+	bool ok = SUCCEEDED(frames[0].Create(dev, DXGI_FORMAT_B8G8R8A8_UNORM, W, H, Tex2D_DefaultShader))
+		&& SUCCEEDED(frames[1].Create(dev, DXGI_FORMAT_B8G8R8A8_UNORM, W, H, Tex2D_DefaultShader))
+		&& SUCCEEDED(out.Create(dev, DXGI_FORMAT_R8G8B8A8_UNORM, W, H, Tex2D_DefaultShaderRTargetUAV))
+		&& SUCCEEDED(dev->CreateUnorderedAccessView(out.pTexture, nullptr, &outUav));
+	if (!ok) {
+		Check(false, "the film's textures");
+		return false;
+	}
+	const int truths = step - 1;
+	const int band = 64 * W / 1920;
+	std::vector<FgFilmScore> score(count);
+	FgFilmScore blend;
+	int pairs = 0, cutPairs = 0;
+	for (const std::wstring& dir : segments) {
+		std::vector<std::vector<uint8_t>> pics;
+		for (int i = 1;; i++) {
+			const std::wstring path = std::format(L"{}\\f{:03}.png", dir, i);
+			if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+				break;
+			}
+			std::vector<float> rgba;
+			if (!LoadPicture(factory, path.c_str(), W, H, rgba, error)) {
+				Check(false, ("a film picture: " + error).c_str());
+				return false;
+			}
+			pics.push_back(ToBgra(rgba));
+		}
+		std::vector<bool> cutAfter(pics.size(), false);
+		for (size_t i = 0; i + 1 < pics.size(); i++) {
+			double d = 0;
+			for (size_t p = 0; p < pics[i].size(); p += 16) {
+				d += std::abs((int)pics[i][p + 1] - (int)pics[i + 1][p + 1]);
+			}
+			cutAfter[i] = d / (pics[i].size() / 16) > 20.0;
+		}
+		src.Reset();
+		for (size_t i = 0, n = 0; i < pics.size(); i += step, n++) {
+			const int cur = n & 1;
+			ctx->UpdateSubresource(frames[cur].pTexture, 0, nullptr, pics[i].data(), 4 * W, 0);
+			src.Measure(dev, ctx, fp, frames[cur].pShaderResource, n ? frames[1 - cur].pShaderResource.p : nullptr);
+			if (!n) {
+				continue;
+			}
+			const size_t a = i - step;
+			bool bCut = false;
+			for (size_t j = a; j < i; j++) {
+				bCut = bCut || cutAfter[j];
+			}
+			(bCut ? cutPairs : pairs)++;
+			for (int m = 1; m <= truths; m++) {
+				const float t = (float)m / step;
+				const std::vector<uint8_t>& truth = pics[a + m];
+				std::vector<uint8_t> mix(truth.size());
+				for (size_t p = 0; p < mix.size(); p++) {
+					mix[p] = (uint8_t)std::lround((1.0f - t) * pics[a][p] + t * pics[i][p]);
+				}
+				if (bCut) {
+					blend.cutMade += FgPsnr(mix, truth, W, H, false, 0, band);
+				} else {
+					blend.made[m - 1] += FgPsnr(mix, truth, W, H, false, 0, band);
+					blend.edge[m - 1] += FgPsnr(mix, truth, W, H, false, 2, band);
+					blend.inner[m - 1] += FgPsnr(mix, truth, W, H, false, 1, band);
+				}
+				for (size_t k = 0; k < count; k++) {
+					ID3D11Texture2D* field = src.Field(k);
+					if (!field) {
+						continue;
+					}
+					std::vector<uint8_t> made;
+					const bool bMade = synth[k]->Make(ctx, frames[1 - cur].pShaderResource, frames[cur].pShaderResource, src.View(dev, field),
+						outUav, t, 0, 203.0f, 0.6f, 0.0f) && ReadTexture(dev, ctx, out.pTexture, 4, made);
+					if (!bMade) {
+						Check(false, ("EchoFG from " + src.list[k].name).c_str());
+						return false;
+					}
+					FgFilmScore& s = score[k];
+					if (bCut) {
+						s.cutMade += FgPsnr(made, truth, W, H, true, 0, band);
+						continue;
+					}
+					s.made[m - 1] += FgPsnr(made, truth, W, H, true, 0, band);
+					s.edge[m - 1] += FgPsnr(made, truth, W, H, true, 2, band);
+					s.inner[m - 1] += FgPsnr(made, truth, W, H, true, 1, band);
+				}
+			}
+		}
+	}
+	Out("\n  The film at %dx%d, one picture in %d played: %zu stretches, %d pairs (and %d a cut lies between, apart);\n"
+		"  PSNR of the picture EchoFG makes from each variant's vectors against the one truly there, over the whole\n"
+		"  picture, along its edges (%d px) and inside them\n", W, H, step, segments.size(), pairs, cutPairs, band);
+	Out("  %-24s", "");
+	for (int m = 1; m <= truths; m++) {
+		Out("   at %d/%d: whole    edges   inside", m, step);
+	}
+	Out("   across a cut\n");
+	auto row = [&](const std::string& name, const FgFilmScore& s) {
+		Out("  %-24s", name.c_str());
+		for (int m = 0; m < truths; m++) {
+			Out("        %8.2f %8.2f %8.2f", pairs ? s.made[m] / pairs : 0, pairs ? s.edge[m] / pairs : 0, pairs ? s.inner[m] / pairs : 0);
+		}
+		Out("   %8.2f\n", cutPairs ? s.cutMade / (cutPairs * truths) : 0);
+	};
+	for (size_t k = 0; k < count; k++) {
+		if (src.Field(k)) {
+			row(src.list[k].name, score[k]);
+		}
+	}
+	row("plain blend", blend);
+	return true;
+}
+
+} // namespace
+
+static int RunFgVariants(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool bFilmOnly)
+{
+	Head("The motion a picture made could stand on: Optical Flow run otherwise, and the Combined on raw vectors");
+	g_report = _wfopen(L"temporal_results_fgvariants.txt", L"w");
+	const HRESULT coInit = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+	CComPtr<IWICImagingFactory> factory;
+	CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory));
+	std::string error;
+	CStabilizerPasses sp;
+	CFgPasses fp;
+	const bool bReady = factory && sp.Init(dev, error) && fp.Init(dev, error);
+	Check(bReady, ("the stabilizer's and the bench's passes" + (bReady ? std::string() : ": " + error)).c_str());
+	int rc = bReady ? 0 : 1;
+	if (bReady && !bFilmOnly) {
+		const FgConfig configs[] = {
+			{ "1920x1080, SDR", 1920, 1080, 3840, 2160, 1920, 1080, 0 },
+			{ "3840x2160 (the frame enlarged 1.25 times)", 3840, 2160, 4800, 2700, 3840, 2160, 0 },
+		};
+		for (size_t c = 0; c < std::size(configs) && !rc; c++) {
+			rc = RunFgVariantScenes(dev, ctx, factory, sp, fp, configs[c]) ? 0 : 1;
+		}
+	}
+	if (!rc) {
+		rc = (RunFgVariantFilm(dev, ctx, factory, sp, fp, 1920, 1080, 2) && RunFgVariantFilm(dev, ctx, factory, sp, fp, 1920, 1080, 4)
+			&& RunFgVariantFilm(dev, ctx, factory, sp, fp, 3840, 2160, 2)) ? 0 : 1;
+	}
+	if (g_report) {
+		fclose(g_report);
+		g_report = nullptr;
+	}
+	factory.Release();
+	if (SUCCEEDED(coInit)) {
+		CoUninitialize();
+	}
+	return rc;
+}
+
 } // namespace temporal

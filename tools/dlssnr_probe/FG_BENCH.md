@@ -80,6 +80,39 @@ At 4K, over the scenes that move:
 - At x4 the Combined is best (34.83 / 33.56 / 35.04 at 1/4, 2/4, 3/4); at 4K x2 EchoStorm and the
   Combined (38.35, 38.33) lead the cleaned vectors (37.11).
 
+### Optical Flow run otherwise (`--tfgmotion --fgvariants`, 30 November 2026)
+
+Before the filter's motion got settings of its own: Optical Flow raw at other sizes, a vector every
+2 pixels or every pixel instead of every 4, NVIDIA's slow preset, its frame blurred as DLSS SR has
+it, without the last picture's flow to start from, and the Combined built on the raw vectors too.
+EchoFG on the film, PSNR of the whole picture; endpoint error over the synthetic scenes that move,
+1080p; GPU a picture:
+
+| Source | 1080p x2 | 1080p x4, at 2/4 | 4K x2 | error, 1080p | GPU 1080p | GPU 4K |
+|---|---|---|---|---|---|---|
+| OF raw, Auto (1/2 at 1080p, 1/4 at 4K) | 38.33 | **33.77** | 38.63 | 0.327 | 1.16 ms | 1.43 ms |
+| OF raw, 1/1 | 38.40 | 33.76 | 38.67 | **0.140** | 2.70 ms | 8.63 ms |
+| OF raw, 2/3 | 38.39 | 33.70 | 38.69 | 0.319 | 1.34 ms | 4.29 ms |
+| OF raw, 1/3 | 38.24 | 33.65 | 38.65 | 0.508 | 0.68 ms | 1.78 ms |
+| OF raw, grid 2 | **38.43** | 33.76 | 38.71 | 0.357 | 2.35 ms | 2.84 ms |
+| OF raw, grid 1 | 38.42 | 33.72 | **38.72** | 0.603 | 6.28 ms | 6.79 ms |
+| OF raw, slow | 38.41 | 33.74 | 38.70 | 0.782 | 1.65 ms | 1.91 ms |
+| OF raw, frame blurred (DLSS SR's) | 38.35 | 33.77 | 38.64 | 0.320 | 1.16 ms | 1.57 ms |
+| OF raw, no temporal hints | 38.37 | 33.75 | 38.65 | 0.308 | 0.91 ms | 1.43 ms |
+| OF cleaned, SR | 37.42 | 33.07 | 37.13 | 0.183 | 1.56 ms | 1.96 ms |
+| EchoStorm | 38.18 | 33.40 | 38.44 | 2.066 | 1.40 ms | 1.98 ms |
+| Combined on OF raw | 38.26 | 33.61 | 38.53 | 0.544 | +0.25 ms | +1.31 ms |
+| Combined on OF SR (above) | 38.21 | 33.56 | 38.41 | 0.413 | +0.25 ms | +1.29 ms |
+
+- On a film nothing beats Optical Flow raw at Auto by more than 0.1 dB, for up to six times its cost;
+  at x4 nothing beats it at all. On the synthetic scenes, measuring the whole picture halves the error
+  and follows the fine bars (0.020 px against 5.93), where the finer grids and the slow preset do
+  worse than the default (the slow preset 2.18 px along the edges against 0.31).
+- The Combined stays below Optical Flow raw at every size: it was better than the cleaned vectors it
+  was built on, which is what the frame generation branch measured it against.
+- The blur DLSS SR's flow frame takes moves a picture made by 0.02 dB at most: the measurement
+  shared with DLSS SR keeps it.
+
 ## 2. The generators
 
 ### x2, the film at 1080p and at 4K, Optical Flow raw for those that take vectors
