@@ -1,0 +1,396 @@
+/*
+ * (C) 2026 see Authors.txt
+ *
+ * This file is part of MPC-BE.
+ *
+ * MPC-BE is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * MPC-BE is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+#include "stdafx.h"
+#include <format>
+#include <dxgi.h>
+#include "../../Helper.h"
+#include "../../DLSS/NgxRuntime.h"
+#include "VfgGenerator.h"
+
+namespace {
+
+constexpr int kMemDevice = 2, kMemArray = 3;   // CUmemorytype
+constexpr int kNotReady = 600;                                 // CUDA_ERROR_NOT_READY
+
+bool HasRuntime(const std::wstring& dir)
+{
+	return !dir.empty()
+		&& GetFileAttributesW((dir + L"\\NVVideoEffects.dll").c_str()) != INVALID_FILE_ATTRIBUTES
+		&& GetFileAttributesW((dir + L"\\nvVFXVideoFrameGeneration.dll").c_str()) != INVALID_FILE_ATTRIBUTES;
+}
+
+std::wstring Environment(const wchar_t* name)
+{
+	wchar_t value[MAX_PATH] = {};
+	const DWORD n = GetEnvironmentVariableW(name, value, (DWORD)std::size(value));
+	std::wstring s = (n && n < std::size(value)) ? std::wstring(value) : std::wstring();
+	while (!s.empty() && (s.back() == L'\\' || s.back() == L'/')) {
+		s.pop_back();
+	}
+	return s;
+}
+
+} // namespace
+
+// MPCVR_VFX_DIR, for the measuring tools, names a folder of its own; then the folder
+// nvidia-vfx beside the filter; then where NVIDIA's installer put the runtime.
+std::wstring CVfgGenerator::FindRuntime()
+{
+	for (const std::wstring& dir : { Environment(L"MPCVR_VFX_DIR"), NgxRuntime::ModuleDir() + L"\\nvidia-vfx",
+			Environment(L"NV_VIDEO_EFFECTS_PATH") }) {
+		if (HasRuntime(dir)) {
+			return dir;
+		}
+	}
+	return {};
+}
+
+bool CVfgGenerator::Cu(CUresult r, const char* what)
+{
+	if (r != 0) {
+		m_status = std::format(L"CUDA {}: error {}", (const wchar_t*)CA2W(what), r);
+		DLog(L"CVfgGenerator : {}", m_status);
+	}
+	return r == 0;
+}
+
+bool CVfgGenerator::Cv(int r, const char* what)
+{
+	if (r != 0) {
+		m_status = std::format(L"VFX {}: error {} ({})", (const wchar_t*)CA2W(what), r,
+			errorString ? (const wchar_t*)CA2W(errorString(r)) : L"");
+		DLog(L"CVfgGenerator : {}", m_status);
+	}
+	return r == 0;
+}
+
+bool CVfgGenerator::Load(const std::wstring& dir)
+{
+	if (m_bLoaded) {
+		return true;
+	}
+	m_hCuda = LoadLibraryExW(L"nvcuda.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+	if (!m_hCuda) {
+		m_status = L"no CUDA driver (nvcuda.dll)";
+		return false;
+	}
+	// By their full paths, the folder searched for what each needs (the CUDA runtime, NPP).
+	const wchar_t* names[] = { L"cudart64_12.dll", L"NVCVImage.dll", L"nvngxruntime.dll", L"NVVideoEffects.dll", L"nvVFXVideoFrameGeneration.dll" };
+	for (size_t i = 0; i < std::size(names); i++) {
+		const std::wstring path = dir + L"\\" + names[i];
+		m_hModules[i] = LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+		if (!m_hModules[i]) {
+			m_status = std::format(L"{} not loaded from the runtime's folder (error {})", names[i], GetLastError());
+			return false;
+		}
+	}
+	HMODULE image = m_hModules[1], core = m_hModules[3];
+	const bool ok = Bind(m_hCuda, "cuInit", cuInit) && Bind(m_hCuda, "cuD3D11GetDevice", cuD3D11GetDevice)
+		&& Bind(m_hCuda, "cuDevicePrimaryCtxRetain", cuDevicePrimaryCtxRetain) && Bind(m_hCuda, "cuDevicePrimaryCtxRelease_v2", cuDevicePrimaryCtxRelease)
+		&& Bind(m_hCuda, "cuCtxPushCurrent_v2", cuCtxPushCurrent) && Bind(m_hCuda, "cuCtxPopCurrent_v2", cuCtxPopCurrent)
+		&& Bind(m_hCuda, "cuMemAlloc_v2", cuMemAlloc) && Bind(m_hCuda, "cuMemFree_v2", cuMemFree)
+		&& Bind(m_hCuda, "cuMemcpy2DAsync_v2", cuMemcpy2DAsync)
+		&& Bind(m_hCuda, "cuStreamCreate", cuStreamCreate) && Bind(m_hCuda, "cuStreamDestroy_v2", cuStreamDestroy)
+		&& Bind(m_hCuda, "cuEventCreate", cuEventCreate) && Bind(m_hCuda, "cuEventRecord", cuEventRecord)
+		&& Bind(m_hCuda, "cuEventQuery", cuEventQuery) && Bind(m_hCuda, "cuEventElapsedTime", cuEventElapsedTime)
+		&& Bind(m_hCuda, "cuEventDestroy_v2", cuEventDestroy)
+		&& Bind(m_hCuda, "cuGraphicsD3D11RegisterResource", cuGraphicsD3D11RegisterResource)
+		&& Bind(m_hCuda, "cuGraphicsUnregisterResource", cuGraphicsUnregisterResource)
+		&& Bind(m_hCuda, "cuGraphicsMapResources", cuGraphicsMapResources)
+		&& Bind(m_hCuda, "cuGraphicsUnmapResources", cuGraphicsUnmapResources)
+		&& Bind(m_hCuda, "cuGraphicsSubResourceGetMappedArray", cuGraphicsSubResourceGetMappedArray)
+		&& Bind(core, "NvVFX_GetVersion", vfxGetVersion) && Bind(core, "NvVFX_CreateEffect", vfxCreate)
+		&& Bind(core, "NvVFX_DestroyEffect", vfxDestroy) && Bind(core, "NvVFX_SetU32", vfxSetU32)
+		&& Bind(core, "NvVFX_SetF32", vfxSetF32) && Bind(core, "NvVFX_SetImage", vfxSetImage)
+		&& Bind(core, "NvVFX_SetCudaStream", vfxSetStream) && Bind(core, "NvVFX_Load", vfxLoad) && Bind(core, "NvVFX_Run", vfxRun)
+		&& Bind(image, "NvCVImage_Create", imageCreate) && Bind(image, "NvCVImage_Destroy", imageDestroy)
+		&& Bind(image, "NvCVImage_Init", imageInit) && Bind(image, "NvCVImage_FromD3DFormat", imageFromD3D)
+		&& Bind(image, "NvCV_GetErrorStringFromCode", errorString);
+	if (!ok) {
+		m_status = L"an entry point is missing from the CUDA driver or the Video Effects runtime";
+		return false;
+	}
+	m_bLoaded = true;
+	return true;
+}
+
+bool CVfgGenerator::Init(ID3D11Device* pDevice)
+{
+#ifndef _WIN64
+	UNREFERENCED_PARAMETER(pDevice);
+	m_status = L"64-bit only";
+	return false;
+#else
+	if (m_ctx) {
+		return true;
+	}
+	const std::wstring dir = FindRuntime();
+	if (dir.empty()) {
+		m_status = L"its runtime is not installed (a folder nvidia-vfx beside the filter)";
+		return false;
+	}
+	if (!pDevice || !Load(dir)) {
+		Release();
+		return false;
+	}
+	CComPtr<IDXGIDevice> pDxgi;
+	CComPtr<IDXGIAdapter> pAdapter;
+	if (FAILED(pDevice->QueryInterface(IID_PPV_ARGS(&pDxgi))) || FAILED(pDxgi->GetAdapter(&pAdapter))) {
+		m_status = L"the adapter of the Direct3D 11 device";
+		Release();
+		return false;
+	}
+	// CUDA on the GPU the renderer draws on, in its primary context.
+	if (!Cu(cuInit(0), "cuInit") || !Cu(cuD3D11GetDevice(&m_device, pAdapter), "cuD3D11GetDevice")
+			|| !Cu(cuDevicePrimaryCtxRetain(&m_ctx, m_device), "cuDevicePrimaryCtxRetain")) {
+		m_ctx = nullptr;
+		Release();
+		return false;
+	}
+	bool ok = Cu(cuCtxPushCurrent(m_ctx), "cuCtxPushCurrent");
+	if (ok) {
+		ok = Cu(cuStreamCreate(&m_stream, 0), "cuStreamCreate") && Cu(cuEventCreate(&m_ev[0], 0), "cuEventCreate")
+			&& Cu(cuEventCreate(&m_ev[1], 0), "cuEventCreate");
+		CUcontext popped = nullptr;
+		cuCtxPopCurrent(&popped);
+	}
+	unsigned version = 0;
+	ok = ok && Cv(vfxGetVersion(&version), "NvVFX_GetVersion");
+	if (!ok) {
+		Release();
+		return false;
+	}
+	m_status = std::format(L"Video Effects {}.{}.{}", version >> 24, (version >> 16) & 0xFF, (version >> 8) & 0xFF);
+	return true;
+#endif
+}
+
+void CVfgGenerator::ReleaseEffect()
+{
+	if (m_ctx) {
+		cuCtxPushCurrent(m_ctx);
+	}
+	if (m_effect) {
+		vfxDestroy(m_effect);
+		m_effect = nullptr;
+	}
+	for (void*& img : m_image) {
+		if (img) {
+			imageDestroy(img);
+			img = nullptr;
+		}
+	}
+	for (CUdeviceptr& d : m_buf) {
+		if (d) {
+			cuMemFree(d);
+			d = 0;
+		}
+	}
+	if (m_ctx) {
+		CUcontext popped = nullptr;
+		cuCtxPopCurrent(&popped);
+	}
+	m_w = m_h = 0;
+	m_format = DXGI_FORMAT_UNKNOWN;
+}
+
+void CVfgGenerator::Unregister()
+{
+	if (m_ctx && !m_registered.empty()) {
+		cuCtxPushCurrent(m_ctx);
+		for (auto& [tex, res] : m_registered) {
+			cuGraphicsUnregisterResource(res);
+		}
+		CUcontext popped = nullptr;
+		cuCtxPopCurrent(&popped);
+	}
+	m_registered.clear();
+}
+
+void CVfgGenerator::Release()
+{
+	if (m_bLoaded) {
+		Unregister();
+		ReleaseEffect();
+		if (m_ctx) {
+			cuCtxPushCurrent(m_ctx);
+			for (CUevent& e : m_ev) {
+				if (e) {
+					cuEventDestroy(e);
+					e = nullptr;
+				}
+			}
+			if (m_stream) {
+				cuStreamDestroy(m_stream);
+				m_stream = nullptr;
+			}
+			CUcontext popped = nullptr;
+			cuCtxPopCurrent(&popped);
+			cuDevicePrimaryCtxRelease(m_device);
+			m_ctx = nullptr;
+		}
+	}
+	m_registered.clear();
+	m_bTimed = false;
+	// The modules stay loaded: NVIDIA's runtime does not take being unloaded and loaded again
+	// in one process well, and a second Init finds them where they are.
+}
+
+bool CVfgGenerator::Ensure(const UINT w, const UINT h, const DXGI_FORMAT format, const unsigned mode)
+{
+	if (!m_ctx) {
+		return false;
+	}
+	if (m_effect && w == m_w && h == m_h && format == m_format && mode == m_mode) {
+		return true;
+	}
+	ReleaseEffect();
+	int pixelFormat = 0, componentType = 0;
+	unsigned char layout = 0;
+	if (format == DXGI_FORMAT_R10G10B10A2_UNORM) {
+		// RGB10A2 in a 32-bit word, which the SDK's FromD3DFormat does not know: the codes
+		// Veyra found the SDK takes (pixel format 13, component type 11, interleaved).
+		pixelFormat = 13;
+		componentType = 11;
+	} else if (!Cv(imageFromD3D(format, &pixelFormat, &componentType, &layout), "NvCVImage_FromD3DFormat")) {
+		return false;
+	}
+	if (!Cu(cuCtxPushCurrent(m_ctx), "cuCtxPushCurrent")) {
+		return false;
+	}
+	const size_t bytes = 4 * (size_t)w * h;
+	bool ok = true;
+	for (int i = 0; i < 3 && ok; i++) {
+		ok = Cu(cuMemAlloc(&m_buf[i], bytes), "cuMemAlloc")
+			&& Cv(imageCreate(1, 1, pixelFormat, componentType, layout, 0, 1, &m_image[i]), "NvCVImage_Create")
+			&& Cv(imageInit(m_image[i], w, h, 4 * w, (void*)m_buf[i], pixelFormat, componentType, layout, 1), "NvCVImage_Init");
+	}
+	LARGE_INTEGER start = {}, end = {}, frequency = {};
+	QueryPerformanceCounter(&start);
+	ok = ok && Cv(vfxCreate("VideoFrameGeneration", &m_effect), "NvVFX_CreateEffect")
+		&& Cv(vfxSetStream(m_effect, "CudaStream", m_stream), "CudaStream")
+		&& Cv(vfxSetU32(m_effect, "InputWidth", w), "InputWidth") && Cv(vfxSetU32(m_effect, "InputHeight", h), "InputHeight")
+		&& Cv(vfxSetU32(m_effect, "Mode", mode), "Mode")
+		&& Cv(vfxSetU32(m_effect, "AutomaticShotChangeDetectionEnabled", 0), "AutomaticShotChangeDetectionEnabled")
+		&& Cv(vfxSetImage(m_effect, "SrcImage0", m_image[0]), "SrcImage0") && Cv(vfxSetImage(m_effect, "SrcImage1", m_image[1]), "SrcImage1")
+		&& Cv(vfxLoad(m_effect), "NvVFX_Load")
+		&& Cv(vfxSetImage(m_effect, "DstImage0", m_image[2]), "DstImage0");
+	QueryPerformanceCounter(&end);
+	QueryPerformanceFrequency(&frequency);
+	m_loadMs = (double)(end.QuadPart - start.QuadPart) * 1000.0 / (double)frequency.QuadPart;
+	CUcontext popped = nullptr;
+	cuCtxPopCurrent(&popped);
+	if (!ok) {
+		ReleaseEffect();
+		return false;
+	}
+	m_w = w;
+	m_h = h;
+	m_format = format;
+	m_mode = mode;
+	return true;
+}
+
+CVfgGenerator::CUgraphicsResource CVfgGenerator::Registered(ID3D11Texture2D* pTexture)
+{
+	const auto it = m_registered.find(pTexture);
+	if (it != m_registered.end()) {
+		return it->second;
+	}
+	CUgraphicsResource res = nullptr;
+	if (!Cu(cuGraphicsD3D11RegisterResource(&res, pTexture, 0), "cuGraphicsD3D11RegisterResource")) {
+		return nullptr;
+	}
+	m_registered[pTexture] = res;
+	return res;
+}
+
+bool CVfgGenerator::Make(ID3D11DeviceContext* pContext, ID3D11Texture2D* pBefore, ID3D11Texture2D* pNow, const bool bNewPair,
+	const bool bShotChange, const float t, ID3D11Texture2D* pOut)
+{
+	if (!m_effect || !pBefore || !pNow || !pOut || !(t > 0.0f && t < 1.0f)) {
+		return false;
+	}
+	// What Direct3D 11 was asked to do with the textures goes to the GPU first: the map waits
+	// for it there, and must find it submitted.
+	pContext->Flush();
+	if (!Cu(cuCtxPushCurrent(m_ctx), "cuCtxPushCurrent")) {
+		return false;
+	}
+	CUgraphicsResource res[3] = { Registered(pBefore), Registered(pNow), Registered(pOut) };
+	bool ok = res[0] && res[1] && res[2] && Cu(cuGraphicsMapResources(3, res, m_stream), "cuGraphicsMapResources");
+	const bool bMapped = ok;
+	CUarray arrays[3] = {};
+	for (int i = 0; i < 3 && ok; i++) {
+		ok = Cu(cuGraphicsSubResourceGetMappedArray(&arrays[i], res[i], 0, 0), "cuGraphicsSubResourceGetMappedArray");
+	}
+	const auto Copy = [&](CUarray from, CUdeviceptr fromBuf, CUarray to, CUdeviceptr toBuf, const char* what) {
+		CUDA_MEMCPY2D c = {};
+		c.srcMemoryType = from ? kMemArray : kMemDevice;
+		c.srcArray = from;
+		c.srcDevice = fromBuf;
+		c.srcPitch = 4 * (size_t)m_w;
+		c.dstMemoryType = to ? kMemArray : kMemDevice;
+		c.dstArray = to;
+		c.dstDevice = toBuf;
+		c.dstPitch = 4 * (size_t)m_w;
+		c.WidthInBytes = 4 * (size_t)m_w;
+		c.Height = m_h;
+		return Cu(cuMemcpy2DAsync(&c, m_stream), what);
+	};
+	if (ok && bNewPair) {
+		ok = Copy(arrays[0], 0, nullptr, m_buf[0], "cuMemcpy2DAsync before") && Copy(arrays[1], 0, nullptr, m_buf[1], "cuMemcpy2DAsync now");
+	}
+	// The instant itself, with no multiplier: any t, not only a fraction of a few.
+	ok = ok && Cu(cuEventRecord(m_ev[0], m_stream), "cuEventRecord")
+		&& Cv(vfxSetU32(m_effect, "FrameMultiplier", 0), "FrameMultiplier") && Cv(vfxSetF32(m_effect, "Timestep", t), "Timestep")
+		&& Cv(vfxSetU32(m_effect, "ShotChange", bShotChange ? 1u : 0u), "ShotChange")
+		&& Cv(vfxRun(m_effect, 1), "NvVFX_Run")
+		&& Cu(cuEventRecord(m_ev[1], m_stream), "cuEventRecord")
+		&& Copy(nullptr, m_buf[2], arrays[2], 0, "cuMemcpy2DAsync made");
+	if (bMapped) {
+		Cu(cuGraphicsUnmapResources(3, res, m_stream), "cuGraphicsUnmapResources");
+	}
+	CUcontext popped = nullptr;
+	cuCtxPopCurrent(&popped);
+	m_bTimed = ok;
+	return ok;
+}
+
+double CVfgGenerator::ReadMs()
+{
+	if (!m_bTimed || !m_ctx) {
+		return -1;
+	}
+	cuCtxPushCurrent(m_ctx);
+	double ms = -1;
+	const CUresult r = cuEventQuery(m_ev[1]);
+	if (r != kNotReady) {
+		float elapsed = 0;
+		if (r == 0 && cuEventElapsedTime(&elapsed, m_ev[0], m_ev[1]) == 0) {
+			ms = elapsed;
+		}
+		m_bTimed = false;
+	}
+	CUcontext popped = nullptr;
+	cuCtxPopCurrent(&popped);
+	return ms;
+}

@@ -61,8 +61,94 @@ HRESULT ReadTiming(ID3D11DeviceContext* pContext, CComPtr<ID3D11Query> (&q)[3], 
 
 } // namespace
 
+void CFrameMaker::SetGenerator(const Generator generator)
+{
+	if (generator == m_wanted) {
+		return;
+	}
+	m_wanted = generator;
+	if (generator != Generator::Vfg) {
+		StopVfg();
+		m_Vfg.Release();
+		m_vfgState.store(kVfgNone);
+	}
+	// Another generator, another cost: its times start again.
+	m_madeCount = m_madeNext = 0;
+}
+
+std::wstring CFrameMaker::VfgStatus() const
+{
+	switch (m_vfgState.load()) {
+	case kVfgLoading: return L"loading its model";
+	case kVfgReady:   return m_Vfg.Status() + L", medium";
+	case kVfgFailed:  return m_Vfg.Status();
+	default:          return {};
+	}
+}
+
+// VFG's runtime and model, loaded on a thread of their own: the model alone takes some 220 ms
+// (tools/dlssnr_probe --tfgport, RTX 4060), five pictures of a film. Nothing of Direct3D's
+// context is touched there, only the device's adapter and CUDA.
+void CFrameMaker::StartVfg()
+{
+	if (m_vfgState.load() != kVfgNone || !m_pDevice || !m_pictures[0].pTexture) {
+		return;
+	}
+	const DXGI_FORMAT format = m_format;
+	if (format != DXGI_FORMAT_B8G8R8A8_UNORM && format != DXGI_FORMAT_R8G8B8A8_UNORM && format != DXGI_FORMAT_R10G10B10A2_UNORM) {
+		m_vfgState.store(kVfgFailed);
+		return;
+	}
+	if (m_vfgThread.joinable()) {
+		m_vfgThread.join();
+	}
+	m_vfgState.store(kVfgLoading);
+	CComPtr<ID3D11Device> pDevice = m_pDevice;
+	const UINT w = Width(), h = Height();
+	m_vfgThread = std::thread([this, pDevice, w, h, format]() {
+		const bool ok = m_Vfg.Init(pDevice) && m_Vfg.Ensure(w, h, format, CVfgGenerator::Medium);
+		m_vfgState.store(ok ? kVfgReady : kVfgFailed);
+	});
+}
+
+// Its pictures let go of, before the textures they are go: another size, another device.
+void CFrameMaker::StopVfg()
+{
+	if (m_vfgThread.joinable()) {
+		m_vfgThread.join();
+	}
+	m_Vfg.Unregister();
+	for (auto& t : m_vfgOut) {
+		t.Release();
+	}
+	std::fill(std::begin(m_madeByVfg), std::end(m_madeByVfg), false);
+	m_vfgPair = 0;
+	m_bVfgTimed = false;
+	m_bVfgCounted = false;
+	if (m_vfgState.load() != kVfgFailed) {
+		m_vfgState.store(kVfgNone);   // made again for the next size at the next Prepare
+	}
+}
+
+bool CFrameMaker::MakeVfg(ID3D11DeviceContext* pContext, const float t, const int index)
+{
+	if (!m_vfgOut[index].pTexture && FAILED(m_vfgOut[index].Create(m_pDevice, m_format, Width(), Height(), Tex2D_DefaultShader))) {
+		return false;
+	}
+	if (!m_Vfg.Make(pContext, BeforeTexture(), LastTexture(), m_vfgPair != m_pair, false, t, m_vfgOut[index].pTexture)) {
+		return false;
+	}
+	m_vfgPair = m_pair;
+	m_bVfgTimed = true;
+	m_motion = Motion::Vfg;
+	return true;
+}
+
 void CFrameMaker::Release()
 {
+	StopVfg();
+	m_Vfg.Release();
+	m_vfgState.store(kVfgNone);
 	Reset();
 	m_Synth.Release();
 	m_PairFlow.Release();
@@ -110,6 +196,7 @@ bool CFrameMaker::Take(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, ID3
 	const UINT w = (UINT)rect.Width(), h = (UINT)rect.Height();
 	if (rect != m_rect || m_format != bb.Format || !m_pictures[1].pTexture) {
 		// Another size, another place: nothing before it to compare with or make from.
+		StopVfg();
 		m_rect = rect;
 		m_format = bb.Format;
 		Reset();
@@ -141,6 +228,9 @@ bool CFrameMaker::Prepare(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, 
 	ID3D11SamplerState* pSamplerPoint, ID3D11SamplerState* pSamplerLinear)
 {
 	if (m_bReady) {
+		if (m_wanted == Generator::Vfg) {
+			StartVfg();   // asked for once EchoFG was ready, or another size
+		}
 		return true;
 	}
 	if (m_bFailed || !m_pictures[0].pTexture) {
@@ -177,6 +267,9 @@ bool CFrameMaker::Prepare(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, 
 		return false;
 	}
 	m_bReady = true;
+	if (m_wanted == Generator::Vfg) {
+		StartVfg();
+	}
 	return true;
 }
 
@@ -223,6 +316,12 @@ bool CFrameMaker::Make(ID3D11DeviceContext* pContext, const float t, const int i
 	if (!m_bReady || !HavePair() || index < 0 || index >= kMaxMade) {
 		return false;
 	}
+	// VFG once its model is loaded, timed by CUDA's events; EchoFG until then, and if it fails.
+	if (m_wanted == Generator::Vfg && VfgReady() && MakeVfg(pContext, t, index)) {
+		m_madeByVfg[index] = true;
+		return true;
+	}
+	m_madeByVfg[index] = false;
 	if (!m_madeUav[index]) {
 		const D3D11_TEXTURE2D_DESC& d = m_made[0].desc;
 		if (FAILED(m_made[index].Create(m_pDevice, d.Format, d.Width, d.Height, Tex2D_DefaultShaderRTargetUAV))
@@ -268,7 +367,7 @@ bool CFrameMaker::Make(ID3D11DeviceContext* pContext, const float t, const int i
 // a guess held at the longest made none at all, never to learn again.
 double CFrameMaker::MadeMs() const
 {
-	if (m_madeCount <= 0) {
+	if (m_madeCount <= 0 || VfgUncounted()) {
 		return 2.0 + 4.0 * m_rect.Width() * m_rect.Height() / 1e6;
 	}
 	const double probe = ProbeMs();
@@ -316,7 +415,21 @@ double CFrameMaker::ReadTimes(ID3D11DeviceContext* pContext)
 {
 	// The made picture's first, with the probe as it stood: then the probe's.
 	double made = -1;
-	if (m_bTimingPending) {
+	if (m_bVfgTimed) {
+		const double ms = m_Vfg.ReadMs();
+		if (ms >= 0) {
+			m_bVfgTimed = false;
+			if (!m_bVfgCounted) {
+				m_madeCount = m_madeNext = 0;   // EchoFG's times said nothing of VFG's
+				m_bVfgCounted = true;
+			}
+			m_madeMs[m_madeNext] = (float)std::clamp(ms, 0.5, 100.0);
+			m_madeProbe[m_madeNext] = (float)ProbeMs();
+			m_madeNext = (m_madeNext + 1) % (int)std::size(m_madeMs);
+			m_madeCount = std::min(m_madeCount + 1, (int)std::size(m_madeMs));
+			made = ms;
+		}
+	} else if (m_bTimingPending) {
 		double ms = 0;
 		const HRESULT hr = ReadTiming(pContext, m_pTiming, ms);
 		if (hr != S_FALSE) {

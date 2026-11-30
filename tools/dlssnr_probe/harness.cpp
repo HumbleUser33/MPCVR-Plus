@@ -1028,6 +1028,7 @@ static int RunOracle(ID3D11Device* dev, ID3D11DeviceContext* ctx, CDlssNR& dlss,
 #include "fgmotion_suite.inl"
 #include "fggen_suite.inl"
 #include "motionshare_suite.inl"
+#include "fgport_suite.inl"
 
 int wmain(int argc, wchar_t** argv)
 {
@@ -1177,6 +1178,7 @@ int wmain(int argc, wchar_t** argv)
 	const bool temporalFgMotion = hasArg(L"--tfgmotion");       // every source of motion for frame generation, against the truth
 	const bool temporalFgGen = hasArg(L"--tfggen");             // every frame generator on a film, against the truth
 	const bool temporalMotionShare = hasArg(L"--tmotionshare"); // the motion measured once for everyone, against each one's own
+	const bool temporalFgPort = hasArg(L"--tfgport");           // the filter's NVIDIA VFG against the bench's
 	std::wstring fgGens, fgSource = L"sr";   // --fggens a,b,c: which generators (all found); --fgsource: the vectors they are given
 	int fgSize = 1080, fgStep = 2, fgVfgMode = 1;   // --fgsize 1080|2160, --fgstep 2|4, --fgvfgmode 0|1|2
 	int fgSave = 0;                                 // --fgsave N: the pictures made for the first N pairs, as BMP
@@ -1255,7 +1257,7 @@ int wmain(int argc, wchar_t** argv)
 		temporalStabBench, temporalUpscale, temporalUpscaleCost, temporalChroma, temporalSharpen, temporalClean, temporalMpvPort,
 		temporalDownPort, temporalDownscale, temporalDither, temporalToneMap, temporalHdrCurve, temporalHdrTune, temporalSR, temporalSRQuality, temporalSRStill, temporalSRPort,
 		temporalPipeline, temporalNRScale, temporalSRClip, temporalSRCut, temporalCutScan, temporalAutoMask, temporalLogo,
-		temporalCadence, temporalCadenceCut, temporalCadenceMade, temporalEchoPerf, temporalFgMotion, temporalFgGen, temporalMotionShare };
+		temporalCadence, temporalCadenceCut, temporalCadenceMade, temporalEchoPerf, temporalFgMotion, temporalFgGen, temporalMotionShare, temporalFgPort };
 	if (std::count(std::begin(suites), std::end(suites), true) > 1) {
 		Head("Result");
 		printf("  more than one suite named: the harness runs one a call, give each its own\n");
@@ -1267,7 +1269,7 @@ int wmain(int argc, wchar_t** argv)
 	if (temporal || temporalOracle || temporalEffect || temporalFlow
 			|| temporalStab || temporalStabPort || temporalStabBench || temporalUpscale || temporalUpscaleCost || temporalChroma || temporalSharpen || temporalClean || temporalMpvPort || temporalDownPort || temporalDownscale || temporalDither || temporalToneMap || temporalHdrCurve || temporalHdrTune || temporalSR || temporalSRQuality || temporalSRStill || temporalSRPort || temporalPipeline || temporalNRScale || temporalSRClip || temporalSRCut || temporalCutScan || temporalAutoMask || temporalLogo
 			|| temporalCadence || temporalCadenceCut || temporalCadenceMade || temporalEchoPerf || temporalFgMotion || temporalFgGen
-			|| temporalMotionShare) {
+			|| temporalMotionShare || temporalFgPort) {
 		int srRefs = 0;   // --srrefs N: only the first N references
 		for (int i = 1; i + 1 < argc; i++) {
 			if (!wcscmp(argv[i], L"--srrefs")) {
@@ -1280,6 +1282,7 @@ int wmain(int argc, wchar_t** argv)
 			: temporalEchoPerf ? temporal::RunEchoPerf(dev, ctx, temporalImage.c_str(), echoRuns, echoTriplet.c_str(), hasArg(L"--hdr"))
 			: temporalFgMotion ? temporal::RunFgMotion(dev, ctx, hasArg(L"--fgfilmonly"))
 			: temporalMotionShare ? temporal::RunMotionShare(dev, ctx)
+			: temporalFgPort ? temporal::RunFgPort(dev, ctx)
 			: temporalFgGen ? temporal::RunFgGen(dev, ctx, fgGens, fgSize, fgStep, fgSource, (unsigned)fgVfgMode, fgSave, fgAt, hasArg(L"--fghdr"), fgMotionAt)
 			: temporalLogo ? temporal::RunLogo(dev, ctx, hasArg(L"--real") ? 2 : hasArg(L"--study") ? 1 : 0, logoFilm.c_str())
 			: temporalAutoMask ? temporal::RunAutoMask(dev, ctx, dlss, autoMaskClip.c_str(), autoMaskSkin)

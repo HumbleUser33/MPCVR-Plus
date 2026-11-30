@@ -91,6 +91,7 @@
     <ClCompile Include="Cadence\SceneCut.cpp" />
     <ClCompile Include="Motion\MotionStage.cpp" />
     <ClCompile Include="FrameGen\FrameMaker.cpp" />
+    <ClCompile Include="FrameGen\vfg\VfgGenerator.cpp" />
     <ClCompile Include="FrameGen\echo\EchoFlow.cpp" />
     <ClCompile Include="FrameGen\echo\EchoSynth11.cpp" />
     <ClCompile Include="DX11VideoProcessorCadence.cpp" />
@@ -147,6 +148,7 @@
     <ClInclude Include="Cadence\SceneCut.h" />
     <ClInclude Include="Motion\MotionStage.h" />
     <ClInclude Include="FrameGen\FrameMaker.h" />
+    <ClInclude Include="FrameGen\vfg\VfgGenerator.h" />
     <ClInclude Include="FrameGen\echo\EchoFlow.h" />
     <ClInclude Include="FrameGen\echo\EchoSynth11.h" />
     <ClInclude Include="DLSS\NgxRuntime.h" />

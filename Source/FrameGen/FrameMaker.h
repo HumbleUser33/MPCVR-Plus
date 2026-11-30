@@ -23,19 +23,25 @@
 #include <atlbase.h>
 #include <atltypes.h>
 #include <d3d11.h>
+#include <atomic>
 #include <string>
+#include <thread>
 #include "DX11Helper.h"
 #include "Motion/MotionStage.h"
 #include "FrameGen/echo/EchoFlow.h"
 #include "FrameGen/echo/EchoSynth11.h"
+#include "FrameGen/vfg/VfgGenerator.h"
 
 // CFrameMaker: the pictures made between two drawn ones, whatever they are made for -- a
 // cadence slip no scene cut came in time for, now; the frame generation, next.
 //
 // It keeps the video area of the last two finished pictures, copied out of the back buffer
 // before anything is drawn over them (the back buffer is not a texture a shader may read),
-// and makes the picture at any instant t between them: EchoFG (CEchoSynth11, the frame
-// generation branch's port of EchoStorm's OwnSynth). Its motion is the renderer's motion
+// and makes the picture at any instant t between them: NVIDIA's VFG where it is asked for and
+// its runtime loads (CVfgGenerator, its own motion, the best pictures measured), or EchoFG
+// (CEchoSynth11, the frame generation branch's port of EchoStorm's OwnSynth) -- on any card,
+// and while VFG's model is still loading, which takes some 220 ms and is done on a thread of
+// its own so that the film does not stop for it. EchoFG's motion is the renderer's motion
 // stage's when that measured the picture (CMotionStage, the raw vectors, which a picture
 // made half way wants: the cleaning DLSS SR is given cost it 0.9 dB, FG_BENCH.md); or it is
 // measured here on the pair, once whatever the number of pictures made from it: NVIDIA
@@ -51,9 +57,18 @@ class CFrameMaker
 public:
 	static constexpr int kMaxMade = 8;       // pictures made between two drawn ones, at most
 	static constexpr float kWhiteNits = 203.0f;   // the SDR white an HDR picture is compared and made under
-	enum class Motion { None, Stage, OpticalFlow, EchoStorm };
+	enum class Motion { None, Stage, OpticalFlow, EchoStorm, Vfg };
+	enum class Generator { EchoFG, Vfg };
 
 	~CFrameMaker() { Release(); }
+
+	// Which makes the pictures: VFG is loaded at the next Prepare, and EchoFG makes them until
+	// it is ready, and for good where it cannot be (VfgStatus says why).
+	void SetGenerator(Generator generator);
+	Generator Wanted() const { return m_wanted; }
+	bool VfgReady() const { return m_vfgState.load() == kVfgReady; }
+	bool VfgLoading() const { return m_vfgState.load() == kVfgLoading; }
+	std::wstring VfgStatus() const;
 	void Release();
 	// The next picture follows nothing: a seek, another place, the slips back after a while.
 	void Reset();
@@ -87,14 +102,15 @@ public:
 	// caller has it; null, it is measured here on the pair, once. encoding: 0 SDR, 2 PQ.
 	// bTime: the GPU time of it measured, when no measurement is waiting to be read.
 	bool Make(ID3D11DeviceContext* pContext, float t, int index, ID3D11ShaderResourceView* pMotion, UINT encoding, bool bTime);
-	Tex2D_t& Made(int index) { return m_made[index]; }
+	Tex2D_t& Made(int index) { return m_madeByVfg[index] ? m_vfgOut[index] : m_made[index]; }
 	Motion LastMotion() const { return m_motion; }
 
 	// What a made picture costs the GPU now: the last five timed, each brought to the GPU's
 	// pace of the moment, and their median; until one has been timed, guessed from the size.
 	double MadeMs() const;
-	int TimedCount() const { return m_madeCount; }
-	bool TimingPending() const { return m_bTimingPending; }
+	// None counts until VFG's own first time, once it is ready: EchoFG's said nothing of it.
+	int TimedCount() const { return VfgUncounted() ? 0 : m_madeCount; }
+	bool TimingPending() const { return m_bTimingPending || m_bVfgTimed; }
 	// The GPU's pace: around work every picture has (the copy and the cut test), timed while
 	// made pictures may be wanted.
 	void BeginProbe(ID3D11Device* pDevice, ID3D11DeviceContext* pContext);
@@ -105,6 +121,21 @@ public:
 
 private:
 	bool MeasurePair(ID3D11DeviceContext* pContext, UINT encoding);
+	void StartVfg();
+	void StopVfg();
+	bool MakeVfg(ID3D11DeviceContext* pContext, float t, int index);
+
+	static constexpr int kVfgNone = 0, kVfgLoading = 1, kVfgReady = 2, kVfgFailed = 3;
+	Generator m_wanted = Generator::EchoFG;
+	CVfgGenerator m_Vfg;
+	std::thread m_vfgThread;
+	std::atomic<int> m_vfgState = kVfgNone;
+	Tex2D_t m_vfgOut[kMaxMade];         // its pictures, in the format of the two (no typed store asked)
+	bool m_madeByVfg[kMaxMade] = {};
+	uint64_t m_vfgPair = 0;             // the pair its buffers hold
+	bool m_bVfgTimed = false;           // the time waiting to be read is VFG's, from CUDA
+	bool m_bVfgCounted = false;         // and one of its times has been read since it was ready
+	bool VfgUncounted() const { return m_wanted == Generator::Vfg && m_vfgState.load() == kVfgReady && !m_bVfgCounted; }
 
 	CRect m_rect;
 	DXGI_FORMAT m_format = DXGI_FORMAT_UNKNOWN;

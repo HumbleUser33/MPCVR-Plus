@@ -59,6 +59,15 @@ bool NoCutFromEnvironment()
 	return GetEnvironmentVariableW(L"MPCVR_CADENCE_NOCUT", value, (DWORD)std::size(value)) && value[0] == L'1';
 }
 
+// MPCVR_MADE_GENERATOR=vfg: the made pictures by NVIDIA's VFG where its runtime is found, until
+// the frame generation's own setting chooses (test aid).
+CFrameMaker::Generator GeneratorFromEnvironment()
+{
+	wchar_t value[8] = {};
+	return GetEnvironmentVariableW(L"MPCVR_MADE_GENERATOR", value, (DWORD)std::size(value)) && !_wcsicmp(value, L"vfg")
+		? CFrameMaker::Generator::Vfg : CFrameMaker::Generator::EchoFG;
+}
+
 std::wstring DumpFolderFromEnvironment()
 {
 	wchar_t value[MAX_PATH] = {};
@@ -247,7 +256,11 @@ void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 
 	// What a made picture needs, made while the film plays and not when a slip needs it:
 	// creating it takes longer than the refresh the picture is for.
-	if (m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade && !m_FrameMaker.Ready() && !m_FrameMaker.Failed()) {
+	static const CFrameMaker::Generator s_generator = GeneratorFromEnvironment();
+	m_FrameMaker.SetGenerator(s_generator);
+	if (m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade && m_FrameMaker.Ready()) {
+		m_FrameMaker.Prepare(m_pDevice, m_pDeviceContext, m_pVSimpleInputLayout, m_pVS_Simple, m_pSamplerPoint, m_pSamplerLinear);   // VFG, once asked for
+	} else if (m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade && !m_FrameMaker.Failed()) {
 		if (m_FrameMaker.Prepare(m_pDevice, m_pDeviceContext, m_pVSimpleInputLayout, m_pVS_Simple, m_pSamplerPoint, m_pSamplerLinear)) {
 			m_cadenceMadeRt = 0;
 		} else {

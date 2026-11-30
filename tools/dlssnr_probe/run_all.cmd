@@ -71,6 +71,9 @@ REM The cadence slips: the schedule against a simulated screen, and the picture 
 REM a slip no cut came in time for, against EchoStorm's own where its code is at hand.
 CALL :Run "the cadence slips' schedule"        "dlssnr_harness.exe --tcadence --nonr"
 CALL :Run "the picture made for a cadence slip" "dlssnr_harness.exe --tcadencemade --nonr --timage" "%REF%"
+REM NVIDIA VFG as the filter runs it, its textures handed to CUDA, against the bench's: the
+REM same picture to the bit, its model's loading and its GPU time (where its runtime is).
+CALL :Run "the filter's VFG against the bench's" "dlssnr_harness.exe --tfgport --nonr"
 CALL :Run "video processor rebuild"            "vp_rebuild_test.exe"
 CALL :Run "the generated 4:4:4 chroma pass"    "shader444_test.exe"
 CALL :Run "playback, 10 s"                     "playback_test.exe --seconds 10"

@@ -433,7 +433,13 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 					m_FrameMaker.Width(), m_FrameMaker.Height());
 				ms = m_FrameMaker.MadeMs();
 			}
-			Line(L"    EchoFG", text, ms, false);
+			// Asked for VFG: EchoFG until its model is loaded, and for good where it cannot be.
+			const bool bVfg = m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg && m_FrameMaker.VfgReady();
+			if (m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg && !bVfg) {
+				const std::wstring why = m_FrameMaker.VfgStatus();
+				text += std::format(L"; VFG {}", why.empty() ? std::wstring(L"not started") : why);
+			}
+			Line(bVfg ? L"    VFG" : L"    EchoFG", text, ms, false);
 		}
 	}
 
