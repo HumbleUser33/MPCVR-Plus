@@ -366,7 +366,7 @@ BEGIN
     COMBOBOX        IDC_FRAMEGEN_CAP,60,68,44,120,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     LTEXT           "pictures a second",IDC_STATIC_FRAMEGEN_CAP,108,70,114,8
     LTEXT           "",IDC_FRAMEGEN_STATUS,14,88,208,18
-    LTEXT           "Nothing is made across a change of shot, nor on a screen at the film's own rate. With it on, no 60Hz hiccup is left to place: the Presentation tab's two boxes have nothing to do.",IDC_STATIC_FRAMEGEN_NOTE,14,108,208,32
+    LTEXT           "Nothing is made across a change of shot. A player's display mode at the film's own rate is raised: 24 fps gets 120Hz. With it on, no hiccup is left to place: the Presentation tab's two boxes have nothing to do.",IDC_STATIC_FRAMEGEN_NOTE,14,108,208,32
     GROUPBOX        "Motion vectors",IDC_MOTION_GROUP,235,16,218,158
     LTEXT           "Optical Flow resolution",IDC_STATIC_FLOW_DIVIDER,242,30,204,8
     CONTROL         "",IDC_SLIDER10,"msctls_trackbar32",WS_TABSTOP | 0x400,242,40,160,14

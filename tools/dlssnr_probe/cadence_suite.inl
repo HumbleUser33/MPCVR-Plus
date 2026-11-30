@@ -28,6 +28,7 @@
 #include "FrameGen/echo/EchoFlow.h"
 #include "FrameGen/echo/EchoSynth11.h"
 #include "FrameGen/FrameMaker.h"
+#include "FrameGen/ScreenRate.h"
 
 #ifdef HAVE_ECHOSTORM
 #include <d3d12.h>
@@ -589,6 +590,49 @@ static int RunCadence()
 		const CadenceResult r = RunSchedule(w.frameMs, w.periodMs, CS::CadenceSlipsOnCut, none, (int)(60000.0 / w.frameMs), w.ppm);
 		Out("  %-50s %u of %u pictures watched\n", w.name, r.watched, r.later);
 		Check(w.bWanted ? r.later > 0 && r.watched == r.later : r.watched == 0, w.name);
+	}
+
+	// The display mode a player asks for at the film's own rate, which the frame generation
+	// would have nothing to make on, and the one the renderer gives it (ScreenRate::Pick): of
+	// the rates a 4K television offers, and of a monitor's. A whole number of refreshes a
+	// picture first, then the most held, then the slower screen; a mode that leaves something
+	// to make is the player's.
+	{
+		const int tv[] = { 23, 24, 25, 29, 30, 50, 59, 60, 100, 119, 120 };
+		const int monitor[] = { 24, 60, 144 };
+		const int noMultiple[] = { 24, 60 };
+		const int alone[] = { 24 };
+		const double f24 = 24000.0 / 1001.0, f30 = 30000.0 / 1001.0, f60 = 60000.0 / 1001.0;
+		struct Case { const char* name; const int* rates; int count; int asked; double fps; int cap; int want; };
+		const Case cases[] = {
+			{ "24 fps asked 24 Hz, every refresh", tv, (int)std::size(tv), 24, 24.0, 0, 120 },
+			{ "25 fps asked 25 Hz, every refresh", tv, (int)std::size(tv), 25, 25.0, 0, 100 },
+			{ "23.976 fps asked 23 Hz, every refresh (not 120)", tv, (int)std::size(tv), 23, f24, 0, 119 },
+			{ "23.976 fps asked 24 Hz, every refresh", tv, (int)std::size(tv), 24, f24, 0, 119 },
+			{ "29.97 fps asked 29 Hz, every refresh", tv, (int)std::size(tv), 29, f30, 0, 119 },
+			{ "50 fps asked 50 Hz, every refresh", tv, (int)std::size(tv), 50, 50.0, 0, 100 },
+			{ "59.94 fps asked 59 Hz, every refresh", tv, (int)std::size(tv), 59, f60, 0, 119 },
+			{ "24 fps asked 24 Hz, at most 60: 120, 60 held", tv, (int)std::size(tv), 24, 24.0, 60, 120 },
+			{ "25 fps asked 25 Hz, at most 60: 50, as 100 holds", tv, (int)std::size(tv), 25, 25.0, 60, 50 },
+			{ "23.976 fps asked 23 Hz, at most 60", tv, (int)std::size(tv), 23, f24, 60, 119 },
+			{ "25 fps asked 24 Hz, a screen slower than the film", tv, (int)std::size(tv), 24, 25.0, 0, 100 },
+			{ "24 fps asked 60 Hz: something to make, kept", tv, (int)std::size(tv), 60, 24.0, 0, 0 },
+			{ "25 fps asked 50 Hz: something to make, kept", tv, (int)std::size(tv), 50, 25.0, 0, 0 },
+			{ "24 fps asked 24 Hz, a monitor", monitor, (int)std::size(monitor), 24, 24.0, 0, 144 },
+			{ "24 fps asked 24 Hz, a monitor, at most 60: 144, 48 held", monitor, (int)std::size(monitor), 24, 24.0, 60, 144 },
+			{ "24 fps asked 24 Hz, no multiple: 60", noMultiple, (int)std::size(noMultiple), 24, 24.0, 0, 60 },
+			{ "24 fps asked 24 Hz, no other mode", alone, (int)std::size(alone), 24, 24.0, 0, 0 },
+			{ "no film rate known", tv, (int)std::size(tv), 24, 0.0, 0, 0 },
+		};
+		Out("\n  the player's display mode at the film's rate, and the one given (0: the player's kept)\n");
+		for (const Case& c : cases) {
+			const int given = ScreenRate::Pick(c.rates, c.count, c.asked, c.fps, c.cap);
+			Out("  %-56s %d Hz\n", c.name, given);
+			Check(given == c.want, c.name);
+		}
+		Check(std::abs(ScreenRate::RealHz(23) - f24) < 1e-9 && std::abs(ScreenRate::RealHz(119) - 2.0 * f60) < 1e-9
+			&& ScreenRate::RealHz(120) == 120.0 && ScreenRate::RealHz(100) == 100.0 && ScreenRate::RealHz(144) == 144.0,
+			"a mode's hertz as the real rate: 23 and 119 the NTSC ones");
 	}
 
 	if (g_report) {

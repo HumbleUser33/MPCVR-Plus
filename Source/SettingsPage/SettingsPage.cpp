@@ -670,10 +670,12 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"Nothing is made across a change of shot. A picture with no time to be made shows the drawn "
 		"picture nearer it, and when that comes too often the renderer takes VFG's model below, then "
 		"EchoFG. Each picture is asked for a frame earlier. Needs Direct3D 11 and render ahead.\n"
-		"Nothing is made either on a screen at the film's own rate, where every refresh already has "
-		"its picture: a player that switches the display mode for each film puts a 24 fps film on "
-		"24Hz. Give it a faster mode there -- 24 fps on 120Hz or 60, 25 on 100 or 50 -- and the "
-		"statistics say what is made." },
+		"On a screen at the film's own rate every refresh already has its picture. A player that "
+		"switches the display mode for each film asks for that rate -- 24Hz for 24 fps --, and is "
+		"given instead the fastest mode of the same size that holds a whole number of refreshes a "
+		"picture: 120Hz for 24 fps, 100 for 25, 119 for 23.976 (with At most 60: 120, 50, 119). "
+		"The screen changes once, when the player changes it. A screen left at the film's rate "
+		"otherwise makes nothing, and the statistics say so." },
 	{ IDC_FRAMEGEN_VFG,
 		L"NVIDIA VFG's model. Against the pictures truly between two of a film at 1080p, on an "
 		"RTX 4060: low 38.44 dB for 1.1 ms of GPU a picture, medium 38.85 for 4.4 ms, high 38.93 "

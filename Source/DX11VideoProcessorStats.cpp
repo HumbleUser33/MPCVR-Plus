@@ -29,6 +29,7 @@
 #include "VideoRenderer.h"
 #include "DX11VideoProcessor.h"
 #include "DX11VideoProcessorShared.h"
+#include "FrameGen/ScreenRate.h"
 #include "Shaders.h"
 
 // The statistics follow a picture: what comes in, each step it goes through in the
@@ -465,6 +466,10 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		Line(L"    pictures", std::format(L"{} made, {} not made, {} late; the film {:.1f} ms behind each refresh",
 			m_PresentSchedule.FramesMade(), m_PresentSchedule.FramesNotMade(), m_PresentSchedule.FramesLate(),
 			m_PresentSchedule.FrameDelayMs()), -1, false);
+		// The player's display mode raised for it, while the screen is in the mode given.
+		if (const ScreenRate::Raised raised = ScreenRate::LastRaised(); raised.count && std::abs(ScreenRate::RealHz(raised.givenHz) - hz) < 0.5) {
+			Line(L"    screen", std::format(L"the player asked for {} Hz, given {} Hz", raised.askedHz, raised.givenHz), -1, false);
+		}
 	} else if (const int asked = FgAsked(); asked > 0 && FgNothingBetween(asked)) {
 		// Asked for, and no refresh between two pictures: the screen at the film's own rate, as a
 		// player that switches the display mode for each film puts it. Said, since nothing else

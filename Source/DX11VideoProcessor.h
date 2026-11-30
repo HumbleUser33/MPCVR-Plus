@@ -622,6 +622,9 @@ private:
 	// No refresh between two pictures of the film at that rate: a player that puts the screen at
 	// the film's own rate, 24 fps on 24Hz.
 	bool FgNothingBetween(int every) const;
+	// What the player's display mode at the film's own rate is raised to depends on: the frame
+	// generation on or off, its "at most", the film's rate (ScreenRate.h). Told as they change.
+	void FgTellScreenRate();
 	int  m_iFrameGen = FRAMEGEN_Off;           // user settings
 	bool m_bFrameGenCapped = false;
 	int  m_iFrameGenCap = FRAMEGEN_CAP_DEF;

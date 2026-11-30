@@ -194,6 +194,7 @@ static int g_videoDelayTo = INT_MIN;   // --delayto N: and changed to N three se
 static int g_nrScale = DLSSNR_SCALE_DEF;   // --nrscale N: DLSS 5 NR at N per cent of the picture's size
 static int g_nrScaleTo = 0;            // --nrscaleto N: and changed to N three seconds in, as Apply does
 static int g_hz = 0;                   // --hz N: put the screen at N Hz for the run, and back after
+static int g_playerHz = 0;             // --playerhz N: ask for N Hz as a player does, the graph built
 static bool g_bJolt = false;           // --jolt: change a setting while it plays, and watch the queue
 static bool g_bPresetKeys = false;     // --presets: save two, recall each by its key while it plays
 static bool g_bRewindow = false;       // --rewindow: have the video window made again, from another thread and from this one
@@ -233,6 +234,39 @@ static bool SetDisplayHz(int hz)
 	atexit(RestoreDisplayMode);
 	Sleep(2500);   // the screen takes its time over a mode change
 	return true;
+}
+
+// --playerhz: what a player that switches the display for each film does -- MPC-HC, from its
+// fullscreen options -- once the graph is built and before it runs: the film's rate asked for,
+// with ChangeDisplaySettingsExW and the flag MPC-HC gives it. With the frame generation on the
+// renderer raises it (ScreenRate.h); what the screen is at then is printed. Put back after.
+static void PlayerSwitchesMode(const int hz)
+{
+	if (!g_bModeChanged) {
+		g_modeBefore = {};
+		g_modeBefore.dmSize = sizeof(g_modeBefore);
+		if (!EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &g_modeBefore)) {
+			printf("   player's mode: the screen's own could not be read, nothing asked\n");
+			return;
+		}
+	}
+	DEVMODEW mode = {};
+	mode.dmSize = sizeof(mode);
+	mode.dmPelsWidth = g_modeBefore.dmPelsWidth;
+	mode.dmPelsHeight = g_modeBefore.dmPelsHeight;
+	mode.dmBitsPerPel = g_modeBefore.dmBitsPerPel;
+	mode.dmDisplayFrequency = hz;
+	mode.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL | DM_DISPLAYFREQUENCY | DM_DISPLAYFLAGS;
+	const LONG ret = ChangeDisplaySettingsExW(nullptr, &mode, nullptr, CDS_FULLSCREEN, nullptr);
+	if (!g_bModeChanged) {
+		g_bModeChanged = true;
+		atexit(RestoreDisplayMode);
+	}
+	Sleep(2500);   // the screen takes its time over a mode change
+	DEVMODEW now = {};
+	now.dmSize = sizeof(now);
+	EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &now);
+	printf("   player's mode: %d Hz asked (%ld), the screen at %lu Hz\n", hz, ret, now.dmDisplayFrequency);
 }
 static bool g_bGreying = false;        // --greying: the rules alone, without a film
 static std::vector<int> g_hoverIds;     // --hover <id>: put the pointer on it and read the tip
@@ -2374,6 +2408,9 @@ static Result RunConfig(HMODULE hFilter, HWND hwnd, const Config& config, SIZE s
 	if (g_filmFile && g_filmSeek > 0) {
 		SeekTo(pGraph, g_filmSeek);
 	}
+	if (g_playerHz > 0) {
+		PlayerSwitchesMode(g_playerHz);
+	}
 	pMC->Run();
 	result.bRan = true;
 
@@ -3761,6 +3798,8 @@ int wmain(int argc, wchar_t* argv[])
 			g_pageSection = _wtoi(argv[i + 1]);
 		} else if (!wcscmp(argv[i], L"--hz")) {
 			g_hz = _wtoi(argv[i + 1]);
+		} else if (!wcscmp(argv[i], L"--playerhz")) {
+			g_playerHz = _wtoi(argv[i + 1]);
 		} else if (!wcscmp(argv[i], L"--small")) {
 			g_smallUpscaling = _wtoi(argv[i + 1]);
 		} else if (!wcscmp(argv[i], L"--delay")) {

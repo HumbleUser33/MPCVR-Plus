@@ -34,6 +34,7 @@
 #include "Shaders.h"
 #include "Utils/CPUInfo.h"
 #include "DX11VideoProcessorShared.h"
+#include "FrameGen/ScreenRate.h"
 
 #include <dxgi1_6.h>
 
@@ -85,6 +86,45 @@ static LONG WINAPI pNewSetWindowLongADX11(
 		return 0L;
 	}
 	return pOrigSetWindowLongADX11(hWnd, nIndex, dwNewLong);
+}
+
+// The player's display mode at the film's own rate, where the frame generation would have
+// nothing to make, given the fastest one of the same size that holds a whole number of
+// refreshes a picture (ScreenRate.h). A copy of the player's mode is changed, never its own.
+typedef LONG(WINAPI* pChangeDisplaySettingsExW)(
+	_In_opt_ LPCWSTR lpszDeviceName,
+	_In_opt_ DEVMODEW* lpDevMode,
+	_Reserved_ HWND hwnd,
+	_In_ DWORD dwflags,
+	_In_opt_ LPVOID lParam);
+
+pChangeDisplaySettingsExW pOrigChangeDisplaySettingsExWDX11 = nullptr;
+// Renderers alive with the hook. Made by the first and removed by the last: a second one taking
+// the function's address again, once the first has hooked it, would have the hook call itself.
+static std::atomic<int> g_nChangeDisplayHooked = 0;
+static LONG WINAPI pNewChangeDisplaySettingsExWDX11(
+	_In_opt_ LPCWSTR lpszDeviceName,
+	_In_opt_ DEVMODEW* lpDevMode,
+	_Reserved_ HWND hwnd,
+	_In_ DWORD dwflags,
+	_In_opt_ LPVOID lParam)
+{
+	if (lpDevMode && !(dwflags & CDS_TEST) && lpDevMode->dmSize >= offsetof(DEVMODEW, dmDisplayFrequency) + sizeof(DWORD)) {
+		// The driver's own bytes follow the structure at dmSize, and stay there.
+		const size_t bytes = (size_t)lpDevMode->dmSize + lpDevMode->dmDriverExtra;
+		std::vector<BYTE> copy(std::max(bytes, sizeof(DEVMODEW)));
+		memcpy(copy.data(), lpDevMode, bytes);
+		DEVMODEW& mode = *reinterpret_cast<DEVMODEW*>(copy.data());
+		if (ScreenRate::Raise(lpszDeviceName, mode)) {
+			DLog(L"ChangeDisplaySettingsExW() : the player's {} Hz given as {} Hz for the frame generation",
+				lpDevMode->dmDisplayFrequency, mode.dmDisplayFrequency);
+			if (ScreenRate::IsCurrent(lpszDeviceName, mode)) {
+				return DISP_CHANGE_SUCCESSFUL;
+			}
+			return pOrigChangeDisplaySettingsExWDX11(lpszDeviceName, &mode, hwnd, dwflags, lParam);
+		}
+	}
+	return pOrigChangeDisplaySettingsExWDX11(lpszDeviceName, lpDevMode, hwnd, dwflags, lParam);
 }
 
 template <typename T>
@@ -510,6 +550,13 @@ CDX11VideoProcessor::CDX11VideoProcessor(CMpcVideoRenderer* pFilter, const Setti
 	ret = HookFunc(&pOrigSetWindowLongADX11, pNewSetWindowLongADX11);
 	DLogIf(!ret, L"CDX11VideoProcessor::CDX11VideoProcessor() : hook for SetWindowLongA() fail");
 
+	if (g_nChangeDisplayHooked++ == 0) {
+		pOrigChangeDisplaySettingsExWDX11 = ChangeDisplaySettingsExW;
+		ret = HookFunc(&pOrigChangeDisplaySettingsExWDX11, pNewChangeDisplaySettingsExWDX11);
+		DLogIf(!ret, L"CDX11VideoProcessor::CDX11VideoProcessor() : hook for ChangeDisplaySettingsExW() fail");
+	}
+	FgTellScreenRate();
+
 	MH_EnableHook(MH_ALL_HOOKS);
 
 	CComPtr<IDXGIAdapter> pDXGIAdapter;
@@ -556,6 +603,10 @@ CDX11VideoProcessor::~CDX11VideoProcessor()
 
 	MH_RemoveHook(SetWindowPos);
 	MH_RemoveHook(SetWindowLongA);
+	if (--g_nChangeDisplayHooked == 0) {
+		MH_RemoveHook(ChangeDisplaySettingsExW);
+		ScreenRate::SetWanted(false, 0, 0);
+	}
 }
 
 void CDX11VideoProcessor::FillDisplayParams()
@@ -2443,6 +2494,7 @@ bool CDX11VideoProcessor::ToggleHDR(const DisplayConfig_t& displayConfig, const 
 						 beforeMode.dmPelsWidth, beforeMode.dmPelsHeight, beforeMode.dmDisplayFrequency,
 						 afterMode.dmPelsWidth, afterMode.dmPelsHeight, afterMode.dmDisplayFrequency);
 
+					ScreenRate::OwnCall own;   // the mode it was, not one raised for the frame generation
 					auto ret = ChangeDisplaySettingsExW(displayConfig.displayName, &beforeMode, nullptr, CDS_FULLSCREEN, nullptr);
 					DLogIf(DISP_CHANGE_SUCCESSFUL != ret, L"ToggleHDR() : ChangeDisplaySettingsExW() failed with error {}", HR2Str(HRESULT_FROM_WIN32(ret)));
 
@@ -2505,6 +2557,7 @@ BOOL CDX11VideoProcessor::InitMediaType(const CMediaType* pmt)
 
 	m_pFilter->m_FrameStats.SetStartFrameDuration(m_rtAvgTimePerFrame);
 	m_pFilter->m_bValidBuffer = false;
+	FgTellScreenRate();   // the film's rate, which the player's display mode is chosen for next
 
 	UINT biWidth  = pBIH->biWidth;
 	UINT biHeight = labs(pBIH->biHeight);
@@ -5689,6 +5742,7 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 		m_PresentSchedule.Flush();
 		m_bScheduled = false;
 		UpdateStatsPresent();
+		FgTellScreenRate();
 	}
 	m_bSwapChainRenew = config.bSwapChainRenew;   // read at the next stuck flip
 	if (config.iCadenceSlips != m_iCadenceSlips) {
@@ -5712,6 +5766,7 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 		m_PresentSchedule.SetCadenceSlips(m_iFrameGen == FRAMEGEN_Off ? m_iCadenceSlips : CADENCE_SLIPS_Off);
 		CadenceReset();
 		UpdateStatsPresent();
+		FgTellScreenRate();
 	}
 
 	if (config.iTexFormat != m_iTexFormat) {

@@ -29,6 +29,7 @@
 #include "VideoRenderer.h"
 #include "DX11VideoProcessor.h"
 #include "DX11VideoProcessorShared.h"
+#include "FrameGen/ScreenRate.h"
 #include "Shaders.h"
 
 // Present returns when the picture has been queued, not when it is shown. With a
@@ -223,12 +224,16 @@ void CDX11VideoProcessor::NoteSwapChainForTrace()
 	if (!m_pDXGISwapChain1 || FAILED(m_pDXGISwapChain1->GetDesc1(&desc))) {
 		return;
 	}
-	const std::wstring note = std::format(
+	std::wstring note = std::format(
 		L"swap chain {}x{} format {} buffers {} effect {} flags {:#x}, refresh {:.4f} ms, wait for vblank {}, adjust present time {}, render ahead {}, exclusive {}, video delay {} ms, dwm kept composing {}",
 		desc.Width, desc.Height, (int)desc.Format, desc.BufferCount, (int)desc.SwapEffect, desc.Flags,
 		m_dRefreshPeriodMs, m_bVBlankBeforePresent ? 1 : 0, m_bAdjustPresentTime ? 1 : 0, RenderAheadActive() ? 1 : 0,
 		m_bExclusiveScreen ? 1 : 0, m_rtVideoDelay / 10000,
 		m_DwmKeepAlive.Now() == CDwmKeepAlive::Drawing ? L"yes" : m_DwmKeepAlive.Now() == CDwmKeepAlive::Waiting ? L"no, not in a window" : L"no");
+	// The display mode the player asked for, raised for the frame generation (ScreenRate.h).
+	if (const ScreenRate::Raised raised = ScreenRate::LastRaised(); raised.count) {
+		note += std::format(L", the player's {} Hz last given as {} Hz", raised.askedHz, raised.givenHz);
+	}
 	if (note != m_strTraceNote) {
 		m_strTraceNote = note;
 		m_PacingTrace.Note(note);

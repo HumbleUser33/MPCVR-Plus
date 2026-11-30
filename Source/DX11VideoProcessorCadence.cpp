@@ -39,6 +39,7 @@
 #include "resource.h"
 #include "VideoRenderer.h"
 #include "DX11VideoProcessor.h"
+#include "FrameGen/ScreenRate.h"
 
 extern bool g_bPresent;
 
@@ -376,6 +377,17 @@ int CDX11VideoProcessor::FgEvery() const
 {
 	const int every = FgAsked();
 	return every > 0 && !FgNothingBetween(every) ? every : 0;
+}
+
+// The frame generation as the display mode the player asks for next is chosen for: told at the
+// renderer's start, as the settings change and as a film's media type comes, which is before
+// MPC-HC switches the display for it.
+void CDX11VideoProcessor::FgTellScreenRate()
+{
+	const bool bOn = m_iFrameGen != FRAMEGEN_Off && m_bDlssRenderAhead
+		&& !(m_iFrameGen == FRAMEGEN_Vfg && m_FrameMaker.VfgFailed());
+	ScreenRate::SetWanted(bOn, m_rtAvgTimePerFrame > 0 ? 10000000.0 / (double)m_rtAvgTimePerFrame : 0.0,
+		m_bFrameGenCapped ? m_iFrameGenCap : 0);
 }
 
 // Auto and NVIDIA VFG ask for VFG, which the frame maker loads while EchoFG makes the pictures;
