@@ -3863,7 +3863,7 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 			const double drawMs = std::max((double)(tickNow - (long long)tick1) * 1000.0 / GetPreciseTicksPerSecond(),
 				m_RenderAhead.MaxLatencyMs());
 			// What a made picture would take now, with the margin CadencePresentMade allows it.
-			m_PresentSchedule.SetMadeMs(m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade && m_bCadenceMakeReady ? CadenceEchoMs() + 1.0 : 0.0);
+			m_PresentSchedule.SetMadeMs(m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade && m_FrameMaker.Ready() ? m_FrameMaker.MadeMs() + 1.0 : 0.0);
 			plan = m_PresentSchedule.Choose(tickNow, tickDue, frameMs, drawMs);
 			CadenceUpdateAhead();
 			// A second field belongs to its sample, and the sample is all that can be left out.
@@ -6165,7 +6165,7 @@ void CDX11VideoProcessor::UpdateStatsPresent()
 				m_strStatsPresent.append(L"\nFrame sync    : a refresh chosen for each picture");
 				// Where the cadence slips (iCadenceSlips), within the 80 columns of the rules: the
 				// pipeline's EchoFG line says why there are no interpolated frames, when there are none.
-				if (m_iCadenceSlips == CADENCE_SLIPS_OnCut || (m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade && m_bCadenceMakeFailed)) {
+				if (m_iCadenceSlips == CADENCE_SLIPS_OnCut || (m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade && m_FrameMaker.Failed())) {
 					m_strStatsPresent.append(L", hiccups hidden");
 				} else if (m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade) {
 					m_strStatsPresent.append(L", hiccups hidden/interpolated");

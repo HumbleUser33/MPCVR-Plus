@@ -27,6 +27,7 @@
 #include "Cadence/SceneCut.h"
 #include "FrameGen/echo/EchoFlow.h"
 #include "FrameGen/echo/EchoSynth11.h"
+#include "FrameGen/FrameMaker.h"
 
 #ifdef HAVE_ECHOSTORM
 #include <d3d12.h>
@@ -842,6 +843,39 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 #else
 		Out("  (EchoStorm's own code is not beside the harness: the port is not compared with it)\n");
 #endif
+
+		// Through the renderer's own frame maker (CFrameMaker), as CadenceMake has it now: the
+		// two pictures taken as from a back buffer; given EchoStorm's motion it makes the very
+		// picture above, and on its own it measures the pair with Optical Flow, or EchoStorm's
+		// where that does not run.
+		{
+			CStabilizerPasses sp;
+			std::string spError;
+			CFrameMaker maker;
+			bool bStarted = false;
+			const CRect whole(0, 0, W, H);
+			bool bMaker = sp.Init(dev, spError) && maker.Take(dev, ctx, texA.pTexture, whole, bStarted)
+				&& maker.Take(dev, ctx, texC.pTexture, whole, bStarted)
+				&& maker.Prepare(dev, ctx, sp.InputLayout(), sp.VertexShader(), sp.SamplerPoint(), sp.SamplerLinear());
+			std::vector<uint8_t> given, own;
+			bMaker = bMaker && maker.Make(ctx, t, 0, flow.MotionView(), 0, false) && ReadTexture(dev, ctx, maker.Made(0).pTexture, 4, given)
+				&& maker.Make(ctx, t, 1, nullptr, 0, false) && ReadTexture(dev, ctx, maker.Made(1).pTexture, 4, own);
+			Check(bMaker, std::format("the frame maker at {}x{} ({})", W, H, (const char*)CW2A(maker.Status().c_str())).c_str());
+			if (bMaker) {
+				// What it should make: a synthesis of its own, its first picture, in the cells the
+				// renderer takes at this size (4 past 2560 wide).
+				CEchoSynth11 expectedSynth;
+				expectedSynth.SetAnalysisScale(W > 2560 ? 4 : 2);
+				std::vector<uint8_t> expected;
+				const bool bExpected = expectedSynth.Init(dev) && expectedSynth.Ensure(dev, W, H)
+					&& expectedSynth.Make(ctx, texA.pShaderResource, texC.pShaderResource, flow.MotionView(), outUav, t, 0, 203.0f, 0.6f, 1.0f)
+					&& ReadTexture(dev, ctx, texOut.pTexture, 4, expected);
+				Check(bExpected && given == expected, std::format("the frame maker given the motion makes the same picture to the byte at {}x{}", W, H).c_str());
+				const char* how = maker.LastMotion() == CFrameMaker::Motion::OpticalFlow ? "Optical Flow on the pair"
+					: maker.LastMotion() == CFrameMaker::Motion::EchoStorm ? "EchoStorm on the pair" : "no motion";
+				Out("  the frame maker on its own, %s: PSNR against the picture truly there %.2f dB\n", how, PsnrBgra(truth, own, W, H, true, margin));
+			}
+		}
 
 		// What each part costs the GPU: the detector, the copy of the video area, the motion of
 		// both pictures from nothing, the synthesis.

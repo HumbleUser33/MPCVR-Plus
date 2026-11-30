@@ -424,14 +424,14 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		if (m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade) {
 			std::wstring text;
 			double ms = -1;
-			if (m_bCadenceMakeFailed) {
+			if (m_FrameMaker.Failed()) {
 				text = L"no interpolated frames here (feature level 11_1)";
-			} else if (!m_cadenceEchoCount) {
+			} else if (!m_FrameMaker.TimedCount()) {
 				text = L"interpolated frame, not timed yet";
 			} else {
 				text = std::format(L"interpolated frame {}x{}, not in the total",
-					m_cadenceRect.Width(), m_cadenceRect.Height());
-				ms = CadenceEchoMs();
+					m_FrameMaker.Width(), m_FrameMaker.Height());
+				ms = m_FrameMaker.MadeMs();
 			}
 			Line(L"    EchoFG", text, ms, false);
 		}

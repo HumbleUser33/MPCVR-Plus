@@ -40,8 +40,7 @@
 #include "DLSS/DwmKeepAlive.h"
 #include "Cadence/SceneCut.h"
 #include "HdrCurve.h"
-#include "FrameGen/echo/EchoFlow.h"
-#include "FrameGen/echo/EchoSynth11.h"
+#include "FrameGen/FrameMaker.h"
 #include "Upscale/MpvShader.h"
 #include "NvidiaAppSettings.h"
 #include "VideoProcessor.h"
@@ -596,40 +595,20 @@ private:
 	// two (CPresentSchedule::SetCadenceSlips, DX11VideoProcessorCadence.cpp).
 	int m_iCadenceSlips = CADENCE_SLIPS_Off;   // user setting
 	bool m_bSwapChainRenew = true;             // user setting: RenewSwapChainIfStuck may rebuild it
-	CEchoFlow m_CadenceFlow;
-	CEchoSynth11 m_CadenceSynth;
-	Tex2D_t m_TexCadencePicture[2];            // the video area of the last two pictures, as drawn and before anything over it
-	Tex2D_t m_TexCadenceMade;                  // the picture made between them
-	CComPtr<ID3D11UnorderedAccessView> m_pCadenceMadeUav;
+	// The pictures made between two drawn ones: the last two finished pictures and what is
+	// made from them (Source/FrameGen/FrameMaker.h).
+	CFrameMaker m_FrameMaker;
 	Tex2D_t m_TexCadenceKeep;                  // the drawn picture's back buffer, while the made one goes first
-	CRect m_cadenceRect;                       // the video area those were taken from
-	int m_iCadencePicture = 0;                 // which of the two holds the last picture
-	bool m_bCadenceHaveLast = false;           // it holds one
 	bool m_bCadenceWasActive = false;          // CadenceActive() at the last picture
-	bool m_bCadenceHaveBefore = false;         // and the other one holds the picture before it
 	bool m_bCadenceMeasured = false;           // the scene cut detector measured the last picture
-	bool m_bCadenceMakeReady = false;          // the motion and the synthesis can run
-	bool m_bCadenceMakeFailed = false;         // they could not be made: slips are plain, as option 2
 	uint64_t m_cadenceId = 0;                  // the last picture measured
-	float m_cadenceEchoMs[5] = {};             // what EchoFG took the GPU, the last five times it ran
-	int m_cadenceEchoCount = 0, m_cadenceEchoNext = 0;
-	CComPtr<ID3D11Query> m_pCadenceTiming[3];  // disjoint, before EchoFG, after it
-	bool m_bCadenceTimingPending = false;
-	// The GPU's pace: the copy and the detector of each picture, timed while made pictures may
-	// be wanted, and what it was when each of EchoFG's times was measured (CadenceEchoMs).
-	CComPtr<ID3D11Query> m_pCadenceProbe[3];   // disjoint, before the copy, after the detector
-	bool m_bCadenceProbePending = false;
-	float m_cadenceProbeMs[5] = {};
-	int m_cadenceProbeCount = 0, m_cadenceProbeNext = 0;
-	float m_cadenceEchoProbe[5] = {};          // the probe when m_cadenceEchoMs[i] was timed; 0, none
 	long long m_cadenceMadeRt = 0;             // the last made picture's time, for its line in the trace
 	CComPtr<ID3D11Query> m_pCadenceDrawnQuery; // whether the GPU is done with the drawn picture, then with the made one
 	bool m_bCadenceMadeQueued = false;         // the last picture had one made, shown or not: its GPU time is not a drawn picture's
-	double CadenceEchoMs() const;
-	double CadenceProbeMs() const;
 	void CadenceReadTiming();
-	void CadenceReadProbe();
-	bool CadenceMake(float t, bool bTime);
+	// The picture at t between the last two into the made picture index: on the motion stage's
+	// vectors when it measured this picture, else on the pair's (CFrameMaker::Make).
+	bool CadenceMake(float t, int index, bool bTime);
 	std::atomic<int> m_cadenceAhead = 0;       // how much earlier samples are asked for so that one can be made, 100 ns
 	unsigned m_cadenceMadeFailed = 0;          // forced slips a made picture could not be had for
 	// MPCVR_CADENCE_DUMP: the first made pictures kept with the two they were made between
@@ -645,7 +624,8 @@ private:
 	void CadenceUpdateAhead();
 	void CadenceReset();
 	void CadenceRelease();
-	void DrawOverlays(ID3D11Texture2D* pBackBuffer, HRESULT& hr);
+	// rtSubtitles: the subtitles of that time, a made picture's; INVALID_TIME, the picture's own.
+	void DrawOverlays(ID3D11Texture2D* pBackBuffer, HRESULT& hr, REFERENCE_TIME rtSubtitles = INVALID_TIME);
 
 	// Every picture's way to the screen, written to a file when one is asked for.
 	CPacingTrace m_PacingTrace;

@@ -102,6 +102,9 @@
     <ClCompile Include="Motion\MotionStage.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="FrameGen\FrameMaker.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="FrameGen\echo\EchoFlow.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -255,6 +258,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Motion\MotionStage.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="FrameGen\FrameMaker.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Cadence\SceneCut.h">

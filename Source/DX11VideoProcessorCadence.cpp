@@ -44,9 +44,7 @@ extern bool g_bPresent;
 
 namespace {
 
-constexpr float kWhiteNits = 203.0f;   // the SDR white an HDR picture is compared and made under (framegen's kEchoWhiteNits)
-constexpr float kSoften = 0.6f;        // as the frame generation branch gives EchoFG
-constexpr float kGrain = 1.0f;         // its grain matching, SDR only
+constexpr float kWhiteNits = CFrameMaker::kWhiteNits;   // the SDR white an HDR picture is compared and made under
 
 // Test aids, read once. MPCVR_CADENCE_NOCUT=1: what the detector says is traced and not acted
 // on, so that every slip is forced and, with "else a made picture", covered by one -- the way
@@ -144,11 +142,9 @@ UINT CDX11VideoProcessor::CadenceEncoding() const
 
 void CDX11VideoProcessor::CadenceReset()
 {
-	m_bCadenceHaveLast = false;
-	m_bCadenceHaveBefore = false;
+	m_FrameMaker.Reset();
 	m_bCadenceMeasured = false;
 	m_MotionStage.ResetCutOnly();
-	m_CadenceFlow.Forget();
 	m_cadenceAhead.store(0, std::memory_order_relaxed);
 }
 
@@ -156,163 +152,56 @@ void CDX11VideoProcessor::CadenceRelease()
 {
 	CadenceReset();
 	m_MotionStage.ReleaseCutOnly();
-	m_CadenceFlow.Release();
-	m_CadenceSynth.Release();
-	for (auto& t : m_TexCadencePicture) {
-		t.Release();
-	}
-	m_pCadenceMadeUav.Release();
-	m_TexCadenceMade.Release();
+	m_MotionStage.ReleaseSlot(kMotionMade);
+	m_FrameMaker.Release();
 	m_TexCadenceKeep.Release();
-	for (auto& q : m_pCadenceTiming) {
-		q.Release();
-	}
-	for (auto& q : m_pCadenceProbe) {
-		q.Release();
-	}
 	m_pCadenceDrawnQuery.Release();
-	m_bCadenceTimingPending = false;
-	m_bCadenceProbePending = false;
-	m_cadenceEchoCount = 0;
-	m_cadenceEchoNext = 0;
-	m_cadenceProbeCount = 0;
-	m_cadenceProbeNext = 0;
 	for (auto& t : m_TexCadenceDump) {
 		t.Release();
 	}
 	m_bCadenceDumpPending = false;
-	m_cadenceRect.SetRectEmpty();
-	m_bCadenceMakeReady = false;
-	m_bCadenceMakeFailed = false;
 }
 
-// What a made picture costs the GPU now: the last five times EchoFG ran, timed on the GPU, each
-// brought to the GPU's pace of the moment, and their median; until it has run once, guessed
-// from the size, from what was measured in MPC-HC on an RTX 4060 (about 3 ms a million pixels)
-// with room to spare. The pace is the probe's: the copy and the detector every picture has,
-// timed while made pictures may be wanted. A card playing a film is left by its driver at a
-// fraction of its clock -- 450 to 570 MHz of 2865 on the RTX 4060, under a 4K film drawn by the
-// shaders -- and raises it now and then, so the same work took 8 to 52 ms from one moment to
-// the next: timed once at one clock and trusted at another, EchoFG was started where it could
-// not be ready, came out late, and held up the picture after it on the GPU. The median and not
-// the longest: a guess held at the longest made none at all, never to learn again. One that
-// still comes out late is left out (CadencePresentMade), which costs a plain slip.
-double CDX11VideoProcessor::CadenceEchoMs() const
-{
-	if (m_cadenceEchoCount <= 0) {
-		return 2.0 + 4.0 * m_cadenceRect.Width() * m_cadenceRect.Height() / 1e6;
-	}
-	const double probe = CadenceProbeMs();
-	float now[5];
-	for (int i = 0; i < m_cadenceEchoCount; i++) {
-		now[i] = probe > 0.0 && m_cadenceEchoProbe[i] > 0.0f
-			? (float)std::clamp(m_cadenceEchoMs[i] * probe / m_cadenceEchoProbe[i], 0.5, 150.0)
-			: m_cadenceEchoMs[i];
-	}
-	std::sort(now, now + m_cadenceEchoCount);
-	return now[m_cadenceEchoCount / 2];
-}
-
-double CDX11VideoProcessor::CadenceProbeMs() const
-{
-	if (m_cadenceProbeCount <= 0) {
-		return 0.0;
-	}
-	float sorted[5];
-	std::copy(m_cadenceProbeMs, m_cadenceProbeMs + m_cadenceProbeCount, sorted);
-	std::sort(sorted, sorted + m_cadenceProbeCount);
-	return sorted[m_cadenceProbeCount / 2];
-}
-
-void CDX11VideoProcessor::CadenceReadProbe()
-{
-	if (!m_bCadenceProbePending) {
-		return;
-	}
-	D3D11_QUERY_DATA_TIMESTAMP_DISJOINT disjoint = {};
-	UINT64 t0 = 0, t1 = 0;
-	if (m_pDeviceContext->GetData(m_pCadenceProbe[0], &disjoint, sizeof(disjoint), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK
-			|| m_pDeviceContext->GetData(m_pCadenceProbe[1], &t0, sizeof(t0), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK
-			|| m_pDeviceContext->GetData(m_pCadenceProbe[2], &t1, sizeof(t1), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) {
-		return;   // not yet: the next picture's is left untimed
-	}
-	m_bCadenceProbePending = false;
-	if (disjoint.Disjoint || !disjoint.Frequency || t1 <= t0) {
-		return;
-	}
-	m_cadenceProbeMs[m_cadenceProbeNext] = (float)((double)(t1 - t0) * 1000.0 / (double)disjoint.Frequency);
-	m_cadenceProbeNext = (m_cadenceProbeNext + 1) % (int)std::size(m_cadenceProbeMs);
-	m_cadenceProbeCount = std::min(m_cadenceProbeCount + 1, (int)std::size(m_cadenceProbeMs));
-}
-
+// What the GPU has finished timing of the pictures made, and of its pace (CFrameMaker::MadeMs).
 void CDX11VideoProcessor::CadenceReadTiming()
 {
-	if (!m_bCadenceTimingPending) {
+	const double ms = m_FrameMaker.ReadTimes(m_pDeviceContext);
+	if (ms < 0 || !m_PacingTrace.Enabled()) {
 		return;
 	}
-	D3D11_QUERY_DATA_TIMESTAMP_DISJOINT disjoint = {};
-	UINT64 t0 = 0, t1 = 0;
-	if (m_pDeviceContext->GetData(m_pCadenceTiming[0], &disjoint, sizeof(disjoint), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK
-			|| m_pDeviceContext->GetData(m_pCadenceTiming[1], &t0, sizeof(t0), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK
-			|| m_pDeviceContext->GetData(m_pCadenceTiming[2], &t1, sizeof(t1), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) {
-		return;   // not yet
-	}
-	m_bCadenceTimingPending = false;
-	if (disjoint.Disjoint || !disjoint.Frequency || t1 < t0) {
-		return;
-	}
-	const double ms = (double)(t1 - t0) * 1000.0 / (double)disjoint.Frequency;
-	m_cadenceEchoMs[m_cadenceEchoNext] = (float)std::clamp(ms, 0.5, 100.0);
-	m_cadenceEchoProbe[m_cadenceEchoNext] = (float)CadenceProbeMs();
-	m_cadenceEchoNext = (m_cadenceEchoNext + 1) % (int)std::size(m_cadenceEchoMs);
-	m_cadenceEchoCount = std::min(m_cadenceEchoCount + 1, (int)std::size(m_cadenceEchoMs));
-	if (m_PacingTrace.Enabled()) {
-		if (m_cadenceMadeRt) {
-			m_PacingTrace.SetGpu(m_cadenceMadeRt, -1.0f, (float)ms);   // on the made picture's own line
-		} else {
-			m_PacingTrace.Note(std::format(L"cadence slips: an interpolated frame of {}x{} takes {:.1f} ms of GPU",
-				m_cadenceRect.Width(), m_cadenceRect.Height(), ms));
-		}
+	if (m_cadenceMadeRt) {
+		m_PacingTrace.SetGpu(m_cadenceMadeRt, -1.0f, (float)ms);   // on the made picture's own line
+	} else {
+		m_PacingTrace.Note(std::format(L"cadence slips: an interpolated frame of {}x{} takes {:.1f} ms of GPU",
+			m_FrameMaker.Width(), m_FrameMaker.Height(), ms));
 	}
 }
 
-// The motion from the picture before to the last one, from nothing, and the picture at t
-// between them into m_TexCadenceMade; with bTime, EchoFG's GPU time measured around it.
-bool CDX11VideoProcessor::CadenceMake(const float t, bool bTime)
+// The picture at t between the last two into the made picture index; with bTime, its GPU time
+// measured around it. Its motion is the stage's when the stage measured this picture after the
+// one before (MeasureMotion), the raw vectors brought to the video area on the screen, which is
+// one measurement for everything; otherwise the frame maker measures the pair itself.
+bool CDX11VideoProcessor::CadenceMake(const float t, const int index, const bool bTime)
 {
-	if (bTime && !m_pCadenceTiming[0]) {
-		D3D11_QUERY_DESC qd = { D3D11_QUERY_TIMESTAMP_DISJOINT, 0 };
-		m_pDevice->CreateQuery(&qd, &m_pCadenceTiming[0]);
-		qd.Query = D3D11_QUERY_TIMESTAMP;
-		m_pDevice->CreateQuery(&qd, &m_pCadenceTiming[1]);
-		m_pDevice->CreateQuery(&qd, &m_pCadenceTiming[2]);
+	ID3D11ShaderResourceView* pMotion = nullptr;
+	if (m_bMotionMeasured && m_MotionStage.HasFlow() && m_MotionStage.HaveMotion()) {
+		CMotionStage::Output o;
+		o.kind = CMotionStage::Kind::Raw;
+		o.width = m_FrameMaker.Width();
+		o.height = m_FrameMaker.Height();
+		o.bShared = false;
+		o.place = CMotionStage::Place::Of(m_MotionStage.Width(), m_MotionStage.Height(), m_videoRect, m_FrameMaker.Rect(),
+			o.width, o.height, m_motionRotation, m_bMotionFlip);
+		if (m_MotionStage.Vectors(m_pDeviceContext, kMotionMade, o)) {
+			pMotion = m_MotionStage.VectorsView(kMotionMade);
+		}
 	}
-	bTime = bTime && m_pCadenceTiming[0] && m_pCadenceTiming[1] && m_pCadenceTiming[2] && !m_bCadenceTimingPending;
-	if (bTime) {
-		m_pDeviceContext->Begin(m_pCadenceTiming[0]);
-		m_pDeviceContext->End(m_pCadenceTiming[1]);
-	}
-	const UINT encoding = CadenceEncoding();
-	ID3D11ShaderResourceView* pBefore = m_TexCadencePicture[1 - m_iCadencePicture].pShaderResource;
-	ID3D11ShaderResourceView* pNow = m_TexCadencePicture[m_iCadencePicture].pShaderResource;
-	// The picture before needs only its pyramid: the vectors of its own from nothing would be
-	// zeros written at the full size and never read.
-	m_CadenceFlow.Prime(m_pDeviceContext, pBefore, encoding, kWhiteNits);
-	m_CadenceFlow.Measure(m_pDeviceContext, pNow, pBefore, encoding, kWhiteNits);
-	const bool bMade = m_CadenceSynth.Make(m_pDeviceContext, pBefore, pNow, m_CadenceFlow.MotionView(), m_pCadenceMadeUav, t,
-		encoding, kWhiteNits, kSoften, encoding == 0 ? kGrain : 0.0f);
-	if (bTime) {
-		m_pDeviceContext->End(m_pCadenceTiming[2]);
-		m_pDeviceContext->End(m_pCadenceTiming[0]);
-		m_bCadenceTimingPending = true;
-	}
-	return bMade;
+	return m_FrameMaker.Make(m_pDeviceContext, t, index, pMotion, CadenceEncoding(), bTime);
 }
 
 void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 {
 	CadenceReadTiming();
-	CadenceReadProbe();
 	if (m_bCadenceDumpPending) {
 		CadenceWriteDump();   // the copies of the last made picture, which the GPU has had a picture's time for
 	}
@@ -323,44 +212,23 @@ void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 		return;
 	}
 	const UINT w = (UINT)rect.Width(), h = (UINT)rect.Height();
-	if (rect != m_cadenceRect || m_TexCadencePicture[0].desc.Format != bb.Format || !m_TexCadencePicture[1].pTexture) {
-		// Another size, another place: nothing before it to compare with or make from.
-		m_cadenceRect = rect;
-		CadenceReset();
-		m_bCadenceMakeReady = false;
-		// The probe's work is the size's: its times start again. EchoFG's, kept as a multiple
-		// of the probe, carry over.
-		m_cadenceProbeCount = 0;
-		m_cadenceProbeNext = 0;
-		for (auto& t : m_TexCadencePicture) {
-			if (FAILED(t.Create(m_pDevice, bb.Format, w, h, Tex2D_DefaultShader))) {
-				DLog(L"CDX11VideoProcessor::CadenceTakePicture() : the copies of {}x{} could not be made", w, h);
-				CadenceRelease();
-				return;
-			}
-		}
-	}
-	// The probe of the GPU's pace (CadenceEchoMs), while made pictures may be wanted.
-	bool bProbe = m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade && !m_bCadenceMakeFailed && !m_bCadenceProbePending;
-	if (bProbe && !m_pCadenceProbe[0]) {
-		D3D11_QUERY_DESC qd = { D3D11_QUERY_TIMESTAMP_DISJOINT, 0 };
-		m_pDevice->CreateQuery(&qd, &m_pCadenceProbe[0]);
-		qd.Query = D3D11_QUERY_TIMESTAMP;
-		m_pDevice->CreateQuery(&qd, &m_pCadenceProbe[1]);
-		m_pDevice->CreateQuery(&qd, &m_pCadenceProbe[2]);
-	}
-	bProbe = bProbe && m_pCadenceProbe[0] && m_pCadenceProbe[1] && m_pCadenceProbe[2];
-	if (bProbe) {
-		m_pDeviceContext->Begin(m_pCadenceProbe[0]);
-		m_pDeviceContext->End(m_pCadenceProbe[1]);
-	}
 
-	const int cur = m_bCadenceHaveLast ? 1 - m_iCadencePicture : m_iCadencePicture;
-	const D3D11_BOX box = { (UINT)rect.left, (UINT)rect.top, 0, (UINT)rect.right, (UINT)rect.bottom, 1 };
-	m_pDeviceContext->CopySubresourceRegion(m_TexCadencePicture[cur].pTexture, 0, 0, 0, 0, pBackBuffer, 0, &box);
-	m_bCadenceHaveBefore = m_bCadenceHaveLast;
-	m_bCadenceHaveLast = true;
-	m_iCadencePicture = cur;
+	// The probe of the GPU's pace (CFrameMaker::MadeMs), while made pictures may be wanted.
+	const bool bProbe = m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade && !m_FrameMaker.Failed();
+	if (bProbe) {
+		m_FrameMaker.BeginProbe(m_pDevice, m_pDeviceContext);
+	}
+	bool bStartedOver = false;
+	if (!m_FrameMaker.Take(m_pDevice, m_pDeviceContext, pBackBuffer, rect, bStartedOver)) {
+		CadenceRelease();
+		return;
+	}
+	if (bStartedOver) {
+		// Another size, another place: nothing before it to compare with.
+		m_bCadenceMeasured = false;
+		m_MotionStage.ResetCutOnly();
+		m_MotionStage.ReleaseSlot(kMotionMade);
+	}
 	// Whether it opens a shot: the shared motion stage said so already when it measured this
 	// picture for DLSS (MeasureMotion), with the global motion; otherwise the same test is
 	// made here without it, on this copy (CMotionStage::MeasureCutOnly), as it always was.
@@ -370,51 +238,33 @@ void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 		m_MotionStage.ResetCutOnly();   // its last picture is no longer the one before
 	} else {
 		m_cadenceId = ++m_cutCounter;
-		m_bCadenceMeasured = m_MotionStage.MeasureCutOnly(m_pDevice, m_pDeviceContext, m_TexCadencePicture[cur].pShaderResource,
+		m_bCadenceMeasured = m_MotionStage.MeasureCutOnly(m_pDevice, m_pDeviceContext, m_FrameMaker.Last(),
 			w, h, CadenceEncoding(), kWhiteNits, m_cadenceId);
 	}
 	if (bProbe) {
-		m_pDeviceContext->End(m_pCadenceProbe[2]);
-		m_pDeviceContext->End(m_pCadenceProbe[0]);
-		m_bCadenceProbePending = true;
+		m_FrameMaker.EndProbe(m_pDeviceContext);
 	}
 
 	// What a made picture needs, made while the film plays and not when a slip needs it:
 	// creating it takes longer than the refresh the picture is for.
-	if (m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade && !m_bCadenceMakeReady && !m_bCadenceMakeFailed) {
-		const DXGI_FORMAT madeFormat = bb.Format == DXGI_FORMAT_R10G10B10A2_UNORM ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
-		// A picture more than 2560 wide is synthesised in cells of 4 pixels, as its motion is
-		// analysed at half its size: on the RTX 4060, a 4K HDR film's made picture took 6.6 ms
-		// in cells of 2 and 4.6 in cells of 4, and it came as near the picture truly between
-		// the two (43.66 dB against 43.51; harness --techoperf --techotriplet).
-		m_CadenceSynth.SetAnalysisScale(w > 2560 ? 4 : 2);
-		bool bReady = m_CadenceFlow.Init(m_pDevice) && m_CadenceSynth.Init(m_pDevice)
-			&& m_CadenceFlow.Ensure(m_pDevice, w, h) && m_CadenceSynth.Ensure(m_pDevice, w, h);
-		if (bReady) {
-			m_pCadenceMadeUav.Release();
-			bReady = SUCCEEDED(m_TexCadenceMade.Create(m_pDevice, madeFormat, w, h, Tex2D_DefaultShaderRTargetUAV))
-				&& SUCCEEDED(m_pDevice->CreateUnorderedAccessView(m_TexCadenceMade.pTexture, nullptr, &m_pCadenceMadeUav));
-		}
-		if (bReady) {
-			m_bCadenceMakeReady = true;
+	if (m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade && !m_FrameMaker.Ready() && !m_FrameMaker.Failed()) {
+		if (m_FrameMaker.Prepare(m_pDevice, m_pDeviceContext, m_pVSimpleInputLayout, m_pVS_Simple, m_pSamplerPoint, m_pSamplerLinear)) {
 			m_cadenceMadeRt = 0;
 		} else {
 			// No made picture on this device (feature level 11_0, memory): the slips that no
 			// cut comes for are plain ones, as "On a scene cut" has them.
-			m_bCadenceMakeFailed = true;
-			DLog(L"CDX11VideoProcessor::CadenceTakePicture() : no made pictures: {} / {}",
-				m_CadenceFlow.Status(), m_CadenceSynth.Status());
+			DLog(L"CDX11VideoProcessor::CadenceTakePicture() : no made pictures: {}", m_FrameMaker.Status());
 			if (m_PacingTrace.Enabled()) {
-				m_PacingTrace.Note(L"cadence slips: no made pictures (" + m_CadenceFlow.Status() + L" / " + m_CadenceSynth.Status() + L")");
+				m_PacingTrace.Note(L"cadence slips: no made pictures (" + m_FrameMaker.Status() + L")");
 			}
 			UpdateStatsPresent();
 		}
 	}
-	// What EchoFG costs this GPU on pictures of this size, measured once on the pair at hand
-	// and not shown: guessed instead, a film the GPU is busy with would never try a made
+	// What a made picture costs this GPU on pictures of this size, measured once on the pair at
+	// hand and not shown: guessed instead, a film the GPU is busy with would never try a made
 	// picture, and never learn that it could.
-	if (m_bCadenceMakeReady && m_bCadenceHaveBefore && m_cadenceEchoCount == 0 && !m_bCadenceTimingPending) {
-		CadenceMake(0.5f, true);
+	if (m_FrameMaker.Ready() && m_FrameMaker.HavePair() && m_FrameMaker.TimedCount() == 0 && !m_FrameMaker.TimingPending()) {
+		CadenceMake(0.5f, 0, true);
 	}
 }
 
@@ -446,8 +296,8 @@ void CDX11VideoProcessor::CadenceUpdateAhead()
 	// for a refresh and a made picture earlier than render ahead would: the drawn picture
 	// has to be ready, and the made one too, by the refresh before its own.
 	int ahead = 0;
-	if (m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade && m_bCadenceMakeReady && m_PresentSchedule.SlipWaiting()) {
-		ahead = (int)((m_dRefreshPeriodMs + CadenceEchoMs()) * 10000.0);
+	if (m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade && m_FrameMaker.Ready() && m_PresentSchedule.SlipWaiting()) {
+		ahead = (int)((m_dRefreshPeriodMs + m_FrameMaker.MadeMs()) * 10000.0);
 	}
 	m_cadenceAhead.store(ahead, std::memory_order_relaxed);
 }
@@ -455,12 +305,12 @@ void CDX11VideoProcessor::CadenceUpdateAhead()
 bool CDX11VideoProcessor::CadencePresentMade(const CPresentSchedule::Plan& plan, CComPtr<ID3D11Texture2D>& pBackBuffer,
 	const bool bMeasure, const bool bTrace, const CPacingTrace::Picture& traced)
 {
-	if (!m_bCadenceMakeReady || !m_bCadenceHaveBefore || !m_bCadenceHaveLast || !m_pCadenceMadeUav) {
+	if (!m_FrameMaker.Ready() || !m_FrameMaker.HavePair()) {
 		m_cadenceMadeFailed++;
 		return false;
 	}
 	const double ticksPerMs = GetPreciseTicksPerSecond() / 1000.0;
-	const long long echoTicks = (long long)((CadenceEchoMs() + 1.0) * ticksPerMs);
+	const long long echoTicks = (long long)((m_FrameMaker.MadeMs() + 1.0) * ticksPerMs);
 	// A made picture shown late holds the picture before it a refresh more and then shows
 	// itself and this one a refresh each, which is worse than no made picture at all (a 4K film
 	// drawn by the shaders, measured in MPC-HC). So it is made only once the GPU is done with
@@ -473,7 +323,7 @@ bool CDX11VideoProcessor::CadencePresentMade(const CPresentSchedule::Plan& plan,
 	if (!made.bValid) {
 		m_cadenceMadeFailed++;   // not in time for the refresh before this picture's: a plain slip
 		if (m_PacingTrace.Enabled()) {
-			m_PacingTrace.Note(std::format(L"cadence slips: no interpolated frame, no time left for EchoFG's {:.1f} ms", CadenceEchoMs()));
+			m_PacingTrace.Note(std::format(L"cadence slips: no interpolated frame, no time left for EchoFG's {:.1f} ms", m_FrameMaker.MadeMs()));
 		}
 		return false;
 	}
@@ -504,7 +354,7 @@ bool CDX11VideoProcessor::CadencePresentMade(const CPresentSchedule::Plan& plan,
 			m_cadenceMadeFailed++;   // this picture took the GPU too long: a plain slip
 			if (m_PacingTrace.Enabled()) {
 				m_PacingTrace.Note(std::format(L"cadence slips: no interpolated frame, the picture after it drawn too late for EchoFG's {:.1f} ms",
-					CadenceEchoMs()));
+					m_FrameMaker.MadeMs()));
 			}
 			return false;
 		}
@@ -519,10 +369,10 @@ bool CDX11VideoProcessor::CadencePresentMade(const CPresentSchedule::Plan& plan,
 	}
 
 	// The motion from the picture before to this one, and the picture between them.
-	const UINT w = (UINT)m_cadenceRect.Width(), h = (UINT)m_cadenceRect.Height();
-	const bool bTimed = !m_bCadenceTimingPending;
+	const UINT w = m_FrameMaker.Width(), h = m_FrameMaker.Height();
+	const bool bTimed = !m_FrameMaker.TimingPending();
 	m_bCadenceMadeQueued = true;
-	const bool bMade = CadenceMake((float)t, true);
+	const bool bMade = CadenceMake((float)t, 0, true);
 	if (bTimed) {
 		m_cadenceMadeRt = traced.rtStart - (long long)((double)(plan.tickDue - made.tickDue) * 10000000.0 / GetPreciseTicksPerSecond());
 	}
@@ -547,9 +397,10 @@ bool CDX11VideoProcessor::CadencePresentMade(const CPresentSchedule::Plan& plan,
 			m_pDeviceContext->ClearRenderTargetView(pRTV, black);
 		}
 	}
-	TextureCopyRect(m_TexCadenceMade, pBackBuffer, CRect(0, 0, (int)w, (int)h), m_cadenceRect, m_pPS_Simple, nullptr, 0, false);
+	TextureCopyRect(m_FrameMaker.Made(0), pBackBuffer, CRect(0, 0, (int)w, (int)h), m_FrameMaker.Rect(), m_pPS_Simple, nullptr, 0, false);
+	// The subtitles of its own time: it is shown before this picture.
 	HRESULT hrOverlays = S_OK;
-	DrawOverlays(pBackBuffer, hrOverlays);
+	DrawOverlays(pBackBuffer, hrOverlays, m_rtStart - (REFERENCE_TIME)((double)(plan.tickDue - made.tickDue) * 10000000.0 / GetPreciseTicksPerSecond()));
 
 	// Presented on its own refresh as any picture. Render ahead learns nothing from it: the
 	// time it measures is a drawn picture's, which the estimate above goes by.
@@ -593,7 +444,7 @@ bool CDX11VideoProcessor::CadencePresentMade(const CPresentSchedule::Plan& plan,
 		m_pDeviceContext->CopyResource(pBackBuffer, m_TexCadenceKeep.pTexture);
 		if (m_PacingTrace.Enabled()) {
 			m_PacingTrace.Note(std::format(L"cadence slips: interpolated frame left out, not done by its refresh (EchoFG expected to take {:.1f} ms)",
-				CadenceEchoMs()));
+				m_FrameMaker.MadeMs()));
 		}
 		return false;
 	}
@@ -636,7 +487,7 @@ bool CDX11VideoProcessor::CadencePresentMade(const CPresentSchedule::Plan& plan,
 	// picture later, when the GPU has done the copies.
 	static const bool s_bDump = !DumpFolderFromEnvironment().empty();
 	if (s_bDump && m_cadenceDumped < kDumpCount && !m_bCadenceDumpPending) {
-		ID3D11Texture2D* from[3] = { m_TexCadencePicture[1 - m_iCadencePicture].pTexture, m_TexCadenceMade.pTexture, m_TexCadencePicture[m_iCadencePicture].pTexture };
+		ID3D11Texture2D* from[3] = { m_FrameMaker.BeforeTexture(), m_FrameMaker.Made(0).pTexture, m_FrameMaker.LastTexture() };
 		bool bOk = true;
 		for (int i = 0; i < 3 && bOk; i++) {
 			D3D11_TEXTURE2D_DESC d = {};
@@ -661,10 +512,16 @@ bool CDX11VideoProcessor::CadencePresentMade(const CPresentSchedule::Plan& plan,
 
 // What goes over the picture: the subtitles, the statistics, the notices, the player's own
 // bitmap. Drawn again over a made picture, which takes the drawn one's place.
-void CDX11VideoProcessor::DrawOverlays(ID3D11Texture2D* pBackBuffer, HRESULT& hr)
+void CDX11VideoProcessor::DrawOverlays(ID3D11Texture2D* pBackBuffer, HRESULT& hr, const REFERENCE_TIME rtSubtitles)
 {
 	if (!m_pPSHalfOUtoInterlace) {
+		// Upstream's DrawSubtitles draws those of m_rtStart.
+		const REFERENCE_TIME rtStart = m_rtStart;
+		if (rtSubtitles != INVALID_TIME) {
+			m_rtStart = rtSubtitles;
+		}
 		DrawSubtitles(pBackBuffer);
+		m_rtStart = rtStart;
 	}
 
 	if (m_bShowStats) {
