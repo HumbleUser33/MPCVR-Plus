@@ -182,6 +182,63 @@ static int RunFgPort(ID3D11Device* dev, ID3D11DeviceContext* ctx)
 			Check(ok && bBack, std::format("VFG's {} model asked for its own again makes the same picture at {}x{}", name, W, H).c_str());
 			failures += ok && bTaken && bBack ? 0 : 1;
 		}
+		// What each model costs on an HDR picture of that size and of a wide film's: its loading,
+		// its first pictures, then a new pair and another instant of the same one, on their own.
+		Out("  what each model costs, 10 bits: the loading, the first picture on the CPU and on the GPU, the next four, the median; a pair's second picture\n");
+		for (const int h : { H, W * 5 / 12 }) {
+			Tex2D_t tb, tn, to;
+			if (FAILED(tb.Create(dev, DXGI_FORMAT_R10G10B10A2_UNORM, W, h, Tex2D_DefaultShader))
+					|| FAILED(tn.Create(dev, DXGI_FORMAT_R10G10B10A2_UNORM, W, h, Tex2D_DefaultShader))
+					|| FAILED(to.Create(dev, DXGI_FORMAT_R10G10B10A2_UNORM, W, h, Tex2D_DefaultShader))) {
+				break;
+			}
+			ctx->UpdateSubresource(tb.pTexture, 0, nullptr, before.data(), 4 * W, 0);
+			ctx->UpdateSubresource(tn.pTexture, 0, nullptr, now.data(), 4 * W, 0);
+			for (const unsigned mode : { (unsigned)CVfgGenerator::Low, (unsigned)CVfgGenerator::Medium, (unsigned)CVfgGenerator::High }) {
+				for (const UINT lines : { 0u, 800u }) {
+					if (lines && (mode == CVfgGenerator::High || H < 2160)) {
+						continue;
+					}
+					vfg.Unregister();
+					if (!vfg.Ensure(W, h, DXGI_FORMAT_R10G10B10A2_UNORM, mode, lines)) {
+						Out("    %s at %dx%d: %s\n", mode == 0 ? "low" : mode == 1 ? "medium" : "high", W, h, (const char*)CW2A(vfg.Status().c_str()));
+						continue;
+					}
+					std::vector<double> first, fresh, second;
+					double cpuFirst = 0;
+					for (int k = 0; k < 25; k++) {
+						const bool bNew = k < 5 || (k & 1);
+						LARGE_INTEGER a = {}, b = {}, f = {};
+						QueryPerformanceFrequency(&f);
+						QueryPerformanceCounter(&a);
+						if (!vfg.Make(ctx, tb.pTexture, tn.pTexture, bNew, false, bNew ? 0.4f : 0.6f, to.pTexture)) {
+							break;
+						}
+						QueryPerformanceCounter(&b);
+						if (k == 0) {
+							cpuFirst = (double)(b.QuadPart - a.QuadPart) * 1000.0 / (double)f.QuadPart;
+						}
+						double ms = -1;
+						for (int wait = 0; wait < 2000 && ms < 0; wait++) {
+							ms = vfg.ReadMs();
+							if (ms < 0) {
+								Sleep(1);
+							}
+						}
+						(k < 5 ? first : bNew ? fresh : second).push_back(ms);
+					}
+					std::sort(fresh.begin(), fresh.end());
+					std::sort(second.begin(), second.end());
+					Out("    %-6s %4dx%d%s  loaded in %4.0f ms; first %6.1f ms of CPU, GPU", mode == 0 ? "low" : mode == 1 ? "medium" : "high", W, h,
+						lines ? ", 800 lines" : "           ", vfg.LoadMs(), cpuFirst);
+					for (const double ms : first) {
+						Out(" %.1f", ms);
+					}
+					Out("; median %.2f, second %.2f ms\n", fresh.empty() ? -1.0 : fresh[fresh.size() / 2], second.empty() ? -1.0 : second[second.size() / 2]);
+				}
+			}
+			vfg.Unregister();
+		}
 		vfg.Ensure(W, H, DXGI_FORMAT_B8G8R8A8_UNORM, CVfgGenerator::Low, 270);
 		const bool bPut = Env("FGX_FLOW_RESOLUTION") == "270" && Env("FGX_LARGE_FLOW_RESOLUTION") == "270";
 		vfg.Release();

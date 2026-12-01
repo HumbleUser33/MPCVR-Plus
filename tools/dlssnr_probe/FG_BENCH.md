@@ -168,6 +168,37 @@ code change the number in one process, both ways, and finds its own again to the
 DLSS FG makes one picture between two on the 4060; FSR and FRUC one as well; VFG takes any
 instant (a multiplier and an index, or a time step), as EchoFG does.
 
+### VFG's models mixed, as Veyra has them (1 December 2026)
+
+Veyra offers *high+medium*, *high+low* and *medium+low*: the picture nearest half way by the first
+model, those nearer the two drawn ones by the second, both loaded. It is an allocation, not a
+model of its own (its report of 11 October 2026, with a 5070). What each model makes at each
+instant (`--tfggen --fggens vfg --fgstep 4 --fgvfgmode 0|1|2`, 1080p) and what it costs a 24 fps
+film at 3840x1600, its motion on its own 540 lines:
+
+| Model | at 1/4 | at 2/4 | at 3/4 | a picture | at 60 Hz, two of them | at 120 Hz, four |
+|---|---|---|---|---|---|---|
+| high | 35.61 | 34.36 | 35.84 | 44.9 ms | 89.8 ms | 179.6 ms |
+| medium | 35.50 | 34.29 | 35.80 | 6.5 ms | 13.0 ms | 26.0 ms |
+| low | 34.90 | 33.81 | 35.36 | 2.0 ms | 4.0 ms | 8.0 ms |
+| high + medium | 35.50 | 34.36 | 35.80 | | 51.4 ms | 64.4 ms |
+| high + low | 34.90 | 34.36 | 35.36 | | 46.9 ms | 50.9 ms |
+| medium + low | 34.90 | 34.29 | 35.36 | | 8.5 ms | 12.5 ms |
+
+- **High brings 0.04 to 0.11 dB** for seven times the cost, and half way, where a mix would use it,
+  0.07: neither mix with it fits 41.7 ms with the picture to draw besides, and neither would show.
+- **Medium + low** gives up the 0.4 to 0.6 dB of the pictures it makes low, and has two qualities
+  alternating. The medium model on 360 lines costs 4.0 ms at 4K and gives up 0.2 dB, the same for
+  every picture. Not taken into the filter.
+
+### What Veyra calls Edge Aegis
+
+The vectors refined along the edges by matching the pictures again, then checked against those of
+the other direction and filled from their neighbours where they disagree: FlowRefine and FlowFill,
+the *R/F* rows above. It is for generators that are given vectors, and Veyra leaves it out of VFG,
+which measures its own. EchoFG on Optical Flow raw loses 0.14 dB by it (38.33 to 38.19) for 1.41 ms,
+and what an object uncovers is all it makes better. Not taken into the filter.
+
 ### HDR (PQ, 1080p x2, PSNR of the 10-bit codes)
 
 | Generator | Whole | GPU |

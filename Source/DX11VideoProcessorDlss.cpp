@@ -438,8 +438,13 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 	const bool bNR = m_bDlssNRActive;
 	const bool bSR = m_bDlssSRActive && DlssSRWillRun(rect, dstRect, rotation);
 	const bool bDlaa = m_bDlaaAfterActive && DlaaAfterStepCounted();
-	// The frame generation: EchoFG's vectors, and the cut nothing is made across.
-	const bool bFG = FgEvery() > 0 && m_VendorId == PCIV_NVIDIA;
+	// The frame generation: EchoFG's vectors. NVIDIA VFG measures its own and takes none, EchoStorm's
+	// are measured by the frame maker on its pair, and the cut nothing is made across is tested
+	// without any (CadenceTakePicture): Optical Flow was measured for that test alone, 2.3 ms a
+	// picture on the whole of one at 1080p, and named in the statistics beside EchoStorm.
+	const bool bEchoFG = m_bMadeGeneratorSet ? m_FrameMaker.Wanted() == CFrameMaker::Generator::EchoFG || m_FrameMaker.VfgFailed()
+		: FgGenerator() == CFrameMaker::Generator::EchoFG;
+	const bool bFG = FgEvery() > 0 && m_VendorId == PCIV_NVIDIA && bEchoFG && m_iMotionMade != MOTION_MADE_EchoStorm;
 	if (!bNR && !bSR && !bDlaa && !bFG) {
 		if (m_MotionStage.IsCreated()) {
 			ReleaseMotion();
@@ -464,9 +469,7 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 	m_bMotionFlip = m_bFlip;
 	// What each consumer takes, for the statistics: DLSS one shape, EchoFG another, the
 	// stabilizer raw. EchoStorm is measured by the frame maker on its pair, not here.
-	const bool bMade = (bFG && FgGenerator() == CFrameMaker::Generator::EchoFG)
-		|| (CadenceSlips() == CADENCE_SLIPS_OnCutOrMade && CadenceActive());
-	const bool bMadeStage = bMade && m_iMotionMade != MOTION_MADE_EchoStorm;
+	const bool bMadeStage = bFG || (CadenceSlips() == CADENCE_SLIPS_OnCutOrMade && CadenceActive() && m_iMotionMade != MOTION_MADE_EchoStorm);
 	const bool bMadeCleaned = bMadeStage && m_iMotionMade == MOTION_MADE_Cleaned;
 	const bool bDlssCleaned = m_iMotionDlss == MOTION_DLSS_Cleaned;
 	{
@@ -498,9 +501,6 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 		if (!raw.empty()) {
 			text += L"; raw for " + raw;
 		}
-		if (bFG && !bMade) {
-			text += L"; the cut for VFG";
-		}
 		if (text != m_strMotion) {
 			m_strMotion = text;
 			UpdateStatsStatic();
@@ -522,7 +522,7 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 
 	CMotionStage::Work work;
 	work.bClean = (bDlssCleaned && (bNR || bSR || bDlaa)) || bMadeCleaned;   // the global motion and the blocks, for whoever takes them
-	work.bCut = bSR || bDlaa || bFG || CadenceActive();
+	work.bCut = bSR || bDlaa || FgEvery() > 0 || CadenceActive();
 	m_DlssStageTimes.Begin(m_pDeviceContext, CGpuStageTimes::Motion);
 	m_MotionStage.Measure(m_pDeviceContext, pView, work, ++m_cutCounter);
 	m_DlssStageTimes.End(m_pDeviceContext, CGpuStageTimes::Motion);

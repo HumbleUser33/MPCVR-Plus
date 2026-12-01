@@ -378,12 +378,22 @@ public:
 	// The frames between two pictures need the second drawn, from the moment the render thread has
 	// presented the next to last frame of the interval before: the queue's depth and some
 	// kFgLeadRefreshes to the last moment the first of them can be ready, 39.5 ms at 60 Hz and
-	// half that at 120, where a chain that takes 15 ms to draw has no time left for it. Full
-	// screen in MPC-HC at 120 Hz that frame was shown a refresh late every interval or two, with
-	// the GPU idle a quarter of the time. So the frames are presented earlier, where there is one
-	// for every refresh: kFrameQueue of them wait in the swap chain, each for the refresh after
-	// the one before it (Plan::interval, which counts a refresh left without one), and the render
-	// thread is that much ahead.
+	// half that at 120. In that time the GPU has the last picture of the interval before to make,
+	// this one to draw and the first to make from it: the whole of a 24 fps film's interval, with a
+	// GPU that keeps up and no more. At 120 Hz a chain that takes 15 ms to draw had no time left
+	// for that first one, shown a refresh late every interval or two in MPC-HC with the GPU idle a
+	// quarter of the time; at 60 Hz, 16 ms of drawing and VFG's medium model at 12 had none for one
+	// in four, 0.1 to 0.5 ms short each time. So the frames are presented earlier, where there is
+	// one for every refresh: FrameQueue() of them wait in the swap chain, each for the refresh
+	// after the one before it (Plan::interval, which counts a refresh left without one), and the
+	// render thread is that much ahead.
+	//
+	// With frames waiting, or each Present waiting for the one before, nothing says any more how
+	// deep the queue is on its own (Pending::bSafe): the depth stays what the first pictures showed,
+	// 1 where a player goes full screen as the film starts and the desktop composed them, and a
+	// refresh too much from then on. Every Present then waits, the film on time: kFgWaits of them
+	// more than not, and the depth is taken one down; put back should a frame come late after that
+	// (m_bFgDepthLowered).
 	//
 	// A frame shown on another refresh than its own -- the GPU came late with it, the desktop
 	// missed one, the film started on a burst -- moves every one after it by as much, for as long
@@ -399,9 +409,10 @@ public:
 	static constexpr double kFgNear = 0.0015;
 	static constexpr double kFgSlip = 0.6;     // notch
 	static constexpr double kFgGlide = 0.02;
-	static constexpr double kFgLeadMs = 39.5;
+	static constexpr double kFgLeadMs = 56.0;
 	static constexpr double kFgLeadRefreshes = 2.37;
-	static constexpr int kFrameQueueMost = 3;
+	static constexpr int kFrameQueueMost = 4;
+	static constexpr int kFgWaits = 24;
 	static constexpr int kFgOff = 12;
 	static constexpr int kFgOffMost = 600;
 	static constexpr int kFgOnTime = 150;
@@ -426,14 +437,16 @@ public:
 	bool FrameSlipsOwed() const { return m_bFgSlipsOwed; }
 	unsigned FramesMade() const { return m_fgMade; }    // shown, made between two
 	unsigned FramesLate() const { return m_fgLate; }    // left out: their refresh passed, or to be on it again
-	// A frame planned as made was shown as the drawn picture nearest it instead: a cut, or no
-	// time to make it.
-	void FrameNotMade() { if (m_sinceFlush >= kSettling) m_fgNotMade++; }
+	// A frame planned as made was shown as the drawn picture nearest it instead: a cut lies there,
+	// or there was no time to make it.
+	void FrameNotMade(bool bCut) { if (m_sinceFlush >= kSettling) (bCut ? m_fgAtCut : m_fgNotMade)++; }
 	unsigned FramesNotMade() const { return m_fgNotMade; }
+	unsigned FramesAtCut() const { return m_fgAtCut; }
 	// The last moment the GPU can finish a picture planned for plan.refresh and still have
 	// it shown there, less the guard: that refresh, where the picture is flipped to the
 	// screen itself (depth 0), and the refresh before where the desktop composes it (depth 1,
-	// a window): the desktop takes what is finished when it starts.
+	// a window): the desktop takes what is finished when it starts. A frame after others seen
+	// late on the screen goes as late as they do, and has that much longer.
 	long long ReadyBy(const Plan& plan) const;
 	// A sample was left out before it was drawn, as a Plan asked.
 	void LeftOut();
@@ -565,7 +578,9 @@ private:
 	unsigned m_fgOnTimeFirst = 0;
 	unsigned m_fgSeenFrom = 0;
 	unsigned m_lastPresentId = 0;
-	unsigned m_fgMade = 0, m_fgLate = 0, m_fgNotMade = 0, m_fgSlips = 0;
+	unsigned m_fgMade = 0, m_fgLate = 0, m_fgNotMade = 0, m_fgAtCut = 0, m_fgSlips = 0;
+	int m_fgWaits = 0;             // Presents of frames that waited, of the last ones, while all was on time
+	bool m_bFgDepthLowered = false;// the depth was taken down for that (Presented)
 
 	// The pictures' times as the schedule goes by them (kDueGain).
 	bool m_bDue = false;

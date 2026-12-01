@@ -70,6 +70,10 @@ public:
 	// not; false when it cannot be. Loading the model takes the time LoadMs() says, once.
 	bool Ensure(UINT w, UINT h, DXGI_FORMAT format, unsigned mode, UINT flowLines = 0);
 	double LoadMs() const { return m_loadMs; }
+	// The model's first pictures, made on its own buffers and shown to nobody, on the thread that
+	// loaded it: the first one takes the GPU two to three times a picture's time and the caller
+	// 3 to 19 ms. The time of one after that, the least of two; -1 when none was made.
+	double WarmUp();
 
 	// The picture at t in (0, 1) between pBefore (0) and pNow (1), w x h in the format above,
 	// into pOut, the same. bNewPair: the two are not the last call's. bShotChange: a cut lies
@@ -150,6 +154,7 @@ private:
 	CUresult (__stdcall* cuMemcpy2DAsync)(const CUDA_MEMCPY2D*, CUstream) = nullptr;
 	CUresult (__stdcall* cuStreamCreate)(CUstream*, unsigned) = nullptr;
 	CUresult (__stdcall* cuStreamDestroy)(CUstream) = nullptr;
+	CUresult (__stdcall* cuStreamSynchronize)(CUstream) = nullptr;
 	CUresult (__stdcall* cuEventCreate)(CUevent*, unsigned) = nullptr;
 	CUresult (__stdcall* cuEventRecord)(CUevent, CUstream) = nullptr;
 	CUresult (__stdcall* cuEventQuery)(CUevent) = nullptr;

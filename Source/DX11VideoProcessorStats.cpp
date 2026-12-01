@@ -457,7 +457,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 				const std::wstring why = m_FrameMaker.VfgStatus();
 				who += std::format(L" (VFG {})", why.empty() ? std::wstring(L"not started") : why);
 			} else if (m_FrameMaker.SteppedOffVfg()) {
-				who += L" (VFG's low model had no time)";
+				who += L" (VFG's low model is too slow here)";
 			}
 		}
 		const double hz = m_dRefreshPeriodMs > 0 ? 1000.0 / m_dRefreshPeriodMs : 0.0;
@@ -467,8 +467,8 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 			: every == 1 ? std::format(L"target {}", screen.target)
 			: std::format(L"target {}, {:.0f} Hz: every {}", screen.target, hz, every);
 		Line(L"  Frame gen", std::format(L"{}, {}", who, rate), m_FrameMaker.TimedCount() ? m_FrameMaker.MadeMs() : -1.0, false);
-		Line(L"    pictures", std::format(L"{} made, {} not made, {} left out; shown {:+.1f} ms",
-			m_PresentSchedule.FramesMade(), m_PresentSchedule.FramesNotMade(), m_PresentSchedule.FramesLate(),
+		Line(L"    pictures", std::format(L"{} made, {} cuts, {} no time, {} skipped; {:+.1f} ms",
+			m_PresentSchedule.FramesMade(), m_PresentSchedule.FramesAtCut(), m_PresentSchedule.FramesNotMade(), m_PresentSchedule.FramesLate(),
 			m_PresentSchedule.FrameDelayMs()), -1, false);
 		// The player's own display mode, which the target took the place of.
 		if (screen.askedHz > 0) {

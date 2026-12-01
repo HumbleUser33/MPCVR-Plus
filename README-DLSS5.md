@@ -2961,11 +2961,29 @@ its own, EchoFG making the pictures meanwhile.
 
 **VFG's model** is the tab's *VFG model*, one of the three its SDK has: on the film at 1080p the low
 one made 38.44 dB for 1.1 ms of GPU a picture, the medium 38.85 for 4.4 ms, the high 38.93 for
-31.6 ms, longer than a refresh lasts at 60Hz. Medium is the default. In the filter, in a 1280x720
-window under DLSS 5 NR and DLSS SR, where the drawn picture took 22 ms of GPU, a picture took 0.9 ms
-with the low model, 4.5 with the medium and 27.7 with the high: the high one left 192 pictures of
-241 without time, and the renderer took the medium, which missed the first picture of an interval
-by less than half a millisecond, 26 times in 241, and gave way to the low one in turn.
+31.6 ms, longer than a refresh lasts at 60Hz. Medium is the default. What each takes on its own, on
+a 10-bit picture as an HDR screen is given it (`--tfgport`, RTX 4060; the first picture after the
+model is loaded, then each of those after it):
+
+| Model | Motion on | 3840x2160 | 3840x1600 | First picture, 3840x1600 |
+|---|---|---|---|---|
+| low | 540 lines, its own | 2.2 ms | 2.0 ms | 6 ms |
+| low | 800 lines | 3.1 ms | 3.3 ms | 9 ms |
+| medium | 540 lines, its own | 5.7 ms | 6.5 ms | 12 ms |
+| medium | 800 lines | 9.8 ms | 11.7 ms | 18 ms |
+| high | (it has one size) | 34.7 ms | 44.9 ms | 81 ms |
+
+A wide film costs more than a full screen: the same lines are longer. The pictures after a pair's
+first cost as much as it, VFG keeping nothing between them. A 24 fps film at 60Hz wants two of them
+every 41.7 ms: the high model cannot, on this card, at any size a film is shown at here. On the same
+film at a quarter of its rate, the pictures at 1/4, 2/4 and 3/4 between two, it makes 35.61, 34.36 and
+35.84 dB against the medium's 35.50, 34.29 and 35.80: 0.04 to 0.11 dB for seven times the cost.
+
+The first picture is made as the model is loaded, on the thread that loads it, and shown to nobody:
+made by the render thread for the film, it left that thread and the GPU late for the pictures after
+it, and for want of a time of its own VFG's was guessed at 26 to 35 ms. What the statistics give is
+a low one of the last nine: the GPU shares its time between VFG and the drawing, and a picture's time
+comes with that of what was drawn meanwhile, 12 to 16 ms for the 11.7 of the table, 78 for the 44.9.
 
 **VFG's own motion** is measured on 540 lines. Its runtime has a setting for that which its
 documentation says nothing of, two variables of the environment it reads as it loads its model and
@@ -3003,14 +3021,25 @@ run, EchoFG measures the pair itself with EchoStorm's estimate. *EchoFG stands o
 tab's *Motion vectors*, can ask for the cleaned vectors or for EchoStorm's instead; nothing
 measured better than Auto (the table under *Optical Flow, once*).
 
-**Across a cut nothing is made**: the stage's scene cut test says where one lies, and each refresh
-then shows the drawn picture nearer its moment, which the bench found better than any generator
-(28 dB where the best made 16). A picture with no time left to be made before its refresh shows
-the drawn picture nearer it too, and when that comes to one in twenty, the renderer takes VFG's
-model below the one asked for, down to the low one, then EchoFG; the statistics say which makes the
-pictures and which had no time. Each picture is asked for a frame, some two refreshes, the frames
-waiting in the swap chain and a picture's making earlier, so that it is there before the first
-refresh after the one before it.
+**Across a cut nothing is made**: the scene cut test says where one lies, and each refresh then shows
+the drawn picture nearer its moment, which the bench found better than any generator (28 dB where the
+best made 16). It is the shared motion's test where something has that measured, and one of its own
+on the picture as it is shown where nothing does, with VFG or EchoStorm's vectors and no DLSS: Optical
+Flow was measured for it alone there, 2.3 ms a picture on the whole of one at 1080p. A picture with
+no time left to be made before its refresh shows the drawn picture nearer it too.
+
+**A generator that cannot keep up** is left for the next one down, VFG's model below the one asked
+for, to the low one, then EchoFG: when an interval's pictures take longer than nine tenths of it --
+the high model above, known as soon as it is loaded -- or when one picture in eight had no time over
+some five seconds at 60Hz. The statistics name the model that was too slow. One in twenty was enough
+until then, and the first picture of an interval had too little of it at 60Hz (below): VFG's medium
+model with its motion on 800 lines, under FSRCNNX 16 AR and RTX Video HDR full screen at 4K, was
+given up after 8 s for the low one, 63 pictures of 241 short by 0.1 to 0.5 ms, and the high one
+took 15 s to go through the medium to the low with hardly a picture made meanwhile. Since, the medium
+makes every one it is asked for, 1506 refreshes of 1506 with a frame of their own, and the high one
+is the medium after 0.9 s. Each picture is asked for a frame, some two refreshes, the frames waiting
+in the swap chain and a picture's making earlier, so that it is there before the first refresh after
+the one before it.
 
 **Measured**, the test film at 23.976 fps on 60Hz under DLSS 5 NR and DLSS SR, the pacing trace:
 1652 pictures in 27.5 s with EchoFG, one for every refresh, none repeated or dropped, on the screen
@@ -3057,21 +3086,25 @@ make* with the two rates. A hiccup owed there -- the target 24 and a 23.976 fps 
 42 s -- is interpolated too, as *Otherwise, show an interpolated frame* does it, whatever the
 Presentation tab's two boxes say.
 
-**At 100 and 120Hz some frames wait in the swap chain.** The pictures made between two drawn ones
-need the second drawn, and the render thread is free to draw it once it has presented the next to
-last frame of the interval before: the frame held back leaves it 2.37 refreshes to the last moment
-the first of them can be ready, 39.5 ms at 60Hz and under 20 at 120. Full screen in the MPC-HC copy,
+**Some frames wait in the swap chain.** The pictures made between two drawn ones need the second
+drawn, and the render thread is free to draw it once it has presented the next to last frame of the
+interval before: the frame held back leaves it 2.37 refreshes to the last moment the first of them
+can be ready, 39.5 ms at 60Hz and under 20 at 120. Full screen in the MPC-HC copy,
 at 4K with the machine's own settings (FSRCNNX 16 AR, RTX Video HDR), that first frame came a refresh
 late in nearly every interval and every frame after it with it; put back on its time it was late
 again at the next one, 31 refreshes of 2065 without a frame of their own at 120Hz and 28 of 1708 at
-100Hz. Two things gave it the time. Where every refresh has a frame they are presented earlier, two
-of them waiting at 100 and 120Hz, three at 144 and more, each told how many refreshes after the one
-before it (`Present`'s sync interval): the time of 60Hz, or near it, at every rate. And each picture
-is made once the one before has been presented: the GPU does them in the order they are asked for,
-and with all of them made first the first waited for the last, 17 ms of drawing and five times 4.
-The swap chain has six buffers with the frame generation on.
+100Hz. Two things gave it the time. Where every refresh has a frame they are presented earlier, one
+of them waiting at 60Hz, three at 100, four at 120 and more, each told how many refreshes after the
+one before it (`Present`'s sync interval): 52 to 55 ms at 60 to 120Hz (`--tcadence`), more than a
+24 fps film's interval lasts, all of which a GPU that keeps up may need for it: the last picture of
+the interval before to make, this one to draw, the first to make from it. And each picture is made
+once the one before has been presented: the GPU does them in the order they are asked for, and with
+all of them made first the first waited for the last, 17 ms of drawing and five times 4. The swap
+chain has seven buffers with the frame generation on. At 60Hz none waited until VFG's medium model
+at 12 ms a picture was seen to miss one first picture in four.
 
-Full screen in the copy since, the refreshes DXGI gives the frames over 20 s:
+Full screen in the copy with none waiting at 60Hz and two at 100 and 120, EchoFG, the refreshes DXGI
+gives the frames over 20 s:
 
 | Film | Target | Refreshes with a frame of their own | The film against its time |
 |---|---|---|---|
@@ -3083,7 +3116,23 @@ Full screen in the copy since, the refreshes DXGI gives the frames over 20 s:
 | 23.976 fps | 120 | 2748 of 2748 | 6.1 ms before to 2.6 after |
 
 The 25 fps film at 120Hz is as far as the GPU goes there: busy 75 to 93% of the time, and every 2.6 s
-some pictures of that film take it more than 30 ms, which shows as a repeat and a frame left out. In
+some pictures of that film take it more than 30 ms, which shows as a repeat and a frame left out.
+With the frames that wait now, the test film at 23.976 fps but where said, over 25 s:
+
+| Generator, the motion's lines | Target | Refreshes with a frame of their own | Pictures without time |
+|---|---|---|---|
+| VFG medium, 800 | 60 | 1508 of 1508 | 0 |
+| VFG medium, 540 | 60 | 1496 of 1496 | 0 |
+| VFG low, 800 | 60 | 1493 of 1493 | 1 |
+| EchoFG on Optical Flow | 60 | 1502 of 1502 | 0 |
+| EchoFG on EchoStorm's vectors | 60 | 1495 of 1495 | 0 |
+| VFG medium, 540 (25 fps) | 50 | 1190 of 1190 | 1 |
+| EchoFG (25 fps) | 100 | 2544 of 2544 | 1 |
+| VFG low, 540 | 120 | 3098 of 3098 | 1 |
+| EchoFG | 120 | 3096 of 3096 | 1 |
+| VFG medium, 540 | 120 | 873 of 879 of those followed | 40 and more |
+
+The last is as far as the GPU goes: 16 ms of drawing and four times 6.5 in 41.7. In
 the bench's window under DLSS 5 NR and DLSS SR, the drawn picture taking 22 ms of GPU, the first
 picture of an interval had no time 475 times at 120Hz and 480 at 100Hz in 12 s; since, 21 and 6 in
 the whole run, as the film starts and starts again after a pause.
@@ -3094,8 +3143,14 @@ misses, left every frame a refresh late for as long as the film played -- 16.7 m
 render thread waiting in every `Present`, 2401 of 2560 of them at 120Hz. Seen so for a tenth of a
 second or two, as many frames are left out, and the film is back on its time; should the GPU be the
 one that cannot, it is tried less often, down to every five seconds at 120Hz, and the film is that
-refresh late between. `dlssnr_harness --tcadence` plays both. A film that starts late, the screen
-having changed mode under it, is brought back to its time the way a hiccup is, 2% at a time.
+refresh late between. A picture then has that much longer to be made, its refresh being that much
+later: held to the one it was chosen for, none could be, and none was for as long as the film stayed
+late (in the bench's window under VFG's high model, 525 pictures made of 2032 and EchoFG in the end;
+1414 and the medium model now). A player that goes full screen as the film starts has the first
+pictures composed by the desktop, a refresh later than the rest: that depth, no longer measured once
+frames wait, is taken down when every `Present` waits and the film is on time. `dlssnr_harness
+--tcadence` plays them. A film that starts late, the screen having changed mode under it, is brought
+back to its time the way a hiccup is, 2% at a time.
 
 **Measured**, the target and the screen, the bench's window on an HDR desktop, EchoFG, the frames
 counted on the refreshes DXGI gives them: every target from 24 to 120Hz put the screen in its rate
@@ -3463,7 +3518,7 @@ steps work in.
 | DLAA | *Apply DLAA after scaling*: DLSS's DLAA at the size the picture is shown at, its mode and preset, with where its vectors come from as *motion* under it. Before DLSS 5 NR after the upscaling, or after it with *Run it after DLSS 5 NR*. Asked for and not running, it says why |
 | Finish | What runs at the size the picture is shown at: a correction, the tone mapping, the sharpening and its level, the player's shaders, the dither |
 | Cadence | With *Hide the 60Hz hiccup on scene changes*: the picture copied out of the back buffer and measured for a scene change, every picture while a hiccup may come. Under it, *EchoFG* is the interpolated frame (*Otherwise, show an interpolated frame*): the median of its last five times on the GPU, each brought to the GPU's clock of the moment, which decides whether one is made, and not in the total, since it is made every few seconds and not for every picture |
-| Frame gen | With *Frame generation*: who makes the pictures (VFG and its model, the one asked for when it had no time, the lines its motion is measured on when they are not its own, or EchoFG and why not VFG), the target, *every refresh* without one or *no N Hz mode* on a screen that has none for it, and what a picture made costs the GPU, not in the total. Under it, how many were made, how many a cut or the time left had shown as the drawn picture nearer them, how many were left out, and how long after its time the film is shown on each refresh; and *screen*, the display mode the player asked for and was given the target's rate instead of. On a screen no faster than the film, *nothing to make* and the two rates |
+| Frame gen | With *Frame generation*: who makes the pictures (VFG and its model, the one left as too slow for this GPU, the lines its motion is measured on when they are not its own, or EchoFG, what motion it stands on and why not VFG), the target, *every refresh* without one or *no N Hz mode* on a screen that has none for it, and what one picture made costs the GPU, not in the total. Under it, how many were made; how many shown as the drawn picture nearer them, for a cut and for want of time; how many skipped, their refresh past already; and how long after its time the film is shown on each refresh; and *screen*, the display mode the player asked for and was given the target's rate instead of. On a screen no faster than the film, *nothing to make* and the two rates |
 
 Each time is the mean of the last 32 pictures, measured on the GPU with timestamps read back
 later, never waited for, and only while the statistics are shown. A step whose text does not

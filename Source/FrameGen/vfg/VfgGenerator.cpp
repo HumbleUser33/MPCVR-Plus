@@ -139,6 +139,7 @@ bool CVfgGenerator::Load(const std::wstring& dir)
 		&& Bind(m_hCuda, "cuMemAlloc_v2", cuMemAlloc) && Bind(m_hCuda, "cuMemFree_v2", cuMemFree)
 		&& Bind(m_hCuda, "cuMemcpy2DAsync_v2", cuMemcpy2DAsync)
 		&& Bind(m_hCuda, "cuStreamCreate", cuStreamCreate) && Bind(m_hCuda, "cuStreamDestroy_v2", cuStreamDestroy)
+		&& Bind(m_hCuda, "cuStreamSynchronize", cuStreamSynchronize)
 		&& Bind(m_hCuda, "cuEventCreate", cuEventCreate) && Bind(m_hCuda, "cuEventRecord", cuEventRecord)
 		&& Bind(m_hCuda, "cuEventQuery", cuEventQuery) && Bind(m_hCuda, "cuEventElapsedTime", cuEventElapsedTime)
 		&& Bind(m_hCuda, "cuEventDestroy_v2", cuEventDestroy)
@@ -217,6 +218,9 @@ void CVfgGenerator::ReleaseEffect()
 {
 	if (m_ctx) {
 		cuCtxPushCurrent(m_ctx);
+		if (m_effect && m_stream) {
+			cuStreamSynchronize(m_stream);   // its last picture is still the GPU's
+		}
 	}
 	if (m_effect) {
 		vfxDestroy(m_effect);
@@ -340,6 +344,37 @@ bool CVfgGenerator::Ensure(const UINT w, const UINT h, const DXGI_FORMAT format,
 	m_mode = mode;
 	m_flowLines = flowLines;
 	return true;
+}
+
+double CVfgGenerator::WarmUp()
+{
+	if (!m_effect || !Cu(cuCtxPushCurrent(m_ctx), "cuCtxPushCurrent")) {
+		return -1;
+	}
+	double least = -1;
+	for (int k = 0; k < 3; k++) {
+		// What the buffers hold is no picture yet: the work is the same.
+		if (!Cu(cuEventRecord(m_ev[0], m_stream), "cuEventRecord")
+				|| !Cv(vfxSetU32(m_effect, "FrameMultiplier", 0), "FrameMultiplier") || !Cv(vfxSetF32(m_effect, "Timestep", 0.5f), "Timestep")
+				|| !Cv(vfxSetU32(m_effect, "ShotChange", 0), "ShotChange") || !Cv(vfxRun(m_effect, 1), "NvVFX_Run")
+				|| !Cu(cuEventRecord(m_ev[1], m_stream), "cuEventRecord")) {
+			break;
+		}
+		CUresult r = kNotReady;
+		for (int wait = 0; wait < 2000 && (r = cuEventQuery(m_ev[1])) == kNotReady; wait++) {
+			Sleep(1);
+		}
+		float ms = 0;
+		if (r != 0 || cuEventElapsedTime(&ms, m_ev[0], m_ev[1]) != 0) {
+			break;
+		}
+		if (k > 0 && (least < 0 || ms < least)) {
+			least = ms;
+		}
+	}
+	CUcontext popped = nullptr;
+	cuCtxPopCurrent(&popped);
+	return least;
 }
 
 CVfgGenerator::CUgraphicsResource CVfgGenerator::Registered(ID3D11Texture2D* pTexture)

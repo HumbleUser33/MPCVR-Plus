@@ -2205,15 +2205,15 @@ HRESULT CDX11VideoProcessor::InitSwapChain(bool bWindowChanged)
 	// of 517 left out and 44 repeated, against 2 and none. A shader prescaler pays it
 	// too without waiting for anything: FSRCNNX 16 was ready in 39.2 ms and counted late
 	// on every picture, in 17.7 with the third buffer. With nothing heavy in the chain
-	// the two play the same. HDR output keeps upstream's six, and the frame generation takes six:
-	// at 100 and 120 Hz it has some of them wait (CPresentSchedule::FrameQueue).
+	// the two play the same. HDR output keeps upstream's six, and the frame generation takes seven:
+	// some of them wait, one at 60 Hz and four at 120 (CPresentSchedule::FrameQueue).
 	// MPCVR_SWAPCHAIN_BUFFERS=n in the environment forces the count, to measure it again.
 	static const UINT s_buffersAsked = [] {
 		wchar_t value[16] = {};
 		const DWORD length = GetEnvironmentVariableW(L"MPCVR_SWAPCHAIN_BUFFERS", value, (DWORD)std::size(value));
 		return (length && length < std::size(value)) ? (UINT)std::clamp(_wtoi(value), 0, 16) : 0u;
 	}();
-	const UINT flipBuffers = s_buffersAsked >= 2 ? s_buffersAsked : (bHdrOutput || m_iFrameGen != FRAMEGEN_Off ? 6u : 3u);
+	const UINT flipBuffers = s_buffersAsked >= 2 ? s_buffersAsked : (m_iFrameGen != FRAMEGEN_Off ? 7u : bHdrOutput ? 6u : 3u);
 	m_flipBuffers = bFlipModel ? flipBuffers : 0;
 	m_bFlipHdr = bHdrOutput;
 
@@ -3996,6 +3996,7 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 			m_pDeviceContext->CopyResource(m_TexCadenceKeep.pTexture, pBackBuffer);
 			pDrawn = m_TexCadenceKeep.pTexture;
 		}
+		FgJudge();
 		if ((m_bFgHeld && !FgPresentHeld(pBackBuffer, bTrace)) || !pBackBuffer
 				|| !FgPresentFrames(nFrames, pBackBuffer, pDrawn, tickPictureDue, bTrace, traced)) {
 			return E_FAIL;
@@ -6055,7 +6056,7 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 	}
 
 	if (changeBuffers && m_pDXGISwapChain1 && m_flipBuffers && !m_bFlipHdr) {
-		InitSwapChain(false);   // HDR output's has them already
+		InitSwapChain(false);   // HDR output's six are one short at 120 Hz alone, and kept
 	}
 
 	if (changeVP) {

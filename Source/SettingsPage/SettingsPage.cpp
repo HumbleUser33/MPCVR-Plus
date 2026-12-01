@@ -682,10 +682,10 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 	{ IDC_FRAMEGEN_VFG,
 		L"NVIDIA VFG's model. Against the pictures truly between two of a film at 1080p, on an "
 		"RTX 4060: low 38.44 dB for 1.1 ms of GPU a picture, medium 38.85 for 4.4 ms, high 38.93 "
-		"for 31.6 ms -- longer than a 60Hz refresh, which only small pictures, or a low target, "
-		"leave time for.\n"
-		"When the GPU has no time for the model asked for, the renderer takes the one below, then "
-		"EchoFG, and the statistics say so. Another model is loaded while EchoFG makes the pictures." },
+		"for 31.6 ms, and 45 at 3840x1600. A 24 fps film at 60Hz takes two pictures every 42 ms: "
+		"the high model is too slow for it there.\n"
+		"When the model asked for is too slow, the renderer takes the one below, then EchoFG, and "
+		"the statistics say so. Another model is loaded while EchoFG makes the pictures." },
 	{ IDC_FRAMEGEN_TARGET,
 		L"The pictures a second the frame generation shows. The screen is put in that rate as the "
 		"film starts -- 60 fps is 60Hz, 120 fps 120Hz -- and back three seconds after it is closed; "

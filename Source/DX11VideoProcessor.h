@@ -661,11 +661,14 @@ private:
 	bool m_bFgHeld = false;
 	CPresentSchedule::Plan m_fgHeld;
 	CPacingTrace::Picture m_fgHeldRow;
-	// Made pictures planned and not made for want of time, of the last ones planned: past a
-	// share of them, the frame maker steps down (CFrameMaker::StepDown).
+	// Whether the generator can do what is asked of it, and one step cheaper where it cannot
+	// (CFrameMaker::StepDown): what it takes to make an interval's pictures, against the interval;
+	// and, of the last pictures planned, how many had no time.
+	void FgJudge();
 	unsigned m_fgPlanned = 0, m_fgShort = 0;
-	static constexpr unsigned kFgWarm = 120;   // made pictures planned before any is counted
+	static constexpr unsigned kFgWarm = 60;    // made pictures planned before any is counted
 	unsigned m_fgWarm = 0;
+	long long m_fgGpuFree = 0;                 // when the GPU is reckoned to be done with the last one made
 	unsigned m_fgShortNoted = 0;               // pictures with no time noted in the trace, the first few
 	std::atomic<int> m_cadenceAhead = 0;       // how much earlier samples are asked for so that one can be made, 100 ns
 	unsigned m_cadenceMadeFailed = 0;          // forced slips a made picture could not be had for

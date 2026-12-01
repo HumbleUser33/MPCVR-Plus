@@ -205,6 +205,7 @@ struct FramesResult {
 	double delayEndMax = -1e9;      // ms: the most in those
 	unsigned lateAtEnd = 0;         // shown after their own refresh, in those
 	double leadMin = 1e9;           // ms from the render thread being free to the first frame's last moment
+	double leadEndMin = 1e9;        // the same, in the last hundred pictures
 	int queue = 0;                  // frames waiting in the swap chain beyond the one
 };
 
@@ -215,9 +216,11 @@ struct FramesResult {
 // renderer holds it. At picture missAt the desktop takes a frame one refresh late. Present holds
 // one back while as many as may wait have not been taken, and lets it in as that changes, a fifth
 // of a refresh before it. The first lateUntil pictures come 40 ms after their time. With bGpuLate
-// the GPU is a refresh late with the first frame of every picture.
+// the GPU is a refresh late with the first frame of every picture. The first composedUntil pictures
+// are composed by the desktop, a refresh later than they went in: a player that goes full screen
+// as the film starts.
 FramesResult RunFrames(double frameMs, double periodMs, int every, int pictures, double clockPpm = 0, int missAt = -1,
-	int lateUntil = 0, bool bGpuLate = false)
+	int lateUntil = 0, bool bGpuLate = false, int composedUntil = 0)
 {
 	CPresentSchedule s;
 	s.SetFrameGeneration(every);
@@ -256,6 +259,7 @@ FramesResult RunFrames(double frameMs, double periodMs, int every, int pictures,
 	long long lastRefresh = -1, duePrevious = 0;
 	double lastFilm = 0;
 	std::vector<long long> taken;   // the refreshes the Presents were taken by
+	bool bComposed = false;
 	seeUntil(now);
 	// A Present called at `now`: the refresh it is taken by, `now` moved to its return, and whether
 	// it waited. The swap chain takes them in order, each its interval after the one before.
@@ -267,7 +271,7 @@ FramesResult RunFrames(double frameMs, double periodMs, int every, int pictures,
 			now = std::max(called, refreshTime(taken[taken.size() - latency]) - (long long)(0.2 * periodMs * tpm));
 			inside = std::max((now - called) / tpm, 0.07);
 		}
-		long long on = (long long)std::ceil(refreshIndex(now));
+		long long on = (long long)std::ceil(refreshIndex(now)) + (bComposed ? 1 : 0);
 		if (!taken.empty()) {
 			on = std::max(on, taken.back() + plan.interval);
 		}
@@ -318,6 +322,7 @@ FramesResult RunFrames(double frameMs, double periodMs, int every, int pictures,
 		if (k < lateUntil) {
 			now = std::max(now, due + (long long)(40 * tpm));
 		}
+		bComposed = k < composedUntil;
 		const long long tickFree = now;
 		seeUntil(now);
 		const int n = s.ChooseFrames(now, due, frameMs, frames, (int)std::size(frames));
@@ -339,6 +344,7 @@ FramesResult RunFrames(double frameMs, double periodMs, int every, int pictures,
 		res.pictures += k > 120 ? 1 : 0;
 		if (k > 120) {
 			res.leadMin = std::min(res.leadMin, (s.ReadyBy(frames[0]) - tickFree) / tpm);
+			res.leadEndMin = k >= pictures - 100 ? std::min(res.leadEndMin, (s.ReadyBy(frames[0]) - tickFree) / tpm) : res.leadEndMin;
 		}
 		for (int i = 0; i + 1 < n; i++) {
 			show(frames[i], k, duePrevious, due, k == missAt && i == 0, bGpuLate && i == 0);
@@ -808,10 +814,11 @@ static int RunCadence()
 				r.frames ? 100.0 * r.drawn / r.frames : 0.0, r.gaps, r.late, r.slips, r.delayMin, r.delayMax, r.paceMin, r.paceMax,
 				r.queue, r.leadMin);
 			// The render thread is free early enough for the first frame, whatever the screen's rate,
-			// where there is a frame for every refresh: 31 ms, 21 at 240 Hz where three more waiting
-			// are not enough for as much.
+			// where there is a frame for every refresh: the time a 24 fps film's interval lasts, all
+			// of which a GPU that keeps up may need for that one (DlssTiming.h), but at 240 Hz, where
+			// four frames waiting are not enough for as much.
 			if (c.every == 1) {
-				Check(r.leadMin >= (c.periodMs < 5.0 ? 18.0 : 31.0), (std::string(c.name) + ": the time for the first frame").c_str());
+				Check(r.leadMin >= (c.periodMs < 5.0 ? 22.0 : c.periodMs < 7.5 ? 36.0 : 41.0), (std::string(c.name) + ": the time for the first frame").c_str());
 			}
 			// A frame for every refresh wanted, none late, and the film never further from its
 			// time than the notch it may stray by: a delay that grows is a picture leaving its
@@ -849,6 +856,29 @@ static int RunCadence()
 				r.waited, r.waitedAtEnd, r.late, before.delayMax, r.delayEndMax);
 			Check(before.waited == 0 && r.waited <= 40 && r.waitedAtEnd == 0 && r.lateAtEnd == 0 && r.late <= 2
 				&& r.delayEndMax <= before.delayMax + 0.5, c.name);
+		}
+	}
+
+	// A player that goes full screen as the film starts: the desktop composed the first pictures,
+	// and the depth they showed is a refresh too much from there. With frames waiting it is not
+	// measured again, every Present waits, and what is given the first frame is a refresh short:
+	// taken down, the film as it would have been.
+	{
+		struct Case { const char* name; double frameMs, periodMs; };
+		const Case cases[] = {
+			{ "24@60, composed at first", 1000.0 / 24.0, 1000.0 / 60.0 },
+			{ "25@60, composed at first", 40.0, 1000.0 / 60.0 },
+			{ "24@120, composed at first", 1000.0 / 24.0, 1000.0 / 120.0 },
+			{ "25@100, composed at first", 40.0, 10.0 },
+			{ "25@50, composed at first", 40.0, 20.0 },
+		};
+		Out("\n  a film whose first pictures the desktop composed: the frames that waited, and the time for the first of an interval\n");
+		for (const Case& c : cases) {
+			const FramesResult plain = RunFrames(c.frameMs, c.periodMs, 1, 900);
+			const FramesResult r = RunFrames(c.frameMs, c.periodMs, 1, 900, 0, -1, 0, false, 9);
+			Out("  %-40s %4u waited, %u at the end, %u left out; %.1f ms at the end, %.1f without it\n", c.name, r.waited, r.waitedAtEnd,
+				r.late, r.leadEndMin, plain.leadEndMin);
+			Check(r.waitedAtEnd == 0 && r.lateAtEnd == 0 && r.late <= 2 && r.leadEndMin >= plain.leadEndMin - 0.5 * c.periodMs, c.name);
 		}
 	}
 

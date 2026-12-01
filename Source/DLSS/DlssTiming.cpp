@@ -160,6 +160,7 @@ void CPresentSchedule::Flush()
 	m_fgOffBy = 0;
 	m_fgOffNeeded = kFgOff;
 	m_bFgOnTime = false;
+	m_fgWaits = 0;
 	m_fgSeenFrom = m_lastPresentId + 1;
 }
 
@@ -259,6 +260,11 @@ int CPresentSchedule::ChooseFrames(const long long tickNow, const long long tick
 		m_fgOffBy = 0;
 		m_fgOffNeeded = std::min(2 * m_fgOffNeeded, kFgOffMost);
 		m_bFgOnTime = false;
+		m_fgWaits = 0;
+		if (m_bFgDepthLowered) {
+			m_depth++;
+			m_bFgDepthLowered = false;
+		}
 		m_fgSeenFrom = m_lastPresentId + 2;   // the one held from the interval before goes first
 	}
 	int skipped = 0;   // of those left out, not yet in an interval
@@ -857,7 +863,11 @@ CPresentSchedule::Plan CPresentSchedule::MadePlan(const long long tickNow, const
 long long CPresentSchedule::ReadyBy(const Plan& plan) const
 {
 	const double guard = std::min(kGuardPhase * m_period, kGuardMaxMs * TicksPerMs());
-	return RefreshTime(plan.refresh - m_depth) - (long long)guard;
+	// Held to the refresh it was chosen for while the ones before it are shown a refresh late, no
+	// picture could be made in time, Present returning a refresh later for each, and none was for
+	// as long as the film stayed late: 1486 of 2011 in a window, VFG stepping down all the way.
+	const int late = plan.bFrame ? std::clamp(m_fgOffBy, 0, 3) : 0;
+	return RefreshTime(plan.refresh + late - m_depth) - (long long)guard;
 }
 
 double CPresentSchedule::StuckSpacing() const
@@ -920,6 +930,16 @@ void CPresentSchedule::Presented(unsigned presentId, const Plan& plan, long long
 		// The frame generation's: ChooseFrames keeps the step by the drawn pictures itself.
 		if (bSettled && plan.t > 0.0f && plan.t < 1.0f) {
 			m_fgMade++;
+		}
+		if (m_depth > 0 && m_bFgOnTime) {
+			m_fgWaits = std::max(0, m_fgWaits + (msInside > 0.2 * m_period / TicksPerMs() ? 1 : -1));
+			if (m_fgWaits >= kFgWaits) {
+				m_depth--;
+				m_bFgDepthLowered = true;
+				m_fgWaits = 0;
+			}
+		} else {
+			m_fgWaits = 0;
 		}
 	} else if (plan.bBetween) {
 		// A made picture between two drawn ones: on the screen like any, but the step, the

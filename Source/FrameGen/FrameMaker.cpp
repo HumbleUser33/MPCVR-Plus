@@ -76,11 +76,9 @@ void CFrameMaker::SetGenerator(const Generator generator, const unsigned vfgMode
 		m_vfgState.store(kVfgNone);
 	} else if (mode != m_vfgMode) {
 		// Another model, loaded as the first was, EchoFG making the pictures meanwhile.
-		StopVfg();
+		StopVfgModel();
 	}
 	m_vfgMode = mode;
-	// Another generator, another cost: its times start again.
-	m_madeCount = m_madeNext = 0;
 }
 
 void CFrameMaker::SetVfgFlow(const UINT lines)
@@ -90,8 +88,7 @@ void CFrameMaker::SetVfgFlow(const UINT lines)
 	}
 	m_vfgFlow = lines;
 	if (m_wanted == Generator::Vfg) {
-		StopVfg();
-		m_madeCount = m_madeNext = 0;   // another cost
+		StopVfgModel();
 	}
 }
 
@@ -119,7 +116,7 @@ std::wstring CFrameMaker::MotionText() const
 	switch (m_motion) {
 	case Motion::Stage:       return bCleaned ? L"Optical Flow cleaned, shared" : L"Optical Flow raw, shared";
 	case Motion::OpticalFlow: return bCleaned ? L"Optical Flow cleaned, on the pair" : L"Optical Flow raw, on the pair";
-	case Motion::EchoStorm:   return L"EchoStorm, on the pair";
+	case Motion::EchoStorm:   return L"EchoStorm's motion";
 	case Motion::Vfg:         return L"its own";
 	default:                  return L"none yet";
 	}
@@ -132,9 +129,8 @@ bool CFrameMaker::StepDown()
 	}
 	if (m_vfgMode > CVfgGenerator::Low) {
 		// The model below: loaded as the first was, EchoFG making the pictures meanwhile.
-		StopVfg();
+		StopVfgModel();
 		m_vfgMode--;
-		m_madeCount = m_madeNext = 0;
 		return true;
 	}
 	SetGenerator(Generator::EchoFG, m_vfgAsked);
@@ -146,8 +142,8 @@ std::wstring CFrameMaker::VfgStatus() const
 {
 	switch (m_vfgState.load()) {
 	case kVfgLoading: return L"loading its model";
-	case kVfgReady:   return m_Vfg.Status() + L", " + ModeName(m_vfgMode)
-		+ (m_vfgMode != m_vfgAsked ? std::format(L" ({} had no time)", ModeName(m_vfgAsked)) : std::wstring())
+	case kVfgReady:   return std::wstring(ModeName(m_vfgMode))
+		+ (m_vfgMode != m_vfgAsked ? std::format(L" ({} is too slow here)", ModeName(m_vfgMode + 1)) : std::wstring())
 		+ (m_vfgFlow && m_vfgMode < CVfgGenerator::High ? std::format(L", motion on {} lines", std::min(m_vfgFlow, Height())) : std::wstring());
 	case kVfgFailed:  return m_Vfg.Status();
 	default:          return {};
@@ -171,31 +167,44 @@ void CFrameMaker::StartVfg()
 		m_vfgThread.join();
 	}
 	m_vfgState.store(kVfgLoading);
+	m_vfgTimes.Clear();
 	CComPtr<ID3D11Device> pDevice = m_pDevice;
 	const UINT w = Width(), h = Height(), mode = m_vfgMode, flow = m_vfgFlow;
 	m_vfgThread = std::thread([this, pDevice, w, h, format, mode, flow]() {
+		// Its first pictures are made here too, and shown to nobody: the first one costs two to
+		// three times the others, and made by the render thread for the film it had that thread
+		// and the GPU late for the pictures after it -- and, for want of a time of its own, VFG's
+		// was guessed at 26 to 35 ms, which made none and kept none from being late.
 		const bool ok = m_Vfg.Init(pDevice) && m_Vfg.Ensure(w, h, format, mode, flow);
+		m_vfgWarmMs = ok ? m_Vfg.WarmUp() : -1.0;
 		m_vfgState.store(ok ? kVfgReady : kVfgFailed);
 	});
+}
+
+// The model let go, its pictures and the textures it was given kept: another model, or other
+// lines, the same size.
+void CFrameMaker::StopVfgModel()
+{
+	if (m_vfgThread.joinable()) {
+		m_vfgThread.join();
+	}
+	m_vfgPair = 0;
+	m_bVfgTimed = false;
+	m_vfgTimes.Clear();
+	if (m_vfgState.load() != kVfgFailed) {
+		m_vfgState.store(kVfgNone);   // made again at the next Prepare
+	}
 }
 
 // Its pictures let go of, before the textures they are go: another size, another device.
 void CFrameMaker::StopVfg()
 {
-	if (m_vfgThread.joinable()) {
-		m_vfgThread.join();
-	}
+	StopVfgModel();
 	m_Vfg.Unregister();
 	for (auto& t : m_vfgOut) {
 		t.Release();
 	}
 	std::fill(std::begin(m_madeByVfg), std::end(m_madeByVfg), false);
-	m_vfgPair = 0;
-	m_bVfgTimed = false;
-	m_bVfgCounted = false;
-	if (m_vfgState.load() != kVfgFailed) {
-		m_vfgState.store(kVfgNone);   // made again for the next size at the next Prepare
-	}
 }
 
 bool CFrameMaker::MakeVfg(ID3D11DeviceContext* pContext, const float t, const int index)
@@ -237,7 +246,8 @@ void CFrameMaker::Release()
 	m_bTimingPending = false;
 	m_bProbePending = false;
 	m_bProbeOpen = false;
-	m_madeCount = m_madeNext = 0;
+	m_echoTimes.Clear();
+	m_vfgTimes.Clear();
 	m_probeCount = m_probeNext = 0;
 	m_rect.SetRectEmpty();
 	m_format = DXGI_FORMAT_UNKNOWN;
@@ -461,20 +471,37 @@ bool CFrameMaker::Make(ID3D11DeviceContext* pContext, const float t, const int i
 // once at one clock and trusted at another, EchoFG was started where it could not be ready,
 // came out late, and held up the picture after it on the GPU. The median and not the longest:
 // a guess held at the longest made none at all, never to learn again.
+//
+// VFG's is neither: the GPU shares its time between CUDA and Direct3D, and what CUDA's events
+// give is the picture's time and that of whatever of ours was drawn meanwhile. Under FSRCNNX and
+// RTX Video HDR at 4K its medium model, 11.7 ms on its own, was timed at 12 to 16, its high one,
+// 45, at 78. Nothing makes it shorter than it is: a low one of the last nine. The probe is
+// stretched the same way and says nothing here; a GPU that makes two pictures an interval with
+// VFG is not left at a fraction of its clock.
 double CFrameMaker::MadeMs() const
 {
-	if (m_madeCount <= 0 || VfgUncounted()) {
-		return 2.0 + 4.0 * m_rect.Width() * m_rect.Height() / 1e6;
+	const MadeTimes& times = Times();
+	if (times.count <= 0) {
+		return MakesVfg() && m_vfgWarmMs > 0 ? m_vfgWarmMs : 2.0 + 4.0 * m_rect.Width() * m_rect.Height() / 1e6;
 	}
-	const double probe = ProbeMs();
-	float now[5];
-	for (int i = 0; i < m_madeCount; i++) {
-		now[i] = probe > 0.0 && m_madeProbe[i] > 0.0f
-			? (float)std::clamp(m_madeMs[i] * probe / m_madeProbe[i], 0.5, 150.0)
-			: m_madeMs[i];
+	const bool bVfg = MakesVfg();
+	const double probe = bVfg ? 0.0 : ProbeMs();
+	float now[MadeTimes::kMost];
+	for (int i = 0; i < times.count; i++) {
+		now[i] = probe > 0.0 && times.probe[i] > 0.0f
+			? (float)std::clamp(times.ms[i] * probe / times.probe[i], 0.5, 150.0)
+			: times.ms[i];
 	}
-	std::sort(now, now + m_madeCount);
-	return now[m_madeCount / 2];
+	std::sort(now, now + times.count);
+	return now[bVfg ? times.count / 4 : times.count / 2];
+}
+
+void CFrameMaker::MadeTimes::Add(const double time, const double probeMs, const int most)
+{
+	ms[next] = (float)std::clamp(time, 0.5, 100.0);
+	probe[next] = (float)probeMs;
+	next = (next + 1) % most;
+	count = std::min(count + 1, most);
 }
 
 double CFrameMaker::ProbeMs() const
@@ -511,31 +538,25 @@ double CFrameMaker::ReadTimes(ID3D11DeviceContext* pContext)
 {
 	// The made picture's first, with the probe as it stood: then the probe's.
 	double made = -1;
+	if (MakesVfg() && m_vfgTimes.count == 0 && m_vfgWarmMs > 0) {
+		m_vfgTimes.Add(m_vfgWarmMs, 0.0, MadeTimes::kMost);
+	}
 	if (m_bVfgTimed) {
 		const double ms = m_Vfg.ReadMs();
 		if (ms >= 0) {
 			m_bVfgTimed = false;
-			if (!m_bVfgCounted) {
-				m_madeCount = m_madeNext = 0;   // EchoFG's times said nothing of VFG's
-				m_bVfgCounted = true;
-			}
-			m_madeMs[m_madeNext] = (float)std::clamp(ms, 0.5, 100.0);
-			m_madeProbe[m_madeNext] = (float)ProbeMs();
-			m_madeNext = (m_madeNext + 1) % (int)std::size(m_madeMs);
-			m_madeCount = std::min(m_madeCount + 1, (int)std::size(m_madeMs));
+			m_vfgTimes.Add(ms, 0.0, MadeTimes::kMost);
 			made = ms;
 		}
-	} else if (m_bTimingPending) {
+	}
+	if (m_bTimingPending) {
 		double ms = 0;
 		const HRESULT hr = ReadTiming(pContext, m_pTiming, ms);
 		if (hr != S_FALSE) {
 			m_bTimingPending = false;
 		}
 		if (hr == S_OK) {
-			m_madeMs[m_madeNext] = (float)std::clamp(ms, 0.5, 100.0);
-			m_madeProbe[m_madeNext] = (float)ProbeMs();
-			m_madeNext = (m_madeNext + 1) % (int)std::size(m_madeMs);
-			m_madeCount = std::min(m_madeCount + 1, (int)std::size(m_madeMs));
+			m_echoTimes.Add(ms, ProbeMs(), kEchoTimes);
 			made = ms;
 		}
 	}

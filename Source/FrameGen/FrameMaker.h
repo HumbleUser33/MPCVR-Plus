@@ -84,11 +84,15 @@ public:
 	// as another model is.
 	void SetVfgFlow(UINT lines);
 	// One step cheaper, when the GPU has no room for what is made: VFG's model one lower, high
-	// to medium to low, then EchoFG. False when nothing is cheaper.
+	// to medium to low, then EchoFG. False when nothing is cheaper. Not while a picture made is
+	// yet to be composed: EchoFG's turn lets go of VFG's.
 	bool StepDown();
 	unsigned VfgMode() const { return m_vfgMode; }
 	// EchoFG makes the pictures because VFG's low model had no time either.
 	bool SteppedOffVfg() const { return m_bSteppedOffVfg; }
+	// Who makes the pictures now: VFG once its model is loaded, EchoFG before that, where it
+	// cannot be, and where it was asked for.
+	bool MakesVfg() const { return m_wanted == Generator::Vfg && VfgReady(); }
 	static const wchar_t* ModeName(unsigned mode);
 	bool VfgReady() const { return m_vfgState.load() == kVfgReady; }
 	bool VfgLoading() const { return m_vfgState.load() == kVfgLoading; }
@@ -131,11 +135,12 @@ public:
 	Tex2D_t& Made(int index) { return m_madeByVfg[index] ? m_vfgOut[index] : m_made[index]; }
 	Motion LastMotion() const { return m_motion; }
 
-	// What a made picture costs the GPU now: the last five timed, each brought to the GPU's
-	// pace of the moment, and their median; until one has been timed, guessed from the size.
+	// What a made picture costs the GPU now, whoever makes them now. EchoFG's: the last five
+	// timed, each brought to the GPU's pace of the moment, and their median; until one has been
+	// timed, guessed from the size. VFG's: a low one of the last nine, from its model's own
+	// warming up on (CVfgGenerator::WarmUp).
 	double MadeMs() const;
-	// None counts until VFG's own first time, once it is ready: EchoFG's said nothing of it.
-	int TimedCount() const { return VfgUncounted() ? 0 : m_madeCount; }
+	int TimedCount() const { return Times().count; }
 	bool TimingPending() const { return m_bTimingPending || m_bVfgTimed; }
 	// The GPU's pace: around work every picture has (the copy and the cut test), timed while
 	// made pictures may be wanted.
@@ -149,6 +154,7 @@ private:
 	bool EnsurePairMotion(ID3D11DeviceContext* pContext);
 	bool MeasurePair(ID3D11DeviceContext* pContext, UINT encoding);
 	void StartVfg();
+	void StopVfgModel();
 	void StopVfg();
 	bool MakeVfg(ID3D11DeviceContext* pContext, float t, int index);
 
@@ -161,12 +167,11 @@ private:
 	CVfgGenerator m_Vfg;
 	std::thread m_vfgThread;
 	std::atomic<int> m_vfgState = kVfgNone;
+	double m_vfgWarmMs = -1;            // what the model took as it was loaded, set before it is ready
 	Tex2D_t m_vfgOut[kMaxMade];         // its pictures, in the format of the two (no typed store asked)
 	bool m_madeByVfg[kMaxMade] = {};
 	uint64_t m_vfgPair = 0;             // the pair its buffers hold
 	bool m_bVfgTimed = false;           // the time waiting to be read is VFG's, from CUDA
-	bool m_bVfgCounted = false;         // and one of its times has been read since it was ready
-	bool VfgUncounted() const { return m_wanted == Generator::Vfg && m_vfgState.load() == kVfgReady && !m_bVfgCounted; }
 
 	CRect m_rect;
 	DXGI_FORMAT m_format = DXGI_FORMAT_UNKNOWN;
@@ -197,9 +202,18 @@ private:
 
 	CComPtr<ID3D11Query> m_pTiming[3];   // disjoint, before the making, after it
 	bool m_bTimingPending = false;
-	float m_madeMs[5] = {};
-	float m_madeProbe[5] = {};           // the probe when m_madeMs[i] was timed; 0, none
-	int m_madeCount = 0, m_madeNext = 0;
+	// The last times of one generator.
+	struct MadeTimes {
+		static constexpr int kMost = 9;
+		float ms[kMost] = {};
+		float probe[kMost] = {};         // the probe when ms[i] was timed; 0, none
+		int count = 0, next = 0;
+		void Add(double time, double probeMs, int most);
+		void Clear() { count = next = 0; }
+	};
+	static constexpr int kEchoTimes = 5;
+	MadeTimes m_echoTimes, m_vfgTimes;
+	const MadeTimes& Times() const { return MakesVfg() ? m_vfgTimes : m_echoTimes; }
 	CComPtr<ID3D11Query> m_pProbe[3];    // disjoint, before the copy, after the cut test
 	bool m_bProbePending = false;
 	bool m_bProbeOpen = false;
