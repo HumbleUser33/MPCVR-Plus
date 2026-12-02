@@ -1,9 +1,9 @@
 # The reference numbers
 
-`run_all_report.txt` here is what the whole battery measured on 24 November 2026, on an
-RTX 4060 (driver 621.24) with the Windows desktop in HDR, Windows' hardware-accelerated GPU
+`run_all_report.txt` here is what the whole battery measured on 2 December 2026, on an
+RTX 4060 (driver 621.40) with the Windows desktop in HDR, Windows' hardware-accelerated GPU
 scheduling on and NVIDIA's *Prefer maximum performance* set in the driver's global settings,
-all forty-seven steps green. The filter and the tools are the code of `b7fe1402`, as the
+all forty-nine steps green. The filter and the tools are the code of `5035f01d`, as the
 report's commit line says, both built by MSVC 14.44. `run_all.cmd` masks
 the working folder and the user's profile in it (`<repo>`, `%USERPROFILE%`). It is the thing a
 merge from upstream is compared against, at step 8 of
@@ -38,6 +38,53 @@ down. The tables move with:
 So the baseline is a local artefact of a known-good state, not a universal truth. When a
 merge lands and the numbers are explained, replace this file with the new report — that is
 step 10.
+
+## 2 December 2026: the motion measured once, and the frame generation
+
+Against the report it replaces (`b7fe1402`, 24 November), 3624 rows compared, 14 moved, 1 gone
+and 269 new, no failure in either; forty-nine steps where there were forty-seven. The machine
+is the one of the sections below with NVIDIA's driver 621.40 where it was 621.24, from another
+folder of the driver store, and the card ran at its full clocks (DLSS off ready in 3.2 ms, 3.3
+before). The filter's settings were the saved ones, the HDR curve set off for the run as on
+24 November. The code since: the motion measured once a picture for every step that follows it
+(`49fc6eb5`, `c943dbbc`); one frame maker for the cadence slips' pictures and the frame
+generation's, EchoFG and NVIDIA VFG (`362eff4f`, `5423706d`); the frame generation shown on
+every refresh or at a target rate, its settings, tab and statistics (`cbc08b0e` to `5035f01d`);
+FSRCNNX run a layer a pass and Edge Aegis at half resolution on 4K (`a8394103`); and the frame
+generation bench (`c191bc09`, `ab389140`, `c0b94e02`, `9de21111`).
+
+- The 269 new rows:
+  - "the cadence slips' schedule" (197): the frame generation's schedule for films of 23.976 to
+    60 fps on screens of 23.976 to 240 Hz, clocks off by up to 300 ppm -- the time the first
+    frame of an interval has, the drawn pictures kept, a refresh missed, a late start or a late
+    GPU, and the rate a television or a monitor is given;
+  - "the filter's VFG against the bench's" (42), a step of its own: the filter's VFG making the
+    bench's picture to the bit at 1080p and 4K, its low and medium models taking the lines their
+    motion is measured on, a pair asked for as instants or as indices, and the environment left
+    as it was once VFG is let go;
+  - "the motion measured once for everyone" (22), a step of its own: DLSS SR and DLSS 5 NR (at
+    100 %, at 55 %, beside DLSS SR) reading the vectors of the one motion stage, cleaned and
+    raw, the same as before or no worse where the size differs;
+  - "the picture made for a cadence slip" (8): EchoStorm's own synthesis, now beside the
+    harness, against the filter's port to the byte in cells of 2 and of 4, and the frame maker
+    making the same picture from the motion it is given. They come before the step's second
+    `[ok` row, which is the one counted as "shape changed" below.
+- 14 rows moved:
+  - 8 of the logo step, its logos through x264, which does not encode the film the same from
+    one run to the next (the sections below); the largest 48.67 to 49.04 dB;
+  - "HDR curve at 150 %", 23.3 to 24.0 pictures a second while the settings change;
+  - RTX Video HDR's brightest on screen, 612.4 to 606.9 nits before the curve and 640.1 to 634.8
+    after: both by 0.9 %, the shadows and mid tones the same to the hundredth. The curve gives
+    the same ratio, so the change is in the driver's highlights;
+  - 3 times printed bare: the pipeline's upload to done (8.19 to 8.95, 0.72 to 0.46 ms) and the
+    snapshot step's Total (2.1 to 2.2 ms);
+  - 1 "shape changed", the cadence slip's rows above.
+- 1 row gone: the HDR curve's tune before the player's Play measured 7 places in 1.7 s where it
+  measured 8 in 1.8 s. Two of its pictures took one refresh more (328 to 344 ms, 218 to 234 ms),
+  and the Play, at 1.5 s, came before the eighth. The step's verdict, the film back on its
+  picture and the values kept are as before.
+
+None of these is a change in what the code computes.
 
 ## 24 November 2026: the HDR curve, and its tune to the film
 
