@@ -71,7 +71,7 @@ FOR %%p IN (0 1 2 3 4 5) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_flow%%p.cso "%
 FOR %%e IN (Luma TileMode Decide Apply) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_fix_%%e.cso "%SH%\cs_echo_flowfix.hlsl" /E %%e >NUL || EXIT /B 1
 fxc /nologo /O2 /T ps_4_0 /Fo ps_motion_view.cso "%SH%\ps_motion_view.hlsl" >NUL || EXIT /B 1
 FOR %%e IN (Clear Err0 Box5 ErrA Splat Hyp1 Hyp2 Holes Synth MarkPrep MarkLarge MarkUpdate GrainStat) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_synth_%%e.cso "%SH%\cs_echo_synth.hlsl" /E %%e >NUL || EXIT /B 1
-FOR %%e IN (Luma Refine Fill) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_motion_edge_%%e.cso "%SH%\cs_motion_edge.hlsl" /E %%e >NUL || EXIT /B 1
+FOR %%e IN (Luma Refine Fill Down VecDown Up) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_motion_edge_%%e.cso "%SH%\cs_motion_edge.hlsl" /E %%e >NUL || EXIT /B 1
 rc /nologo /fo detector_shaders.res detector_shaders.rc || EXIT /B 1
 
 REM ONNX Runtime with DirectML, when it has been fetched into external\onnxruntime.

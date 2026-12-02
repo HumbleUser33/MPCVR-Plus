@@ -78,11 +78,18 @@ public:
 	// The picture at t in (0, 1) between pBefore (0) and pNow (1), w x h in the format above,
 	// into pOut, the same. bNewPair: the two are not the last call's. bShotChange: a cut lies
 	// between them.
+	// multiplier, index: the instant as the SDK's uniform multiplication has it, index/multiplier,
+	// in place of t (the harness's --tfgport compares the two: it costs as much and makes the
+	// same picture, nothing kept between the pictures of a pair either way). bFollows: pBefore
+	// is the last pair's pNow, which the effect's buffers hold already, and only pNow is copied.
 	bool Make(ID3D11DeviceContext* pContext, ID3D11Texture2D* pBefore, ID3D11Texture2D* pNow, bool bNewPair,
-		bool bShotChange, float t, ID3D11Texture2D* pOut);
+		bool bShotChange, float t, ID3D11Texture2D* pOut, unsigned multiplier = 0, unsigned index = 0, bool bFollows = false);
 
 	// The GPU time of the last picture made, once CUDA has it; -1 until then, and after.
 	double ReadMs();
+	// And of all of it, the copies in and out included: what ReadMs read last, and this, for the
+	// harness. -1 until both are there.
+	double LastAllMs() const { return m_lastAllMs; }
 	// Every texture Make was given, let go: before any of them is released.
 	void Unregister();
 
@@ -130,9 +137,12 @@ private:
 	CUdevice m_device = 0;
 	CUcontext m_ctx = nullptr;
 	CUstream m_stream = nullptr;
-	CUevent m_ev[2] = {};
+	CUevent m_ev[4] = {};            // the run's start and end; the copies' start and end
+	double m_lastAllMs = -1;
 	bool m_bTimed = false;          // the events hold a picture's time not yet read
-	CUdeviceptr m_buf[3] = {};      // before, now, made: the effect's images
+	CUdeviceptr m_buf[3] = {};      // two pictures, the one made: the effect's images
+	int m_before = 0;               // which of the first two is the picture before now
+	bool m_bHeld = false;           // and they hold the last pair
 	void* m_image[3] = {};
 	void* m_effect = nullptr;
 	UINT m_w = 0, m_h = 0;

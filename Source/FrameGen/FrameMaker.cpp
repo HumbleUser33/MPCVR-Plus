@@ -97,12 +97,13 @@ const wchar_t* CFrameMaker::ModeName(const unsigned mode)
 	return mode == CVfgGenerator::Low ? L"low" : mode == CVfgGenerator::High ? L"high" : L"medium";
 }
 
-void CFrameMaker::SetEdgeAegis(const bool bOn)
+void CFrameMaker::SetEdgeAegis(const bool bOn, const bool bHalf)
 {
-	if (bOn == m_bEdgeAegis) {
+	if (bOn == m_bEdgeAegis && bHalf == m_bEdgeAegisHalf) {
 		return;
 	}
 	m_bEdgeAegis = bOn;
+	m_bEdgeAegisHalf = bHalf;
 	m_measuredPair = 0;   // measured again at the next pair
 	m_pairMotion = Motion::None;
 }
@@ -125,7 +126,9 @@ std::wstring CFrameMaker::MotionText() const
 	const bool bCleaned = m_source == Source::Cleaned;
 	switch (m_motion) {
 	case Motion::OpticalFlow: return bCleaned ? L"Optical Flow on the pair, cleaned, for EchoFG" : L"Optical Flow on the pair, raw, for EchoFG";
-	case Motion::EchoStorm:   return m_bPairAegis ? L"EchoStorm on the pair and Edge Aegis, for EchoFG" : L"EchoStorm on the pair, for EchoFG";
+	case Motion::EchoStorm:   return !m_bPairAegis ? L"EchoStorm on the pair, for EchoFG"
+		: m_bEdgeAegisHalf && Width() > 2560 ? L"EchoStorm on the pair and Edge Aegis at half resolution, for EchoFG"
+		: L"EchoStorm on the pair and Edge Aegis, for EchoFG";
 	case Motion::Vfg:         return m_vfgMode < CVfgGenerator::High ? std::format(L"NVIDIA VFG's own, on {} lines", VfgMotionLines())
 		: std::wstring(L"NVIDIA VFG's own");
 	default:                  return {};   // the stage's, which says so itself
@@ -226,7 +229,9 @@ bool CFrameMaker::MakeVfg(ID3D11DeviceContext* pContext, const float t, const in
 	if (!m_vfgOut[index].pTexture && FAILED(m_vfgOut[index].Create(m_pDevice, m_format, Width(), Height(), Tex2D_DefaultShader))) {
 		return false;
 	}
-	if (!m_Vfg.Make(pContext, BeforeTexture(), LastTexture(), m_vfgPair != m_pair, false, t, m_vfgOut[index].pTexture)) {
+	// The pair after the one it made pictures for last: its picture before is that one's now.
+	const bool bFollows = m_vfgPair && m_vfgPair + 1 == m_pair;
+	if (!m_Vfg.Make(pContext, BeforeTexture(), LastTexture(), m_vfgPair != m_pair, false, t, m_vfgOut[index].pTexture, 0, 0, bFollows)) {
 		return false;
 	}
 	m_vfgPair = m_pair;
@@ -437,7 +442,8 @@ bool CFrameMaker::MeasurePair(ID3D11DeviceContext* pContext, const UINT encoding
 				&& m_Aegis.Init(m_pDevice) && m_Aegis.Ensure(m_pDevice, Width(), Height())) {
 			m_EchoBack.Prime(pContext, Last(), encoding, kWhiteNits);
 			m_EchoBack.Measure(pContext, Before(), Last(), encoding, kWhiteNits);
-			m_Aegis.Run(pContext, Last(), Before(), m_EchoFlow.MotionView(), m_EchoBack.MotionView(), encoding, kWhiteNits);
+			m_Aegis.Run(pContext, Last(), Before(), m_EchoFlow.MotionView(), m_EchoBack.MotionView(), encoding, kWhiteNits,
+				m_bEdgeAegisHalf && Width() > 2560);
 			m_bPairAegis = true;
 		}
 		return true;

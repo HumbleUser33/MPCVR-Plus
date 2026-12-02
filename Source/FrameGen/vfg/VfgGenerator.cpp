@@ -198,8 +198,10 @@ bool CVfgGenerator::Init(ID3D11Device* pDevice)
 	}
 	bool ok = Cu(cuCtxPushCurrent(m_ctx), "cuCtxPushCurrent");
 	if (ok) {
-		ok = Cu(cuStreamCreate(&m_stream, 0), "cuStreamCreate") && Cu(cuEventCreate(&m_ev[0], 0), "cuEventCreate")
-			&& Cu(cuEventCreate(&m_ev[1], 0), "cuEventCreate");
+		ok = Cu(cuStreamCreate(&m_stream, 0), "cuStreamCreate");
+		for (CUevent& e : m_ev) {
+			ok = ok && Cu(cuEventCreate(&e, 0), "cuEventCreate");
+		}
 		CUcontext popped = nullptr;
 		cuCtxPopCurrent(&popped);
 	}
@@ -343,6 +345,8 @@ bool CVfgGenerator::Ensure(const UINT w, const UINT h, const DXGI_FORMAT format,
 	m_format = format;
 	m_mode = mode;
 	m_flowLines = flowLines;
+	m_before = 0;          // SrcImage0 is m_image[0], as set above
+	m_bHeld = false;
 	return true;
 }
 
@@ -374,6 +378,7 @@ double CVfgGenerator::WarmUp()
 	}
 	CUcontext popped = nullptr;
 	cuCtxPopCurrent(&popped);
+	m_bHeld = false;   // the buffers hold no picture of the film
 	return least;
 }
 
@@ -392,9 +397,10 @@ CVfgGenerator::CUgraphicsResource CVfgGenerator::Registered(ID3D11Texture2D* pTe
 }
 
 bool CVfgGenerator::Make(ID3D11DeviceContext* pContext, ID3D11Texture2D* pBefore, ID3D11Texture2D* pNow, const bool bNewPair,
-	const bool bShotChange, const float t, ID3D11Texture2D* pOut)
+	const bool bShotChange, const float t, ID3D11Texture2D* pOut, const unsigned multiplier, const unsigned index, const bool bFollows)
 {
-	if (!m_effect || !pBefore || !pNow || !pOut || !(t > 0.0f && t < 1.0f)) {
+	const bool bIndexed = multiplier >= 2 && index >= 1 && index < multiplier;
+	if (!m_effect || !pBefore || !pNow || !pOut || !(bIndexed || (t > 0.0f && t < 1.0f))) {
 		return false;
 	}
 	// What Direct3D 11 was asked to do with the textures goes to the GPU first: the map waits
@@ -424,16 +430,31 @@ bool CVfgGenerator::Make(ID3D11DeviceContext* pContext, ID3D11Texture2D* pBefore
 		c.Height = m_h;
 		return Cu(cuMemcpy2DAsync(&c, m_stream), what);
 	};
+	ok = ok && Cu(cuEventRecord(m_ev[2], m_stream), "cuEventRecord");
 	if (ok && bNewPair) {
-		ok = Copy(arrays[0], 0, nullptr, m_buf[0], "cuMemcpy2DAsync before") && Copy(arrays[1], 0, nullptr, m_buf[1], "cuMemcpy2DAsync now");
+		// A pair after the last one: its picture before is the last one's now, in the effect's
+		// buffer already, which becomes the picture before, and only the picture now is copied,
+		// into the other -- 0.14 ms of the 0.28 two copies took at 3840x1600 (--tfgport).
+		if (bFollows && m_bHeld) {
+			m_before = 1 - m_before;
+			ok = Copy(arrays[1], 0, nullptr, m_buf[1 - m_before], "cuMemcpy2DAsync now");
+		} else {
+			ok = Copy(arrays[0], 0, nullptr, m_buf[m_before], "cuMemcpy2DAsync before")
+				&& Copy(arrays[1], 0, nullptr, m_buf[1 - m_before], "cuMemcpy2DAsync now");
+		}
+		ok = ok && Cv(vfxSetImage(m_effect, "SrcImage0", m_image[m_before]), "SrcImage0")
+			&& Cv(vfxSetImage(m_effect, "SrcImage1", m_image[1 - m_before]), "SrcImage1");
+		m_bHeld = ok;
 	}
 	// The instant itself, with no multiplier: any t, not only a fraction of a few.
 	ok = ok && Cu(cuEventRecord(m_ev[0], m_stream), "cuEventRecord")
-		&& Cv(vfxSetU32(m_effect, "FrameMultiplier", 0), "FrameMultiplier") && Cv(vfxSetF32(m_effect, "Timestep", t), "Timestep")
+		&& (bIndexed ? Cv(vfxSetU32(m_effect, "FrameMultiplier", multiplier), "FrameMultiplier") && Cv(vfxSetU32(m_effect, "FrameIndex", index), "FrameIndex")
+			: Cv(vfxSetU32(m_effect, "FrameMultiplier", 0), "FrameMultiplier") && Cv(vfxSetF32(m_effect, "Timestep", t), "Timestep"))
 		&& Cv(vfxSetU32(m_effect, "ShotChange", bShotChange ? 1u : 0u), "ShotChange")
 		&& Cv(vfxRun(m_effect, 1), "NvVFX_Run")
 		&& Cu(cuEventRecord(m_ev[1], m_stream), "cuEventRecord")
-		&& Copy(nullptr, m_buf[2], arrays[2], 0, "cuMemcpy2DAsync made");
+		&& Copy(nullptr, m_buf[2], arrays[2], 0, "cuMemcpy2DAsync made")
+		&& Cu(cuEventRecord(m_ev[3], m_stream), "cuEventRecord");
 	if (bMapped) {
 		Cu(cuGraphicsUnmapResources(3, res, m_stream), "cuGraphicsUnmapResources");
 	}
@@ -450,12 +471,13 @@ double CVfgGenerator::ReadMs()
 	}
 	cuCtxPushCurrent(m_ctx);
 	double ms = -1;
-	const CUresult r = cuEventQuery(m_ev[1]);
+	const CUresult r = cuEventQuery(m_ev[3]);
 	if (r != kNotReady) {
-		float elapsed = 0;
+		float elapsed = 0, all = 0;
 		if (r == 0 && cuEventElapsedTime(&elapsed, m_ev[0], m_ev[1]) == 0) {
 			ms = elapsed;
 		}
+		m_lastAllMs = r == 0 && cuEventElapsedTime(&all, m_ev[2], m_ev[3]) == 0 ? all : -1.0;
 		m_bTimed = false;
 	}
 	CUcontext popped = nullptr;

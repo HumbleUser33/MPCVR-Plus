@@ -174,10 +174,11 @@ bool ReadField(ID3D11Device* dev, ID3D11DeviceContext* ctx, ID3D11Texture2D* tex
 	return true;
 }
 
-enum FgSource { SrcRaw, SrcSR, SrcNR, SrcEcho, SrcCombined, SrcRawRF, SrcSRRF, SrcEchoRF, SrcEchoPair, SrcEchoPairEA, SrcZero, SrcCount };
+enum FgSource { SrcRaw, SrcSR, SrcNR, SrcEcho, SrcCombined, SrcRawRF, SrcSRRF, SrcEchoRF, SrcEchoPair, SrcEchoPairEA, SrcEchoPairEAHalf,
+	SrcZero, SrcCount };
 const char* const kFgSourceNames[SrcCount] = {
 	"OF raw", "OF cleaned, SR", "OF cleaned, NR 2/3", "EchoStorm", "Combined", "OF raw + R/F", "OF SR + R/F", "EchoStorm + R/F",
-	"EchoStorm, the pair", "EchoStorm pair + EA", "zero",
+	"EchoStorm, the pair", "EchoStorm pair + EA", "pair + EA at half", "zero",
 };
 
 // Every source at one size, measured on the same pictures. Optical Flow's three run as
@@ -190,6 +191,7 @@ struct CFgSources {
 	CEchoFlow echo, echoBack;
 	CEchoFlow pairForward, pairBack;   // as the frame maker measures the pair
 	CEdgeAegis aegis, aegisSame;       // the filter's Edge Aegis on those; and on the R/F rows' own fields
+	CEdgeAegis aegisHalf;              // and at half resolution
 	int aegisChecked = 0, aegisDiffering = 0;
 	FgField combined, refined, rf[3], zero, lumaCur, lumaPrev;
 	UINT W = 0, H = 0, encoding = 0;
@@ -216,7 +218,8 @@ struct CFgSources {
 			error = "EchoStorm: " + std::string(CW2A(echo.Status().c_str()));
 			return false;
 		}
-		if (!aegis.Init(dev) || !aegis.Ensure(dev, W, H) || !aegisSame.Init(dev) || !aegisSame.Ensure(dev, W, H)) {
+		if (!aegis.Init(dev) || !aegis.Ensure(dev, W, H) || !aegisSame.Init(dev) || !aegisSame.Ensure(dev, W, H)
+				|| !aegisHalf.Init(dev) || !aegisHalf.Ensure(dev, W, H)) {
 			error = "Edge Aegis: " + std::string(CW2A(aegis.Status().c_str()));
 			return false;
 		}
@@ -268,6 +271,7 @@ struct CFgSources {
 		case SrcEchoRF: return rf[2].tex;
 		case SrcEchoPair: return pairForward.Motion();
 		case SrcEchoPairEA: return aegis.Motion();
+		case SrcEchoPairEAHalf: return aegisHalf.Motion();
 		default: return zero.tex;
 		}
 	}
@@ -345,6 +349,7 @@ struct CFgSources {
 		pairBack.Prime(ctx, cur, encoding, 203.0f);
 		pairBack.Measure(ctx, prev, cur, encoding, 203.0f);
 		aegis.Run(ctx, cur, prev, pairForward.MotionView(), pairBack.MotionView(), encoding, 203.0f);
+		aegisHalf.Run(ctx, cur, prev, pairForward.MotionView(), pairBack.MotionView(), encoding, 203.0f, true);
 	}
 };
 
@@ -724,7 +729,14 @@ bool RunFgScenes(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFactory
 				src.pairForward.Prime(ctx, pic[1 - turn], cfg.encoding, 203.0f);
 				src.pairForward.Measure(ctx, pic[turn], pic[1 - turn], cfg.encoding, 203.0f);
 			});
-			sum.ms[SrcEchoPairEA] = GpuMs(dev, ctx, 20, [&] { turn ^= 1; src.MeasurePair(ctx, pic[turn], pic[1 - turn]); });
+			sum.ms[SrcEchoPairEA] = GpuMs(dev, ctx, 20, [&] {
+				turn ^= 1;
+				src.aegis.Run(ctx, pic[turn], pic[1 - turn], src.pairForward.MotionView(), src.pairBack.MotionView(), cfg.encoding, 203.0f);
+			});
+			sum.ms[SrcEchoPairEAHalf] = GpuMs(dev, ctx, 20, [&] {
+				turn ^= 1;
+				src.aegisHalf.Run(ctx, pic[turn], pic[1 - turn], src.pairForward.MotionView(), src.pairBack.MotionView(), cfg.encoding, 203.0f, true);
+			});
 		}
 	}
 	return true;
@@ -743,7 +755,8 @@ void FgSummaryLines(const FgConfig& cfg, const FgSummary& sum)
 		case SrcRawRF: case SrcSRRF: Out("+%.2f ms (the two passes; the backward field comes with the flow)\n", sum.ms[k]); break;
 		case SrcEchoRF: Out("+%.2f ms (the two passes) + EchoStorm once more, backward\n", sum.ms[k]); break;
 		case SrcEchoPair: Out("%.2f ms (from nothing on each pair)\n", sum.ms[k]); break;
-		case SrcEchoPairEA: Out("%.2f ms (forward and backward from nothing, and the two passes)\n", sum.ms[k]); break;
+		case SrcEchoPairEA: Out("+%.2f ms (Edge Aegis alone; EchoStorm backward besides)\n", sum.ms[k]); break;
+		case SrcEchoPairEAHalf: Out("+%.2f ms (Edge Aegis at half resolution alone; EchoStorm backward besides)\n", sum.ms[k]); break;
 		case SrcZero: Out("\n"); break;
 		default: Out("%.2f ms\n", sum.ms[k]); break;
 		}
@@ -964,7 +977,7 @@ bool RunFgFilm(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFactory* 
 
 } // namespace
 
-static int RunFgMotion(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool bFilmOnly, bool bScenesOnly)
+static int RunFgMotion(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool bFilmOnly, bool bScenesOnly, bool bEdgeAegisOnly)
 {
 	Head("The motion frame generation is given: every source against the truth, and where it is measured");
 	g_report = _wfopen(L"temporal_results_fgmotion.txt", L"w");
@@ -992,9 +1005,14 @@ static int RunFgMotion(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool bFilmOn
 			FgSummaryLines(configs[c], sums[c]);
 		}
 	}
-	if (!rc && !bScenesOnly) {
-		const std::vector<FgSource> all = { SrcRaw, SrcSR, SrcNR, SrcEcho, SrcCombined, SrcRawRF, SrcSRRF, SrcEchoRF, SrcEchoPair, SrcEchoPairEA, SrcZero };
-		const std::vector<FgSource> main = { SrcSR, SrcEcho, SrcCombined, SrcSRRF, SrcEchoPair, SrcEchoPairEA, SrcZero };
+	if (!rc && bEdgeAegisOnly) {
+		// --fgea: Edge Aegis as the frame maker runs it, whole and at half resolution, on the film at 4K.
+		const std::vector<FgSource> ea = { SrcEchoPair, SrcEchoPairEA, SrcEchoPairEAHalf };
+		rc = RunFgFilm(dev, ctx, factory, sp, fp, 3840, 2160, 2, ea) ? 0 : 1;
+	} else if (!rc && !bScenesOnly) {
+		const std::vector<FgSource> all = { SrcRaw, SrcSR, SrcNR, SrcEcho, SrcCombined, SrcRawRF, SrcSRRF, SrcEchoRF, SrcEchoPair, SrcEchoPairEA,
+			SrcEchoPairEAHalf, SrcZero };
+		const std::vector<FgSource> main = { SrcSR, SrcEcho, SrcCombined, SrcSRRF, SrcEchoPair, SrcEchoPairEA, SrcEchoPairEAHalf, SrcZero };
 		rc = (RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 2, all) && RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 4, main)
 			&& RunFgFilm(dev, ctx, factory, sp, fp, 3840, 2160, 2, main)) ? 0 : 1;
 	}

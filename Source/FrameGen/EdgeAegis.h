@@ -22,6 +22,7 @@
 
 #include <atlbase.h>
 #include <d3d11.h>
+#include <initializer_list>
 #include <string>
 
 // CEdgeAegis: Veyra's Edge Aegis, its FlowRefine and FlowFill (Shaders/d3d11/cs_motion_edge.hlsl
@@ -32,9 +33,10 @@
 // It is offered on EchoStorm's vectors (Settings_t::bMotionEdgeAegis), with the backward field
 // EchoStorm measures on the pair turned round. What it is worth there (tools/dlssnr_probe/
 // FG_BENCH.md, --tfgmotion, RTX 4060): EchoStorm's error on scenes whose motion is known, 2.07
-// pixels to 1.86; EchoFG on a film, 38.18 dB to 38.12 at 1080p and 38.35 to 38.20 at 4K; 2.2 ms
-// more a pair at 1080p and 5.9 at 4K, EchoStorm backward included. On Optical Flow's raw vectors
-// EchoFG made 0.14 dB less with it.
+// pixels to 1.86; EchoFG on a film, 38.18 dB to 38.12 at 1080p and 38.35 to 38.20 at 4K, for 1.5
+// and 6.1 ms besides EchoStorm backward. At half resolution on a 4K picture (bHalf), 38.36 dB for
+// 2.1 ms: on that picture's 3840 pixels a vector a 4x4 block is finer than a film needs. On Optical
+// Flow's raw vectors EchoFG made 0.14 dB less with it.
 
 class CEdgeAegis
 {
@@ -49,9 +51,11 @@ public:
 
 	// pForward (pCur -> pPrev) refined and filled, with pBackward (pPrev -> pCur) to check it
 	// against, or null for none: RG16F, the pictures' size, pixels. encoding: 0 SDR, 2 PQ;
-	// whiteNits: the SDR white an HDR picture is compared under.
+	// whiteNits: the SDR white an HDR picture is compared under. bHalf: the two passes on the
+	// pictures and the fields at half their size, and the vectors brought back.
 	void Run(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pCur, ID3D11ShaderResourceView* pPrev,
-		ID3D11ShaderResourceView* pForward, ID3D11ShaderResourceView* pBackward, UINT encoding, float whiteNits);
+		ID3D11ShaderResourceView* pForward, ID3D11ShaderResourceView* pBackward, UINT encoding, float whiteNits,
+		bool bHalf = false);
 
 	// RG16F at the pictures' size, pixels, current -> previous.
 	ID3D11Texture2D* Motion() const { return m_out.pTex; }
@@ -67,11 +71,24 @@ private:
 		void Release() { pUav.Release(); pSrv.Release(); pTex.Release(); }
 	};
 
-	CComPtr<ID3D11ComputeShader> m_pLuma, m_pRefine, m_pFill;
+	bool EnsureHalf(UINT width, UINT height);
+	void Passes(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pCur, ID3D11ShaderResourceView* pForward,
+		ID3D11ShaderResourceView* pBackward, ID3D11ShaderResourceView* pLumaCur, ID3D11ShaderResourceView* pLumaPrev,
+		Tex& refined, Tex& out, UINT w, UINT h, UINT encoding, float whiteNits);
+	void Dispatch(ID3D11DeviceContext* pContext, ID3D11ComputeShader* pShader, std::initializer_list<ID3D11ShaderResourceView*> srvs,
+		UINT slot, ID3D11UnorderedAccessView* pOut, ID3D11UnorderedAccessView* pOut2, UINT w, UINT h, UINT srcW, UINT srcH,
+		UINT encoding, float whiteNits, UINT mode);
+
+	CComPtr<ID3D11ComputeShader> m_pLuma, m_pRefine, m_pFill, m_pDown, m_pVecDown, m_pUp;
 	CComPtr<ID3D11Buffer> m_pConstants;
+	CComPtr<ID3D11SamplerState> m_pLinear;
+	CComPtr<ID3D11Device> m_pDevice;
 	UINT m_width = 0, m_height = 0;
 	Tex m_lumaCur, m_lumaPrev;   // R32F: the two pictures' luma, as Refine compares them
 	Tex m_refined;   // RGBA16F: the vector chosen, how well it matches, how far it flows back
 	Tex m_out;       // RG16F
+	// At half resolution: the picture now and both lumas, the two fields, Refine's and Fill's.
+	UINT m_halfW = 0, m_halfH = 0;
+	Tex m_halfPicture, m_halfLumaCur, m_halfLumaPrev, m_halfForward, m_halfBackward, m_halfRefined, m_halfOut;
 	std::wstring m_status;
 };

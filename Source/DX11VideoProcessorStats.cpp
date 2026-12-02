@@ -150,8 +150,11 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 
 	// The artifact removal, on the decoded planes as the sample is copied; asked for
 	// and not done, it says why.
+	// Its time only while it does something: a logo to hide, or one being looked for. With none
+	// yet it read "none yet: Find the logo  0.0", a step that cost nothing and said little.
 	if (m_bHideLogo) {
-		Step(L"Logo", m_bLogoActive ? m_Logo.Status() : m_strLogoWhyNot, Ms(CGpuStageTimes::Logo));
+		const bool bWorks = m_bLogoActive && (m_Logo.HasLogo() || m_Logo.Working());
+		Step(L"Logo", m_bLogoActive ? m_Logo.Status() : m_strLogoWhyNot, bWorks ? Ms(CGpuStageTimes::Logo) : -1.0);
 	}
 	if (m_iDeblock != DEBLOCK_Off || m_bDeband) {
 		Step(L"Artifacts", m_strCleanStatus, Sum(Ms(CGpuStageTimes::Deblock), Ms(CGpuStageTimes::Deband)));
@@ -501,10 +504,21 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 	}
 
 	// What the steps cost together, against the time a picture lasts: the first thing
-	// to look at when pictures come late.
+	// to look at when pictures come late. With the frame generation, the pictures made in a
+	// frame's time as well -- as many as it has refreshes but one, each at what one costs now --
+	// which the drawn picture's total left out, and which are most of what the GPU does then:
+	// 12.6 ms drawn and 1.5 pictures of 10.8 at 60 Hz read as a GPU with two thirds to spare.
 	const double frameMs = m_pFilter->m_FrameStats.GetAverageFrameDuration() / 10000.0 / (m_bDoubleFrames ? 2 : 1);
 	if (bTimed) {
-		Line(L"  Total", frameMs > 0 ? std::format(L"for a frame of {:.1f} ms", frameMs) : std::wstring(), total, false);
+		const int every = FgEvery();
+		const double made = every > 0 && m_dRefreshPeriodMs > 0 && frameMs > 0 ? frameMs / (m_dRefreshPeriodMs * every) - 1.0 : 0.0;
+		if (made > 0.0 && m_FrameMaker.TimedCount() > 0) {
+			const double madeMs = m_FrameMaker.MadeMs();
+			Line(L"  Total", std::format(L"{:.1f} drawn + {:.1f} x {:.1f} made, for a frame of {:.1f} ms", total, made, madeMs, frameMs),
+				total + made * madeMs, false);
+		} else {
+			Line(L"  Total", frameMs > 0 ? std::format(L"for a frame of {:.1f} ms", frameMs) : std::wstring(), total, false);
+		}
 	}
 
 	// What becomes of HDR is not a pass of its own, so it has no number and no time and
@@ -623,7 +637,13 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 
 	str.append(m_strStatsPresent);   // the swap chain, and what times each Present
 
-	str += std::format(L"\nSync offset   : {:+6.1f} ms", m_RenderStats.syncoffset / 10000.0);
+	// The Sync offset is where the picture was meant to go; On screen, where DXGI saw it go. With
+	// the second known, the first says nothing the second does not.
+	const bool bDiscardUnscheduled = m_bDlssRenderAhead && m_UsedSwapEffect == DXGI_SWAP_EFFECT_DISCARD && m_pFilter->m_filterState == State_Running;
+	const bool bOnScreenKnown = m_bScheduled ? m_PresentSchedule.ShownKnown() : (!bDiscardUnscheduled && m_bOnScreenKnown);
+	if (!bOnScreenKnown) {
+		str += std::format(L"\nSync offset   : {:+6.1f} ms", m_RenderStats.syncoffset / 10000.0);
+	}
 	if (m_bScheduled) {
 		// The Sync offset above is then the refresh chosen against the picture's time.
 		// This line is what DXGI reported of a picture already shown, which is the
@@ -642,18 +662,18 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		// late to be shown. "Elsewhere" read as a place on the screen, and "7 not (6
 		// interpolated)" as a picture lost, the one left to be worked out.
 		const int cadenceSlips = CadenceSlips();
+		// Nothing owed -- 24 fps at 60Hz, 25 at 50Hz, a film at the screen's own rate -- is no line.
 		if (FgEvery() > 0) {
 			// The frame generation's own (CPresentSchedule::ChooseFrames): each taken by the pictures
 			// made, none seen.
-			str += m_PresentSchedule.FrameSlipsOwed() || m_PresentSchedule.FrameSlips()
-				? std::format(L"\nHiccups       : {} interpolated", m_PresentSchedule.FrameSlips())
-				: std::wstring(L"\nHiccups       : none owed at this rate");
+			if (m_PresentSchedule.FrameSlipsOwed() || m_PresentSchedule.FrameSlips()) {
+				str += std::format(L"\nHiccups       : {} interpolated", m_PresentSchedule.FrameSlips());
+			}
 		} else
 		if (cadenceSlips != CADENCE_SLIPS_Off && !m_PresentSchedule.SlipsPlaced()
 				&& !m_PresentSchedule.SlipsOnCut() && !m_PresentSchedule.SlipsForced()) {
-			// 24 fps at 60Hz, 25 at 50Hz, a film at the screen's own rate: nothing owed often
-			// enough to be watched for (CPresentSchedule::kSlipsOften), nothing copied.
-			str += L"\nHiccups       : none owed at this rate";
+			// Nothing owed often enough to be watched for (CPresentSchedule::kSlipsOften), nothing
+			// copied.
 		} else if (cadenceSlips != CADENCE_SLIPS_Off) {
 			// Short enough for three-digit counts, two hours of film, within the box.
 			const unsigned forced = m_PresentSchedule.SlipsForced();
@@ -672,7 +692,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 			}
 		}
 	} else
-	if (m_bDlssRenderAhead && m_UsedSwapEffect == DXGI_SWAP_EFFECT_DISCARD && m_pFilter->m_filterState == State_Running) {
+	if (bDiscardUnscheduled) {
 		// Worth saying, since the remedy is one setting away: the Discard swap effect
 		// keeps no account of the refreshes, and without it no refresh can be chosen.
 		str += L"\nOn screen     : not scheduled (Swap effect: Discard)";

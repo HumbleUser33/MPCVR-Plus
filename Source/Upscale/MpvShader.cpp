@@ -256,9 +256,18 @@ HRESULT CMpvShader::Load(ID3D11Device* pDevice, const MpvShaderInfo& info, UINT 
 		// A pass that saves under the name of the plane it hooks replaces that plane, as
 		// it would with no SAVE at all: Anime4K ends that way. Kept apart, the result
 		// went to a texture nobody read and the shader never counted as having run.
-		const bool bSavesPlane = p.save
-			&& std::find(pass.hooks.begin(), pass.hooks.end(), std::string(p.save)) != pass.hooks.end();
-		pass.saveSlot = (p.save && !bSavesPlane) ? slotOf(p.save) : -1;
+		// A fused pass saves under a name each of its outputs, never the plane's.
+		const std::vector<std::string> saves = Words(p.save);
+		const bool bSavesPlane = saves.size() == 1
+			&& std::find(pass.hooks.begin(), pass.hooks.end(), saves[0]) != pass.hooks.end();
+		if (!bSavesPlane) {
+			for (const std::string& name : saves) {
+				pass.saveSlots.push_back(slotOf(name));
+			}
+		}
+		if (pass.saveSlots.size() > D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT || (pass.saveSlots.size() > 1 && p.blockW)) {
+			return fail(E_FAIL);
+		}
 		pass.when = Words(p.when);
 		pass.width = Words(p.width);
 		pass.height = Words(p.height);
@@ -461,10 +470,11 @@ bool CMpvShader::MakePlan(UINT inW, UINT inH, UINT outW, UINT outH, Plan& plan) 
 				plan.lastReader[writer] = (int)i;
 			}
 		}
-		if (pass.saveSlot >= 0) {
-			saved[pass.saveSlot] = { (UINT)lw, (UINT)lh };
-			writerOfSlot[pass.saveSlot] = (int)i;
-		} else {
+		for (const int slot : pass.saveSlots) {
+			saved[slot] = { (UINT)lw, (UINT)lh };
+			writerOfSlot[slot] = (int)i;
+		}
+		if (pass.saveSlots.empty()) {
 			planeW = (UINT)lw;
 			planeH = (UINT)lh;
 			writerOfPlane = (int)i;
@@ -521,7 +531,10 @@ HRESULT CMpvShader::Process(ID3D11DeviceContext* pContext, ID3D11ShaderResourceV
 	for (auto& pooled : m_pool) {
 		pooled->bInUse = false;
 	}
-	m_passOutput.assign(m_passes.size(), nullptr);
+	m_passOutput.resize(m_passes.size());
+	for (auto& outputs : m_passOutput) {
+		outputs.clear();
+	}
 
 	// The caller has just drawn into the plane these passes read. While its render
 	// target view is still bound, Direct3D drops the shader resource view of the same
@@ -550,11 +563,18 @@ HRESULT CMpvShader::Process(ID3D11DeviceContext* pContext, ID3D11ShaderResourceV
 		const UINT w = m_plan.w[i];
 		const UINT h = m_plan.h[i];
 		const bool bFinal = ((int)i == m_plan.lastPlanePass);
-		Texture* pTarget = bFinal ? &out : Acquire(w, h);
-		if (!pTarget) {
-			return E_FAIL;
+		// A target each output: the plane's, or a texture of the pool for each name saved.
+		Texture* targets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};
+		ID3D11RenderTargetView* targetViews[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};
+		const UINT nTargets = pass.saveSlots.empty() ? 1 : (UINT)pass.saveSlots.size();
+		for (UINT t = 0; t < nTargets; t++) {
+			targets[t] = bFinal ? &out : Acquire(w, h);
+			if (!targets[t]) {
+				return E_FAIL;
+			}
+			targetViews[t] = targets[t]->pRenderTarget;
 		}
-		Texture& target = *pTarget;
+		Texture& target = *targets[0];
 
 		float constants[kConstants] = {};
 		constants[0] = (float)w;
@@ -631,7 +651,7 @@ HRESULT CMpvShader::Process(ID3D11DeviceContext* pContext, ID3D11ShaderResourceV
 			pContext->CSSetShaderResources(0, slots, noViews);
 		} else {
 			const D3D11_VIEWPORT viewport = { 0.0f, 0.0f, (FLOAT)w, (FLOAT)h, 0.0f, 1.0f };
-			pContext->OMSetRenderTargets(1, &target.pRenderTarget.p, nullptr);
+			pContext->OMSetRenderTargets(nTargets, targetViews, nullptr);
 			pContext->RSSetViewports(1, &viewport);
 			pContext->PSSetShader(pass.pShader, nullptr, 0);
 			pContext->PSSetShaderResources(0, slots, views);
@@ -643,18 +663,24 @@ HRESULT CMpvShader::Process(ID3D11DeviceContext* pContext, ID3D11ShaderResourceV
 			pContext->OMSetRenderTargets(0, nullptr, nullptr);
 		}
 
-		// What this pass was the last to read is free again.
+		// What this pass was the last to read is free again: all of a pass's outputs at once,
+		// a fused pass's being read by the same passes.
 		for (size_t j = 0; j < i; j++) {
-			if (m_plan.lastReader[j] == (int)i && m_passOutput[j]) {
-				ReleaseToPool(m_passOutput[j]);
-				m_passOutput[j] = nullptr;
+			if (m_plan.lastReader[j] == (int)i) {
+				for (const Texture* pOutput : m_passOutput[j]) {
+					ReleaseToPool(pOutput);
+				}
+				m_passOutput[j].clear();
 			}
 		}
-		m_passOutput[i] = bFinal ? nullptr : &target;
+		if (!bFinal) {
+			m_passOutput[i].assign(targets, targets + nTargets);
+		}
 
-		if (pass.saveSlot >= 0) {
-			m_saved[pass.saveSlot] = &target;
-		} else {
+		for (UINT t = 0; t < pass.saveSlots.size(); t++) {
+			m_saved[pass.saveSlots[t]] = targets[t];
+		}
+		if (pass.saveSlots.empty()) {
 			pPlane = target.pShaderResource;
 			planeW = w;
 			planeH = h;

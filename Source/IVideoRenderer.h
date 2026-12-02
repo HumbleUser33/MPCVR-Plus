@@ -486,8 +486,10 @@ struct Settings_t {
 	int  iFrameGenVfgQuality;
 
 	// Edge Aegis, Veyra's refinement of the vectors along the edges, on EchoStorm's vectors when
-	// EchoFG is told to stand on them (MOTION_MADE_EchoStorm).
+	// EchoFG is told to stand on them (MOTION_MADE_EchoStorm); at half resolution on a picture more
+	// than 2560 wide with bMotionEdgeAegisHalf.
 	bool bMotionEdgeAegis;
+	bool bMotionEdgeAegisHalf;
 
 	Settings_t() {
 		SetDefault();
@@ -605,6 +607,7 @@ struct Settings_t {
 		iMotionMade                     = MOTION_MADE_Auto;
 		iFrameGenVfgQuality             = FRAMEGEN_VFG_Medium;
 		bMotionEdgeAegis                = false;
+		bMotionEdgeAegisHalf            = true;
 	}
 };
 

@@ -4,10 +4,12 @@
 // NR with SR, render ahead off and on -- it reads the statistics the renderer
 // draws (IExFilterConfig "statsText") ten times a second and reports:
 //
-//   sync offset  the renderer's own Sync offset: the refresh chosen for the picture
-//                against the picture's time where the renderer chose one, when
-//                Present returned where it did not (the Discard swap effect, or
-//                render ahead off; it then sits about half a refresh early)
+//   sync offset  where the picture was against its time: the renderer's On screen, what
+//                DXGI saw of it, where it says so; otherwise its Sync offset, the refresh
+//                chosen for the picture where the renderer chose one, when Present returned
+//                where it did not (the Discard swap effect, or render ahead off; it then
+//                sits about half a refresh early). The statistics leave the Sync offset
+//                out once On screen is known.
 //   on screen    the renderer's line of that name: what DXGI saw of a picture, and
 //                how many were repeated, dropped or late once the film had settled
 //   skipped      pictures the renderer dropped while measuring
@@ -163,7 +165,7 @@ static int g_filmFrameGenTo = -1;       // --framegento N: or the frame generati
 static int g_filmVfgQuality = -1; // --vfgquality 0..2: NVIDIA VFG's model (FRAMEGEN_VFG_*)
 static int g_filmMotionDlss = -1; // --motiondlss 0|1: the vectors DLSS is given (MOTION_DLSS_*)
 static int g_filmMotionMade = -1; // --motionmade 0..3: what EchoFG's pictures stand on (MOTION_MADE_*)
-static int g_filmEdgeAegis = -1;  // --edgeaegis 0|1: Edge Aegis on EchoStorm's vectors
+static int g_filmEdgeAegis = -1;  // --edgeaegis 0|1|2: Edge Aegis on EchoStorm's vectors; 2, at half resolution on 4K pictures
 static int g_filmFlowDivider = -1; // --flowdivider 0..5: Optical Flow's resolution (DLSSNR_FLOW_*)
 static int g_filmNRStab = -1;      // --nrstab 0..100: DLSS 5 NR's stabilizer; at 0 the network keeps its vectors
 static int g_filmPeakCuts = -1;   // --peakcuts 0|1: the measured peak starts over at a cut
@@ -2013,9 +2015,12 @@ static int ShowGreying()
 							|| (fg == FRAMEGEN_Off && slips == CADENCE_SLIPS_OnCutOrMade));
 						const bool bVfg = bList && (fg == FRAMEGEN_Auto || fg == FRAMEGEN_Vfg);
 						// Edge Aegis: greyed with Auto, live with EchoStorm wherever EchoFG's list is.
+						Settings_t aegis = plain;
+						aegis.bMotionEdgeAegis = true;
+						const Greying a = GreyingFor(aegis, true, true, false);
 						const bool bWrong = g.bMotionDlss != bDlss || g.bMotionMade != bMade
 							|| g.bMotionResolution != (bDlss || bMade || bVfg) || g.bMotionEdgeAegis || p.bMotionEdgeAegis != bMade
-							|| !bOthersKept;
+							|| p.bMotionEdgeAegisHalf || a.bMotionEdgeAegisHalf != bMade || !bOthersKept;
 						wrongMotion += bWrong;
 						if (bWrong || (bD3D11 && bAhead)) {
 							printf("%-6s %-6s %-6s %-9s %-8s %-8s %-8s %-11s %-10s %-6s%s\n", bD3D11 ? "yes" : "no",
@@ -2282,6 +2287,7 @@ static Result RunConfig(HMODULE hFilter, HWND hwnd, const Config& config, SIZE s
 		}
 		if (g_filmEdgeAegis >= 0) {
 			sets.bMotionEdgeAegis = g_filmEdgeAegis != 0;
+			sets.bMotionEdgeAegisHalf = g_filmEdgeAegis == 2;
 		}
 		if (g_filmFlowDivider >= 0) {
 			sets.iDlssNRFlowDivider = g_filmFlowDivider;
@@ -2580,7 +2586,10 @@ static Result RunConfig(HMODULE hFilter, HWND hwnd, const Config& config, SIZE s
 			}
 		}
 		text = StatsText(pRenderer);
-		const std::wstring sync = StatsLine(text, L"Sync offset   : ");
+		std::wstring sync = StatsLine(text, L"Sync offset   : ");
+		if (sync.empty()) {
+			sync = StatsLine(text, L"On screen     : ");
+		}
 		// Shown to a tenth now, counted to the millisecond as the report always has.
 		double value = 0;
 		if (!sync.empty() && swscanf_s(sync.c_str(), L"%lf", &value) == 1) {
@@ -3903,7 +3912,7 @@ int wmain(int argc, wchar_t* argv[])
 		} else if (!wcscmp(argv[i], L"--motionmade") && i + 1 < argc) {
 			g_filmMotionMade = std::clamp(_wtoi(argv[i + 1]), 0, MOTION_MADE_COUNT - 1);
 		} else if (!wcscmp(argv[i], L"--edgeaegis") && i + 1 < argc) {
-			g_filmEdgeAegis = _wtoi(argv[i + 1]) != 0 ? 1 : 0;
+			g_filmEdgeAegis = std::clamp(_wtoi(argv[i + 1]), 0, 2);
 		} else if (!wcscmp(argv[i], L"--flowdivider") && i + 1 < argc) {
 			g_filmFlowDivider = std::clamp(_wtoi(argv[i + 1]), 0, DLSSNR_FLOW_LAST);
 		} else if (!wcscmp(argv[i], L"--nrstab") && i + 1 < argc) {
@@ -4272,8 +4281,8 @@ int wmain(int argc, wchar_t* argv[])
 		printf("same where the luma has edges, where bleeding shows; offset: the constant\n");
 		printf("shift of Cb and Cr, in 8-bit levels.\n\n");
 	} else {
-		printf("Sync offset in ms: the refresh chosen for the picture against the picture's time,\n");
-		printf("where the renderer chose one (\"scheduled\"); when Present returned, where it did not.\n\n");
+		printf("Sync offset in ms: where DXGI saw the picture against its time (On screen), where the\n");
+		printf("renderer knows; else the refresh chosen for it (\"scheduled\"), or when Present returned.\n\n");
 	}
 
 	if (g_bAfterNR) {

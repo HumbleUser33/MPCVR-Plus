@@ -510,6 +510,7 @@ CDX11VideoProcessor::CDX11VideoProcessor(CMpcVideoRenderer* pFilter, const Setti
 	m_iMotionDlss          = config.iMotionDlss;
 	m_iMotionMade          = config.iMotionMade;
 	m_bMotionEdgeAegis     = config.bMotionEdgeAegis;
+	m_bMotionEdgeAegisHalf = config.bMotionEdgeAegisHalf;
 	m_iDlssNRWorkingScale  = config.iDlssNRWorkingScale;
 	m_bDlssSR              = config.bDlssSR;
 	m_bDlssSRDlaa          = config.bDlssSRDlaa;
@@ -5651,6 +5652,7 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 		m_iMotionDlss          = config.iMotionDlss;
 		m_iMotionMade          = config.iMotionMade;
 		m_bMotionEdgeAegis     = config.bMotionEdgeAegis;
+		m_bMotionEdgeAegisHalf = config.bMotionEdgeAegisHalf;
 
 		// Only a different DLL justifies tearing the whole session down.
 		if (m_strDlssNRDllPath != config.szDlssNRDllPath) {

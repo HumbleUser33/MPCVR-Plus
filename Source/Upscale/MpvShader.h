@@ -32,7 +32,8 @@ struct MpvPassInfo {
 	const char* desc;
 	const char* hooks;  // the planes it hooks, space separated
 	const char* binds;  // the textures it reads, space separated
-	const char* save;   // the name its output is saved under; nullptr: it replaces the plane
+	const char* save;   // the names its outputs are saved under, space separated, a render target
+	                    // each (FSRCNNX's fused passes write four); nullptr: it replaces the plane
 	const char* width;  // output size in reverse polish; nullptr: the plane's
 	const char* height;
 	const char* when;   // condition in reverse polish; nullptr: always
@@ -90,7 +91,7 @@ public:
 	const MpvShaderInfo* Info() const { return m_pInfo; }
 
 	// How many textures the passes are holding, for the record: FSRCNNX 16 has
-	// twenty-six passes but never needs that many at once.
+	// twenty-six outputs but never needs that many at once.
 	UINT TextureCount() const { return (UINT)m_pool.size(); }
 
 	// Whether the passes run for a plane of inW x inH shown at outW x outH, and the
@@ -113,7 +114,7 @@ private:
 		const MpvPassInfo* pInfo = nullptr;
 		std::vector<std::string> hooks;
 		std::vector<Bind> binds;
-		int saveSlot = -1; // -1: replaces the plane
+		std::vector<int> saveSlots; // a slot an output; none: it replaces the plane
 		std::vector<std::string> when, width, height;
 		CComPtr<ID3D11PixelShader> pShader;
 		CComPtr<ID3D11ComputeShader> pCompute; // instead of pShader, for a compute pass
@@ -143,7 +144,7 @@ private:
 		bool bInUse = false;
 	};
 	std::vector<std::unique_ptr<Pooled>> m_pool; // stable addresses: passes hold pointers
-	std::vector<Texture*> m_passOutput;          // what each pass wrote, while it is alive
+	std::vector<std::vector<Texture*>> m_passOutput;   // what each pass wrote, while it is alive
 	UINT m_poolFor[4] = {};                      // the sizes the pool was filled for
 
 	const MpvShaderInfo* m_pInfo = nullptr;

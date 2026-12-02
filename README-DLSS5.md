@@ -893,6 +893,20 @@ It costs the same at every ratio, because the work is the same: the network doub
 whatever the target is. At 1920x1038 to 2496x1349 on an RTX 3050, per frame — FSRCNNX 8 10.0
 ms, ArtCNN 19.5 ms, FSRCNNX 16 22.1 ms, RAVU-zoom 6.6 ms.
 
+**FSRCNNX runs its layers in a pass each.** mpv cuts each layer of FSRCNNX 16 into four passes, a
+quarter of its sixteen channels each, and each of the four reads the same 36 texels of the four
+textures before it to multiply them by its own weights: 26 passes for the network, and texture
+reads its arithmetic waits on. The renderer puts the four together (`Shaders/mpv/mpv_shaders.py`,
+`fuse`), one pass writing four targets with the same arithmetic for each, and FSRCNNX 16 runs in 8
+passes, FSRCNNX 8 in 8 of its 14. `--tmpvport` sets the passes against the harness's own
+translation of mpv's, unfused: the same picture to the last half float. On the RTX 4060, the luma
+of a film's picture doubled (December 2026):
+
+| Luma | FSRCNNX 16, mpv's passes | fused | FSRCNNX 8, mpv's | fused |
+|---|---|---|---|---|
+| 1920x801 to 3840x1602 | 7.32 ms | **4.03 ms** | 2.42 ms | **1.65 ms** |
+| 1920x1080 to 3840x2160 | 9.92 ms | **5.47 ms** | 3.23 ms | **2.25 ms** |
+
 **They run only where there is something to enlarge**: no axis shrinking and at least one
 growing. A PAL film is 720x576 shown at 768x576, enlarged in width alone, and that is enough.
 A picture shown at its own size gets no enlarger at all, and one that grows on one axis and
@@ -2690,7 +2704,7 @@ same on 120 or 144Hz (23.976 fps is 5.005 refreshes a picture at 120Hz, a slip e
 23.976 fps film on a 24Hz mode and 24 fps on 23.976Hz (one every 42 s -- a player that sets the
 screen to 24Hz for a 23.976 film does this). 24 fps on 60Hz (3:2 exactly), 23.976 on 59.94Hz, 25
 on 50Hz, 24 on 120Hz and any film at the screen's own rate are not watched: nothing is copied or
-measured, the statistics say `Hiccups : none owed at this rate`, and the slip that the drift of
+measured, the statistics have no *Hiccups* line, and the slip that the drift of
 the two clocks owes once an hour or so goes where it falls. `dlssnr_harness --tcadence` puts
 thirteen of these through the schedule; `playback_test --file` at 60Hz showed the Cadence step at
 23.976, 29.97 and 59.94 fps and not at 24 or 25.
@@ -3247,8 +3261,17 @@ film one picture in two at 1080p and at 4K, EchoFG making the picture between):
 
 | EchoStorm on the pair | Error on the scenes, 1080p | Film 1080p | Film 4K | GPU a pair, 1080p | GPU a pair, 4K |
 |---|---|---|---|---|---|
-| as it comes | 2.066 px | **38.18 dB** | **38.35 dB** | 1.31 ms | 1.84 ms |
-| with Edge Aegis | **1.862 px** | 38.12 dB | 38.20 dB | 3.51 ms | 7.75 ms |
+| as it comes | 2.066 px | **38.18 dB** | 38.35 dB | 1.31 ms | 1.84 ms |
+| with Edge Aegis | 1.862 px | 38.12 dB | 38.20 dB | 3.51 ms | 7.75 ms |
+| with Edge Aegis at half resolution | | | **38.36 dB** | | |
+
+**Half resolution on 4K sources**, under it, runs the two passes on a picture more than 2560 wide
+at half its size each way -- the pictures each pixel the mean of the four under it, the vectors
+likewise -- and brings the vectors back by sampling between them. There it is better than the
+picture's size and costs a third: on the film at 4K 38.36 dB, the edges 39.04 against 38.89, for
+2.1 ms against 6.1 for the two passes, and the vectors' error on the scenes at 4K 4.410 pixels
+against 4.745 (`--tfgmotion --fgea`, and the scenes). It is on by default, and does nothing below
+that width.
 
 It brings the vectors nearer the truth where the motion is one piece, and makes a film's
 pictures a shade worse: what it fills from the neighbours is not always what was there. On
@@ -3451,6 +3474,7 @@ See *Frame generation*. Direct3D 11 and render ahead.
 | Motion vectors: Given to DLSS | Cleaned | *Cleaned*: each block drawn to the picture's global motion within its noise, the moving ones steadied. *Raw*: Optical Flow as it comes, which made DLSS SR shimmer more (*DLSS Super Resolution*). For DLSS 5 NR's network, DLSS SR and the DLAA after scaling; both leave the picture on a cut for DLSS SR. Registry `MotionForDlss` |
 | Motion vectors: EchoFG stands on | Auto | *Auto*: Optical Flow raw where it runs, EchoStorm elsewhere. *Optical Flow, raw*, *Optical Flow, cleaned*, *EchoStorm*. For the frame generation's and the hiccups' made pictures; NVIDIA VFG measures its own. Registry `MotionForMade` |
 | Motion vectors: Enable Edge Aegis | off | Veyra's Edge Aegis on EchoStorm's vectors, live with *EchoFG stands on* at *EchoStorm*: the pair measured the other way round too, the vectors refined along the edges and filled where the two directions disagree. See *Edge Aegis*. Registry `MotionEdgeAegis` |
+| Motion vectors: Half resolution on 4K sources | on | Edge Aegis on a picture more than 2560 wide at half its size, the vectors brought back: better and three times cheaper there (*Edge Aegis*). Registry `MotionEdgeAegisHalf` |
 
 ### Presentation
 
@@ -3463,7 +3487,7 @@ See *Frame generation*. Direct3D 11 and render ahead.
 | Adjust the frame presentation time | on | Upstream's timing, with render ahead off: holds each picture until half a refresh before its time. Greyed while render ahead is on, which always holds the pictures it does not schedule |
 | Render ahead: a refresh chosen for each picture | on | See *Render ahead* and *A refresh chosen for every picture*. Gives every picture a refresh chosen in advance, and starts each early enough for it. Needs Direct3D 11, and the flip model for the first of the two. Registry `DlssRenderAhead` |
 | *Frame Pacing Workarounds*, greyed with render ahead off: | | |
-| Hide the 60Hz hiccup on scene changes | off | See *Cadence slips: on a scene cut, or a picture made between two*. The refresh a film at 23.976, 29.97 or 59.94 fps owes a screen at 60Hz every few seconds -- two pictures in a row held three refreshes at 23.976 -- waits for the next change of shot, where it is not seen. It runs only where such hiccups come often: 23.976, 29.97 and 59.94 fps at 60Hz (and 120 or 144Hz), 23.976 fps on a 24Hz mode and 24 fps on 23.976Hz; elsewhere nothing is copied or measured and the statistics say `none owed at this rate`. Registry `CadenceSlips` 1 |
+| Hide the 60Hz hiccup on scene changes | off | See *Cadence slips: on a scene cut, or a picture made between two*. The refresh a film at 23.976, 29.97 or 59.94 fps owes a screen at 60Hz every few seconds -- two pictures in a row held three refreshes at 23.976 -- waits for the next change of shot, where it is not seen. It runs only where such hiccups come often: 23.976, 29.97 and 59.94 fps at 60Hz (and 120 or 144Hz), 23.976 fps on a 24Hz mode and 24 fps on 23.976Hz; elsewhere nothing is copied or measured and the statistics have no *Hiccups* line. Registry `CadenceSlips` 1 |
 | Otherwise, show an interpolated frame | off | When no change of shot comes in time, the refresh added shows a frame EchoFG makes between the two pictures. Needs the box above, and Direct3D feature level 11_1. Registry `CadenceSlips` 2 |
 | Windows 23Hz stutter: rebuild the swap chain | on | See *A swap chain that starts skipping flips*. A bug of Windows' graphics kernel, which after a while at 23.976Hz holds every picture to 1/23 s: the swap chain is rebuilt when pictures ready in time are shown late. Unticked, the stutter stays as Windows leaves it. Registry `SwapChainRenew` |
 | Show statistics | off | The statistics over the picture; Ctrl+J in MPC-HC |
@@ -3531,7 +3555,7 @@ on, on the RTX 4060 (`playback_test --file <film> --window 3840x2160 --only 4`, 
       Range: 16-235*, Matrix: BT.709*
       Primaries: BT.709*, Function: BT.709*
       ChromaLocation: Left(MPEG-2)*
-    Frame rate    :  25.000p in,  24.990 drawn
+    Frame rate    :  25.000p in,  25.002 drawn
     Codec         : AVC1
     Video bitrate : avg 2.40 Mb/s, current 2.17 Mb/s
     File avg      : 2.57 Mb/s (all streams + container)
@@ -3540,15 +3564,15 @@ on, on the RTX 4060 (`playback_test --file <film> --window 3840x2160 --only 4`, 
     Audio decoded : Float PCM, 48000 Hz, 2 ch, 32-bit, 3072 kb/s
     Audio render  : Float PCM, 48000 Hz, 2 ch, 32-bit, 3072 kb/s
     -- Hardware --------------------------------------------------------------------
-    CPU           : 2.8% total, 1.4% player
-    GPU           : 62.4% busiest engine, decode 0.0%
-    VRAM / DRAM   : 1561 MiB / 583 MiB (player only)
+    CPU           : 3.0% total, 1.4% player
+    GPU           : 61.9% busiest engine, decode 0.0%
+    VRAM / DRAM   : 1561 MiB / 566 MiB (player only)
     -- Pipeline, in R16G16B16A16_FLOAT -------------------------------------- GPU ms
     1 Chroma      : 4:2:0 -> 4:4:4 Jinc (EWA), for the processor                 0.4
     2 Processor   : D3D11 VP to R10G10B10A2_UNORM                                2.2
     3 Motion      : Optical Flow 960x540: cleaned for DLSS 5 NR, DLSS SR; raw    1.4
                     for the stabilizer
-    4 DLSS 5 NR   : default/P0 i1.50 t0.30 s0.50 k0.90 auto                     14.9
+    4 DLSS 5 NR   : default/P0 i1.50 t0.30 s0.50 k0.90 auto                     15.0
         stabilizer: 100, on the shared motion, vectors to DLSS                   0.3
     5 Scaling     : 1920x1080 -> 3840x2160 DLSS SR Perf/M                        6.2
     6 Finish      : AMD CAS 4, dither                                            0.3
@@ -3559,28 +3583,33 @@ on, on the RTX 4060 (`playback_test --file <film> --window 3840x2160 --only 4`, 
       RTX HDR out : peak 795, over 3 s 795, mean 6 nits; display 8300 nits
     -- Timing ----------------------------------------------------------------------
     Clock         : Audio renderer
-    Render ahead  :  59 ms early, ready in  28.6 (max  29.4), 4 after Present
-    CPU (ms)      : copy   0.2, draw   1.7, wait  31.1, Present   0.1
+    Render ahead  :  59 ms early, ready in  28.6 (max  30.0), 5 after Present
+    CPU (ms)      : copy   0.2, draw   1.5, wait  46.4, Present   0.1
     Swap chain    : Flip discard, R10G10B10A2_UNORM, 6 buffers
     Frame sync    : a refresh chosen for each picture
-    Sync offset   :   -4.0 ms
-    On screen     :   +2.7 ms, scheduled: repeated 0, dropped 0, shown late 0
-    Frames        :   424 received, skipped 0 late + 0 fields, failed 0
+    On screen     :   -4.1 ms, scheduled: repeated 0, dropped 0, shown late 0
+    Frames        :   426 received, skipped 0 late + 0 fields, failed 0
 
-With NVIDIA VFG making the pictures between, at 60Hz, the motion step and the frame generation's
-read (the machine's own settings, a 1920x800 film in the same window):
+With NVIDIA VFG making the pictures between, at 60Hz, the pipeline reads so (the machine's own
+settings, a 1920x800 film in the same window):
 
+    -- Pipeline, in R16G16B16A16_FLOAT -------------------------------------- GPU ms
+    1 Logo        : no logo yet (Find the logo)
+    2 Chroma      : 4:2:0 -> 4:4:4 EWA Lanczos Sharp, for the processor          0.3
+    3 Processor   : D3D11 VP to R10G10B10A2_UNORM                                2.9
     4 Motion      : NVIDIA VFG's own, on 800 lines
-    ...
-      Frame gen   : NVIDIA VFG, medium, target 60                               10.8
-        pictures  : 1422 made, 12 cuts, 2 no time, 0 skipped
+    5 Scaling     : 1920x800 -> 3840x2160 FSRCNNX 16 AR                          4.6
+    6 Finish      : dither                                                       0.2
+      Frame gen   : NVIDIA VFG, medium, target 60                                9.5
+        pictures  : 1418 made, 12 cuts, 0 no time, 0 skipped
+      Total       : 7.9 drawn + 1.5 x 9.5 made, for a frame of 41.7 ms          22.2
 
 **The pipeline**, in the order a picture goes through it. The heading names the format the
 steps work in.
 
 | Step | What it says |
 |---|---|
-| Logo | Hiding a channel's logo: looking for it, with how far along; the logo found, its size and corner, kept from another film or chosen in the list, and whether it is `hidden` or `not on screen` (advertising, a fade). Asked for and not done, it says why: interlaced pictures, an RGB, packed or three-plane source |
+| Logo | Hiding a channel's logo: looking for it, with how far along; the logo found, its size and corner, kept from another film or chosen in the list, and whether it is `hidden` or `not on screen` (advertising, a fade); `no logo yet (Find the logo)`, with no time, before one is found. Asked for and not done, it says why: interlaced pictures, an RGB, packed or three-plane source |
 | Artifacts | The deblocking and debanding, their levels, and where the cleaned planes go: `on the planes`, which the conversion or the chroma replacement then reads, or `back into the processor's planes`. Asked for and not done, it says why: RTX Video Super Resolution chosen, interlaced pictures, an RGB or packed source |
 | Chroma | The chroma replacement: the shaders rebuild 4:2:0 or 4:2:2 colour with the Chroma upsampling method and hand the processor a 4:4:4 picture, a prescaler's time included |
 | Processor | The video processor converts the picture, its chroma too unless the step above took it. When it is the one resizing it does that in the same call, the step says `resizes`, and its time is the resizing's too: the Scaling step then has none of its own. RTX Video Super Resolution and RTX Video HDR run inside it and are in its time. The processor works on an engine of its own, which the timestamps around it once missed altogether -- 0.0 ms with Super Resolution and RTX Video HDR at 4K, of 21.6 for the picture; it is now timed from its call to its output being ready, 17.4 ms of 20.8 there |
@@ -3595,7 +3624,12 @@ steps work in.
 
 Each time is the mean of the last 32 pictures, measured on the GPU with timestamps read back
 later, never waited for, and only while the statistics are shown. A step whose text does not
-fit before its time goes on under it, so that the column stays where it is. **Total** adds them up
+fit before its time goes on under it, so that the column stays where it is. With the frame
+generation, **Total** says what the drawn picture costs and what the pictures made in a frame's
+time cost besides -- `7.9 drawn + 1.5 x 9.5 made, for a frame of 41.7 ms`, and 22.2 in the
+column: those are most of what the GPU does then. Each made picture is counted at what the first
+of an interval costs, the pair's motion with it for EchoFG: an upper bound, and what the frame
+generation itself reckons with. Otherwise it adds them up
 against how long a picture lasts: the first thing to look at when pictures come late. A chain
 whose total comes near the frame has no room left.
 
@@ -3628,7 +3662,9 @@ as they change:
   *Present* the call itself. The wait was once counted as Present.
 - *Swap chain* and *Frame sync*: the swap effect, its format and how many buffers it has, and
   what decides when each picture is presented.
-- *Sync offset* and *On screen*: see *A film at the screen's own rate* and *A refresh chosen
+- *Sync offset* and *On screen*: the refresh chosen for the picture, and where DXGI saw it go.
+  Once the second is known the first is left out: it says nothing the second does not. See *A
+  film at the screen's own rate* and *A refresh chosen
   for every picture*. *Video delay* follows them when one is set.
 - *Hiccups*, with the hiccup hidden on scene changes. A hiccup is a refresh more, not a picture
   lost: a 23.976 fps film on a 60Hz screen has to give one of its pictures a refresh more every
@@ -3642,7 +3678,7 @@ as they change:
   an interpolated frame* unticked there are no interpolated ones:
   `Hiccups : 9 on scene changes, 1 interpolated, 1 visible`. With the frame generation making
   pictures, how many of them it interpolated, none of them ever visible (*A film that does not
-  fit the screen's rate*), or `none owed at this rate`.
+  fit the screen's rate*). Where nothing is owed the line is left out.
 - *Frames*: the samples received, those the renderer left undrawn for coming too late, the
   second fields of a deinterlaced picture left out, and the pictures that failed; *turns lost*
   and *turns late* when a picture's turn in the renderer was taken away or came late, the

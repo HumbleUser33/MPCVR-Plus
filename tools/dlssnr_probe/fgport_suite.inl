@@ -239,6 +239,109 @@ static int RunFgPort(ID3D11Device* dev, ID3D11DeviceContext* ctx)
 			}
 			vfg.Unregister();
 		}
+		// A pair's pictures one after another, as the renderer asks for them at 120Hz from a 24 fps
+		// film: at 1/5 to 4/5, as instants (Timestep) and as the indices of a multiplier of 5. Does
+		// VFG keep anything between the pictures of one pair when it is told they are of one
+		// multiplication? Each picture's GPU time, the effect's run and all of it (the copies in,
+		// on a pair's first, and out); and the two ways' pictures against each other.
+		if (H == 2160) {
+			const int h = W * 5 / 12;
+			Out("  a pair's four pictures at 1/5 to 4/5, %dx%d, 10 bits: the run and all of it, ms of GPU, medians over 8 pairs\n", W, h);
+			Tex2D_t tb, tn, to;
+			if (SUCCEEDED(tb.Create(dev, DXGI_FORMAT_R10G10B10A2_UNORM, W, h, Tex2D_DefaultShader))
+					&& SUCCEEDED(tn.Create(dev, DXGI_FORMAT_R10G10B10A2_UNORM, W, h, Tex2D_DefaultShader))
+					&& SUCCEEDED(to.Create(dev, DXGI_FORMAT_R10G10B10A2_UNORM, W, h, Tex2D_DefaultShader))) {
+				ctx->UpdateSubresource(tb.pTexture, 0, nullptr, before.data(), 4 * W, 0);
+				ctx->UpdateSubresource(tn.pTexture, 0, nullptr, now.data(), 4 * W, 0);
+				for (const unsigned mode : { (unsigned)CVfgGenerator::Low, (unsigned)CVfgGenerator::Medium }) {
+					vfg.Unregister();
+					if (!vfg.Ensure(W, h, DXGI_FORMAT_R10G10B10A2_UNORM, mode, 0)) {
+						continue;
+					}
+					std::vector<uint8_t> asInstant[4], asIndex[4];
+					for (const bool bIndexed : { false, true }) {
+						std::vector<double> run[4], all[4];
+						for (int pair = 0; pair < 10; pair++) {
+							for (int k = 1; k <= 4; k++) {
+								if (!vfg.Make(ctx, tb.pTexture, tn.pTexture, k == 1, false, k / 5.0f, to.pTexture, bIndexed ? 5 : 0, bIndexed ? k : 0)) {
+									break;
+								}
+								double ms = -1;
+								for (int wait = 0; wait < 2000 && ms < 0; wait++) {
+									ms = vfg.ReadMs();
+									if (ms < 0) {
+										Sleep(1);
+									}
+								}
+								if (pair >= 2) {
+									run[k - 1].push_back(ms);
+									all[k - 1].push_back(vfg.LastAllMs());
+								}
+								if (pair == 9) {
+									ReadTexture(dev, ctx, to.pTexture, 4, bIndexed ? asIndex[k - 1] : asInstant[k - 1]);
+								}
+							}
+						}
+						Out("    %-6s %-12s", mode == 0 ? "low" : "medium", bIndexed ? "as indices" : "as instants");
+						for (int k = 0; k < 4; k++) {
+							std::sort(run[k].begin(), run[k].end());
+							std::sort(all[k].begin(), all[k].end());
+							Out("  %d/5: %5.2f, %5.2f", k + 1, run[k].empty() ? -1.0 : run[k][run[k].size() / 2], all[k].empty() ? -1.0 : all[k][all[k].size() / 2]);
+						}
+						Out("\n");
+					}
+					Out("    %-6s the two ways' pictures, values apart:", mode == 0 ? "low" : "medium");
+					for (int k = 0; k < 4; k++) {
+						int worst = 0;
+						Out(" %zu (by %d)", Apart(asInstant[k], asIndex[k], worst), worst);
+					}
+					Out("\n");
+					// A pair that follows the last one, its picture before not copied again: the
+					// same picture as the pair copied whole, and the copies' time.
+					Tex2D_t tc;
+					std::vector<uint8_t> whole, followed;
+					std::vector<double> allWhole, allFollowed;
+					if (SUCCEEDED(tc.Create(dev, DXGI_FORMAT_R10G10B10A2_UNORM, W, h, Tex2D_DefaultShader))) {
+						const std::vector<uint8_t>& later = segs[0].pics[5];
+						ctx->UpdateSubresource(tc.pTexture, 0, nullptr, later.data(), 4 * W, 0);
+						for (int round = 0; round < 10; round++) {
+							for (const bool bFollow : { false, true }) {
+								// (before, now), then (now, later), followed or copied whole.
+								bool made = vfg.Make(ctx, tb.pTexture, tn.pTexture, true, false, 0.5f, to.pTexture);
+								double ms = -1;
+								for (int wait = 0; wait < 2000 && ms < 0; wait++) {
+									ms = vfg.ReadMs();
+									Sleep(ms < 0 ? 1 : 0);
+								}
+								made = made && vfg.Make(ctx, tn.pTexture, tc.pTexture, true, false, 0.5f, to.pTexture, 0, 0, bFollow);
+								ms = -1;
+								for (int wait = 0; wait < 2000 && ms < 0; wait++) {
+									ms = vfg.ReadMs();
+									Sleep(ms < 0 ? 1 : 0);
+								}
+								if (made && round >= 2) {
+									(bFollow ? allFollowed : allWhole).push_back(vfg.LastAllMs() - ms);
+								}
+								if (made && round == 9) {
+									ReadTexture(dev, ctx, to.pTexture, 4, bFollow ? followed : whole);
+								}
+							}
+						}
+						std::sort(allWhole.begin(), allWhole.end());
+						std::sort(allFollowed.begin(), allFollowed.end());
+						int worst = 0;
+						const size_t apart = Apart(whole, followed, worst);
+						Out("    %-6s a pair that follows: the copies %.2f ms, %.2f copied whole; the picture %zu values apart (by %d)\n",
+							mode == 0 ? "low" : "medium", allFollowed.empty() ? -1.0 : allFollowed[allFollowed.size() / 2],
+							allWhole.empty() ? -1.0 : allWhole[allWhole.size() / 2], apart, worst);
+						Check(!whole.empty() && apart == 0, std::format("VFG's {} model, a pair that follows, makes the picture of the pair copied whole",
+							mode == 0 ? "low" : "medium").c_str());
+						failures += !whole.empty() && apart == 0 ? 0 : 1;
+					}
+				}
+				vfg.Unregister();
+			}
+		}
 		vfg.Ensure(W, H, DXGI_FORMAT_B8G8R8A8_UNORM, CVfgGenerator::Low, 270);
 		const bool bPut = Env("FGX_FLOW_RESOLUTION") == "270" && Env("FGX_LARGE_FLOW_RESOLUTION") == "270";
 		vfg.Release();

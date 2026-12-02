@@ -132,6 +132,7 @@
 #define OPT_MotionMade                     L"MotionForMade"
 #define OPT_FrameGenVfgQuality             L"FrameGenVfgQuality"
 #define OPT_MotionEdgeAegis                L"MotionEdgeAegis"
+#define OPT_MotionEdgeAegisHalf            L"MotionEdgeAegisHalf"
 
 static std::atomic_int g_nInstance = 0;
 
@@ -439,6 +440,9 @@ static void ReadSettings(CRegKey& key, Settings_t& sets)
 	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_MotionEdgeAegis, dw)) {
 		sets.bMotionEdgeAegis = !!dw;
 	}
+	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_MotionEdgeAegisHalf, dw)) {
+		sets.bMotionEdgeAegisHalf = !!dw;
+	}
 }
 
 static void WriteSettings(CRegKey& key, const Settings_t& sets)
@@ -534,6 +538,7 @@ static void WriteSettings(CRegKey& key, const Settings_t& sets)
 	key.SetDWORDValue(OPT_MotionMade,          sets.iMotionMade);
 	key.SetDWORDValue(OPT_FrameGenVfgQuality,  sets.iFrameGenVfgQuality);
 	key.SetDWORDValue(OPT_MotionEdgeAegis,     sets.bMotionEdgeAegis);
+	key.SetDWORDValue(OPT_MotionEdgeAegisHalf, sets.bMotionEdgeAegisHalf);
 }
 
 // The settings are this renderer's own. The original is often on the same machine -- MPC-HC

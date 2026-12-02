@@ -452,8 +452,13 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"the two pictures again, checked against the vectors EchoStorm measures the other way round, "
 		"and filled from its neighbours where it still does not hold.\n"
 		"On scenes whose motion is known it brought EchoStorm's error from 2.07 to 1.86 pixels. On a "
-		"film EchoFG made 38.12 dB with it and 38.18 without at 1080p, 38.20 and 38.35 at 4K. It "
-		"costs 2.2 ms a picture at 1080p and 5.9 at 4K on an RTX 4060. Off is recommended." },
+		"film EchoFG made 38.12 dB with it and 38.18 without at 1080p. It costs EchoStorm once more, "
+		"backward, and 1.5 ms at 1080p on an RTX 4060. Off is recommended." },
+	{ IDC_MOTION_EDGE_AEGIS_HALF,
+		L"Edge Aegis on a picture more than 2560 pixels wide at half its size each way, the vectors "
+		"brought back: on a film at 4K EchoFG made 38.36 dB, against 38.20 with Edge Aegis at the "
+		"picture's size and 38.35 without it, for 2.1 ms on an RTX 4060 where the picture's size took "
+		"6.1. Recommended." },
 	{ IDC_COMBO11,
 		L"The look the network aims for. Default is recommended; Natural and Cinematic are "
 		"NVIDIA's other styles." },
@@ -1165,6 +1170,7 @@ void CVRSettingsPPage::SetControls()
 	Combo_SelectData(Item(IDC_MOTION_DLSS), m_SetsPP.iMotionDlss);
 	Combo_SelectData(Item(IDC_MOTION_MADE), m_SetsPP.iMotionMade);
 	SetCheck(IDC_MOTION_EDGE_AEGIS, m_SetsPP.bMotionEdgeAegis);
+	SetCheck(IDC_MOTION_EDGE_AEGIS_HALF, m_SetsPP.bMotionEdgeAegisHalf);
 	Send(IDC_COMBO6, CB_SETCURSEL, m_SetsPP.iResizeStats, 0);
 	Send(IDC_SLIDER8, TBM_SETPOS, TRUE, (LPARAM)(m_SetsPP.iVideoDelay / VIDEO_DELAY_STEP));
 	SetText(IDC_EDIT10, DelayText(m_SetsPP.iVideoDelay).c_str());
@@ -1331,6 +1337,7 @@ void CVRSettingsPPage::EnableControls()
 		Enable(id, grey.bMotionMade);
 	}
 	Enable(IDC_MOTION_EDGE_AEGIS, grey.bMotionEdgeAegis);
+	Enable(IDC_MOTION_EDGE_AEGIS_HALF, grey.bMotionEdgeAegisHalf);
 	for (const int id : { IDC_MOTION_GROUP, IDC_STATIC_FLOW_DIVIDER, IDC_SLIDER10, IDC_EDIT12, IDC_STATIC_MOTION_NOTE }) {
 		Enable(id, grey.bMotionResolution);
 	}
@@ -1730,7 +1737,8 @@ INT_PTR CVRSettingsPPage::OnSectionMessage(HWND hDlg, UINT uMsg, WPARAM wParam, 
 				{ IDC_CHECK26, &m_SetsPP.bDlssRenderAhead,     true  },
 				{ IDC_CHECK27, &m_SetsPP.bVPReplaceChroma,     true  },
 				{ IDC_SWAPCHAIN_RENEW, &m_SetsPP.bSwapChainRenew, false },
-				{ IDC_MOTION_EDGE_AEGIS, &m_SetsPP.bMotionEdgeAegis, false },
+				{ IDC_MOTION_EDGE_AEGIS, &m_SetsPP.bMotionEdgeAegis, true },   // its half resolution follows it
+				{ IDC_MOTION_EDGE_AEGIS_HALF, &m_SetsPP.bMotionEdgeAegisHalf, false },
 			};
 			for (const auto& c : checks) {
 				if (nID == c.id) {

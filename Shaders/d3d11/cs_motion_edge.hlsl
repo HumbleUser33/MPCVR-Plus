@@ -31,12 +31,13 @@ Texture2D<float> tLumaPrev : register(t6);  // and of the picture before
 RWTexture2D<float2> uVec : register(u0);
 RWTexture2D<float4> uRefined : register(u1);
 RWTexture2D<float> uLuma : register(u3);
+SamplerState sLinear : register(s0);
 
-// The harness's passes share these constants and include this file: srcSize and bias are theirs.
+// The harness's passes share these constants and include this file: bias is theirs.
 cbuffer C : register(b0)
 {
-	uint2 size;       // the pictures' and the fields' size
-	uint2 srcSize;
+	uint2 size;       // the pictures' and the fields' size: what a pass writes
+	uint2 srcSize;    // Down, VecDown and Up: the size of what they read
 	uint encoding;    // 0 SDR, 2 PQ (echo_hdr.hlsli)
 	float white;      // nits of the SDR white an HDR picture is compared under
 	float bias;
@@ -117,4 +118,41 @@ void Fill(uint3 id : SV_DispatchThreadID)
 		}
 	}
 	uVec[id.xy] = v;
+}
+
+// At half resolution (CEdgeAegis, bHalf): Refine and Fill on the pictures and the fields brought to
+// half their size each way, a quarter of the work, and the vectors taken back to the picture's
+// size. Declared outside the block above: the harness declares its own and has nothing there.
+RWTexture2D<float4> uHalf : register(u4);
+
+// The picture at half its size, each pixel the mean of the 2x2 under it, and its luma.
+[numthreads(16, 16, 1)]
+void Down(uint3 id : SV_DispatchThreadID)
+{
+	if (id.x >= size.x || id.y >= size.y) return;
+	const int2 q = int2(id.xy) * 2, last = int2(srcSize) - 1;
+	const float4 c = 0.25 * (tCur.Load(int3(min(q, last), 0)) + tCur.Load(int3(min(q + int2(1, 0), last), 0))
+		+ tCur.Load(int3(min(q + int2(0, 1), last), 0)) + tCur.Load(int3(min(q + int2(1, 1), last), 0)));
+	uHalf[id.xy] = c;
+	uLuma[id.xy] = EdgeLuma(c.rgb);
+}
+
+// A field at half its size: the mean of the 2x2 vectors under it, in half-size pixels.
+[numthreads(16, 16, 1)]
+void VecDown(uint3 id : SV_DispatchThreadID)
+{
+	if (id.x >= size.x || id.y >= size.y) return;
+	const int2 q = int2(id.xy) * 2, last = int2(srcSize) - 1;
+	const float2 v = tA.Load(int3(min(q, last), 0)) + tA.Load(int3(min(q + int2(1, 0), last), 0))
+		+ tA.Load(int3(min(q + int2(0, 1), last), 0)) + tA.Load(int3(min(q + int2(1, 1), last), 0));
+	uVec[id.xy] = v * 0.125;
+}
+
+// And back: the half-size field sampled between its pixels, in the picture's pixels.
+[numthreads(16, 16, 1)]
+void Up(uint3 id : SV_DispatchThreadID)
+{
+	if (id.x >= size.x || id.y >= size.y) return;
+	const float2 at = (float2(id.xy) + 0.5) / float2(size);
+	uVec[id.xy] = tA.SampleLevel(sLinear, at, 0) * (float2(size) / float2(srcSize));
 }

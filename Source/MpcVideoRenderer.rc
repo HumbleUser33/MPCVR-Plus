@@ -375,7 +375,8 @@ BEGIN
     LTEXT           "EchoFG stands on",IDC_STATIC_MOTION_MADE,242,82,70,8
     COMBOBOX        IDC_MOTION_MADE,316,80,130,80,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     CONTROL         "Enable Edge Aegis",IDC_MOTION_EDGE_AEGIS,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,250,96,196,10
-    LTEXT           "Measured once a picture, before anything enlarges it, for DLSS 5 NR, DLSS SR, the DLAA after scaling and EchoFG. The stabilizer always takes the raw vectors. NVIDIA VFG measures its own, at that resolution too, and takes the change of shot.",IDC_STATIC_MOTION_NOTE,242,112,204,58
+    CONTROL         "Half resolution on 4K sources",IDC_MOTION_EDGE_AEGIS_HALF,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,258,108,188,10
+    LTEXT           "Measured once a picture, before anything enlarges it, for DLSS 5 NR, DLSS SR, the DLAA after scaling and EchoFG. The stabilizer always takes the raw vectors. NVIDIA VFG measures its own, at that resolution too, and takes the change of shot.",IDC_STATIC_MOTION_NOTE,242,122,204,48
 END
 
 IDD_SECTION_PRESENT DIALOGEX 0, 0, 460, 180

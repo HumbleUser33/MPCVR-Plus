@@ -364,6 +364,7 @@ private:
 	int  m_iMotionDlss = MOTION_DLSS_Cleaned;      // the vectors DLSS is given, MOTION_DLSS_*
 	int  m_iMotionMade = MOTION_MADE_Auto;         // what EchoFG's pictures stand on, MOTION_MADE_*
 	bool m_bMotionEdgeAegis = false;               // and Edge Aegis on EchoStorm's vectors
+	bool m_bMotionEdgeAegisHalf = true;            // at half resolution on a picture more than 2560 wide
 	bool m_bDlssNewPicture = false;     // the next DLSS pass sees a new picture, not a redraw
 	ID3D11Texture2D* m_pDlssNRVectorsGiven = nullptr;   // what the network holds as its vectors; identity only
 	// A session whose evaluation failed is started again, a moment later and no more

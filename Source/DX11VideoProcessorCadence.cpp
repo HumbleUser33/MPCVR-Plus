@@ -285,7 +285,7 @@ void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 			flow.flowFactor = f;
 		}
 		m_FrameMaker.SetMotion(source, flow);
-		m_FrameMaker.SetEdgeAegis(m_bMotionEdgeAegis);
+		m_FrameMaker.SetEdgeAegis(m_bMotionEdgeAegis, m_bMotionEdgeAegisHalf);
 		// VFG's own, of the film's picture as well: its 540 lines at Auto.
 		m_FrameMaker.SetVfgFlow(divider > 0 && filmH > 0 ? (UINT)std::lround((float)filmH / divider) : 0);
 	}

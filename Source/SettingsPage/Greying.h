@@ -72,6 +72,7 @@ struct Greying {
 	bool bMotionDlss;        // the vectors DLSS is given, and their label
 	bool bMotionMade;        // what EchoFG's pictures stand on, and its label
 	bool bMotionEdgeAegis;   // Edge Aegis on EchoStorm's vectors
+	bool bMotionEdgeAegisHalf;   // and its half resolution on 4K pictures
 	bool bMotionResolution;  // Optical Flow's resolution, its label and value
 };
 
@@ -163,6 +164,7 @@ inline Greying GreyingFor(const Settings_t& s, bool bWin8, bool bWin10, bool bDo
 	// Edge Aegis is for EchoStorm's vectors, and is live with them asked for; Optical Flow's are
 	// taken as they are.
 	g.bMotionEdgeAegis = g.bMotionMade && s.iMotionMade == MOTION_MADE_EchoStorm;
+	g.bMotionEdgeAegisHalf = g.bMotionEdgeAegis && s.bMotionEdgeAegis;
 	g.bMotionResolution = g.bMotionDlss || g.bMotionMade || g.bFrameGenVfg;
 	return g;
 }

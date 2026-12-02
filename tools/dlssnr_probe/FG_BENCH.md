@@ -173,6 +173,19 @@ code change the number in one process, both ways, and finds its own again to the
 DLSS FG makes one picture between two on the 4060; FSR and FRUC one as well; VFG takes any
 instant (a multiplier and an index, or a time step), as EchoFG does.
 
+### A pair's pictures, and VFG's copies (2 December 2026)
+
+At 120Hz a 24 fps film wants four pictures of each pair. Asked for them as the indices of a
+multiplier of 5 instead of as instants, VFG makes the same pictures to the bit and costs as much
+for each, the first or the fourth (`--tfgport`, 3840x1600 10-bit: low 2.0 ms, medium 6.3 to 6.6, a
+picture whatever the way): it keeps nothing between the pictures of a pair either way, and the
+filter keeps asking for instants. What the copies cost beside the effect: the pair's two pictures
+into its buffers and the picture made back out, 0.5 ms with the first picture of a pair and 0.2
+with each other. A pair after the last one has that one's picture now for its picture before,
+in the effect's buffer already: only the new one is copied, 0.4 ms in place of 0.5, the same
+picture to the bit. Composing from the effect's own buffer would spare the 0.2 ms of each picture
+made, the renderer then reading a CUDA buffer where it reads a texture: not done.
+
 ### VFG's models mixed, as Veyra has them (1 December 2026)
 
 Veyra offers *high+medium*, *high+low* and *medium+low*: the picture nearest half way by the first
@@ -218,6 +231,13 @@ compares, an HDR picture's two passes took 5.97 ms at 1080p against 1.42 for an 
 
 Nearer the truth where the motion is one piece, a shade worse on a film, for some 2 ms at 1080p
 and 6 at 4K: offered, off by default.
+
+At half resolution on a 4K picture -- the pictures and the fields brought to half their size each
+way, the passes run there, the vectors brought back -- it does better than at the picture's size,
+and as well as none on the film (`--tfgmotion --fgea`): 38.36 dB, the edges 39.04, against 38.20 and
+38.89 at the picture's size and 38.35 and 38.99 without it; the vectors' error on the scenes at 4K
+4.410 px against 4.745 and 5.076; 2.1 ms for the passes against 6.1. On by default with it, the
+filter's "Half resolution on 4K sources".
 
 ### HDR (PQ, 1080p x2, PSNR of the 10-bit codes)
 

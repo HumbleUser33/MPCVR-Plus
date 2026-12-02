@@ -228,6 +228,9 @@
 #define IDF_CS_11_EDGE_REFINE           2124
 #define IDF_CS_11_EDGE_FILL             2125
 #define IDF_CS_11_EDGE_LUMA             2126
+#define IDF_CS_11_EDGE_DOWN             2127
+#define IDF_CS_11_EDGE_VECDOWN          2128
+#define IDF_CS_11_EDGE_UP               2129
 #define IDC_EDIT1                       1001
 #define IDC_EDIT2                       1002
 #define IDC_EDIT_DISPLAYMAX             1003
@@ -496,6 +499,7 @@
 #define IDC_STATIC_DLSSNR_MOTION           4029
 #define IDC_STATIC_FRAMEGEN_VFG            4030
 #define IDC_FRAMEGEN_VFG                   4031
+#define IDC_MOTION_EDGE_AEGIS_HALF         4032
 #define IDC_STATIC_SDRTM                1066
 #define IDC_COMBO_SDRTM                 1067
 #define IDC_STATIC_DVTM                 1068

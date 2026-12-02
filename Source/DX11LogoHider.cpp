@@ -272,7 +272,7 @@ std::wstring CDX11LogoHider::Status()
 		const wchar_t* shown = m_fShown < 0.05f ? L"not on screen" : L"hidden";
 		return what.empty() ? std::wstring(shown) : what + L", " + shown;
 	}
-	return what.empty() ? L"none yet: Find the logo" : what;
+	return what.empty() ? L"no logo yet (Find the logo)" : what;
 }
 
 void CDX11LogoHider::Dispatch(ID3D11DeviceContext* pContext, ID3D11ComputeShader* pShader, ID3D11Buffer* pConstants,

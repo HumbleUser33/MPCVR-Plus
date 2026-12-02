@@ -73,8 +73,9 @@ public:
 	void SetMotion(Source source, const CMotionStage::FlowSettings& pairFlow);
 	Source MotionSource() const { return m_source; }
 	// Edge Aegis (CEdgeAegis) on EchoStorm's vectors, where EchoStorm is the source asked for: the
-	// pair measured backward as well, and the forward vectors refined and filled against it.
-	void SetEdgeAegis(bool bOn);
+	// pair measured backward as well, and the forward vectors refined and filled against it; with
+	// bHalf, at half resolution on pictures more than 2560 wide.
+	void SetEdgeAegis(bool bOn, bool bHalf);
 	// What the last picture made stood on, for the statistics' Motion step, where it is not the
 	// renderer's stage: VFG's own, or what was measured on the pair. Empty for the stage's.
 	std::wstring MotionText() const;
@@ -198,6 +199,7 @@ private:
 	CEchoFlow m_EchoBack;        // with Edge Aegis, EchoStorm on the pair the other way round
 	CEdgeAegis m_Aegis;
 	bool m_bEdgeAegis = false;   // asked for
+	bool m_bEdgeAegisHalf = true;
 	bool m_bPairAegis = false;   // and run on the pair measured here
 	Source m_source = Source::OpticalFlow;
 	CMotionStage::FlowSettings m_pairFlow;
