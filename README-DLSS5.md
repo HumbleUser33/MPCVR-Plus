@@ -343,8 +343,8 @@ again at it: seven pictures went undrawn in the bench while it did
 
 Optical Flow measures the film's picture once for every step (*Optical Flow, once*), before
 DLSS 5 NR, and the stabilizer and the network take its motion brought to the working picture.
-*Optical Flow resolution*, on the Frame generation tab since then, is a fraction of the film's
-picture: at 1/2 a 3840x2160 film is measured at 1920x1080 whatever the working size. At Auto, the
+*Motion vectors resolution* (*Optical Flow resolution* until December 2026), on the Frame
+generation tab since then, is a fraction of the film's picture: at 1/2 a 3840x2160 film is measured at 1920x1080 whatever the working size. At Auto, the
 default, the measurement is as fine as the finest step that runs asks for, DLSS 5 NR its working
 picture divided by 1, 2 or 4 by its height as the stabilizer always did, and never finer than the
 film's picture nor coarser than a quarter of it.
@@ -402,7 +402,7 @@ So the stabilizer works **after** the network and never touches its inputs
    wrong motion estimate cannot drag old values far.
 3. **Motion** comes from **NVIDIA Optical Flow**: forward and backward flow from the driver's
    `nvofapi64.dll` (4×4 grid, medium quality), measured once a picture for every step
-   (*Optical Flow, once*), on the film's picture at *Optical Flow resolution*, which the Frame
+   (*Optical Flow, once*), on the film's picture at *Motion vectors resolution*, which the Frame
    generation tab's *Motion vectors* hold -- 1/4, 1/3, 1/2, 2/3, Full, or Auto, the default, as
    fine as the finest step that runs asks for: for the stabilizer its working picture divided by
    1, 2 or 4 by its height, 960x540 for a 1080p film. At 2/3 a flow pixel covers one and a half
@@ -478,7 +478,7 @@ giving the network its cleaned vectors — and each of its redraws shows, bit fo
 picture showed. The same check puts the flow frame itself against the box computed on the CPU,
 at a whole factor and at 2/3: within one step of 8 bits on every flow pixel, which is rounding.
 
-Cost on the RTX 4060 at each *Optical Flow resolution* (`--tstabbench`, GPU time per
+Cost on the RTX 4060 at each *Motion vectors resolution* (`--tstabbench`, GPU time per
 picture, a moving picture, the flow's size after it): Optical Flow with its passes and the
 stabilizer together, and in brackets the same without the network's cleaned vectors. Measured
 on 21 November 2026, when 2/3 was added:
@@ -2692,7 +2692,7 @@ Two boxes of the Presentation tab's *Frame Pacing Workarounds* say where they go
   within 12.5 ms of its time in a 3:2 cadence, against 8.3 ms where they fall, and within 17 ms at
   29.97 and 59.94; at a film's own rate the step was already kept to three quarters of a refresh,
   and the repeat or the picture left out that the drift owes waits for a cut within it.
-- and **Otherwise, show an interpolated frame** (*on a cut, else made*): the same, and a slip
+- and **Otherwise, show an interpolated frame (EchoFG)** (*on a cut, else made*): the same, and a slip
   that no cut came in time for shows a picture made between the two, by EchoFG (below), on the
   refresh it adds. A picture left out at a film's own rate stays one.
 
@@ -3003,7 +3003,7 @@ comes with that of what was drawn meanwhile, 12 to 16 ms for the 11.7 of the tab
 **VFG's own motion** is measured on 540 lines. Its runtime has a setting for that which its
 documentation says nothing of, two variables of the environment it reads as it loads its model and
 as it makes each picture (`FGX_FLOW_RESOLUTION` for the low model, `FGX_LARGE_FLOW_RESOLUTION` for
-the medium one), and *Optical Flow resolution* sets them for as long as VFG is held: the film's
+the medium one), and *Motion vectors resolution* sets them for as long as VFG is held: the film's
 picture at that fraction, 540 lines at Auto. The high model has one size. On the film of the bench,
 one picture in two (`dlssnr_harness --tfggen`, the variables set; `--tfgport` checks that the
 filter's own code changes it in one process and that its own comes back to the bit):
@@ -3115,7 +3115,7 @@ same two now.
 own. The frame generation then stands aside: no motion is measured for it, no picture kept, no
 model loaded, no sample asked for earlier, and the statistics' *Frame gen* line says *nothing to
 make* with the two rates. A hiccup owed there -- the target 24 and a 23.976 fps film, one every
-42 s -- is interpolated too, as *Otherwise, show an interpolated frame* does it, whatever the
+42 s -- is interpolated too, as *Otherwise, show an interpolated frame (EchoFG)* does it, whatever the
 Presentation tab's two boxes say.
 
 **Some frames wait in the swap chain.** The pictures made between two drawn ones need the second
@@ -3211,12 +3211,13 @@ drawings of the one measurement, never two measurements. `--tmotionshare` counts
 picture.
 
 **The Motion vectors group**, on the Frame generation tab, holds what decides that measurement for
-every step at once: *Optical Flow resolution*, which was DLSS 5 NR's own until then and is now a
+every step at once: *Motion vectors resolution*, which was DLSS 5 NR's own until then and is now a
 fraction of the film's picture; *Given to DLSS*, the vectors DLSS 5 NR's network, DLSS SR and the
 DLAA after scaling take, cleaned or raw (raw ones leave the picture on a cut as the cleaned ones
 do, through `ps_motion_view.hlsl`); and *EchoFG stands on*, the frame generation's and the hiccups'
 made pictures. The stabilizer always takes the raw vectors, and VFG none: it measures its own, at
-*Optical Flow resolution* too.
+*Motion vectors resolution* too. So does EchoStorm, where EchoFG stands on it (*EchoStorm's
+size*, below).
 
 What else the motion could be was measured before the list was made (`dlssnr_harness --tfgmotion
 --fgvariants`, RTX 4060, the film of *Frame generation* one picture in two and in four, EchoFG
@@ -3243,6 +3244,31 @@ it was better than the cleaned vectors it was then built on, which is what it wa
 against there. The blur DLSS SR's flow frame takes changes a picture made by 0.02 dB at most,
 so the measurement keeps it whenever DLSS SR or the DLAA runs.
 
+### EchoStorm's size
+
+Where EchoFG stands on EchoStorm, the frame maker measures the pair itself, at the size of the
+pictures it makes or at half or a quarter of it (`CEchoFlow::SetAnalysisScale`), and *Motion vectors
+resolution* chooses which: the one that has at least the lines asked for of the film's picture. A
+1920x800 film on a 4K screen has its pictures made at 3840x1600: Full gives EchoStorm half size,
+1920x800, and 1/2 a quarter. At Auto EchoStorm keeps its own rule, the pictures' size up to 2560
+pixels wide and half of it above, as MPC-NeuralRenderer has it, and Optical Flow its own, about 540
+lines. The frame generation's pictures and the hiccups' interpolated frames take the same. The
+*Motion* step says the size: `EchoStorm 1920x800 on the pair, for EchoFG`.
+
+What each size is worth (`dlssnr_harness --tfgmotion --fgechoscale`: the film one picture in two,
+EchoFG making the picture between in the cells the filter gives it; the scenes whose motion is
+known for the error and the cost; RTX 4060, December 2026):
+
+| EchoStorm on the pair | Film 1080p | Film 4K | Error, scenes 1080p | Scenes 4K | GPU a pair, 1080p | 4K |
+|---|---|---|---|---|---|---|
+| the pictures' size | **38.18 dB** | 38.41 dB | 2.066 px | 5.644 px | 1.32 ms | 4.61 ms |
+| half | 38.16 dB | **38.44 dB** | **1.667 px** | **5.076 px** | 0.77 ms | 1.81 ms |
+| a quarter | 38.09 dB | 38.43 dB | 2.654 px | 5.288 px | 0.48 ms | 1.31 ms |
+
+The three are within 0.1 dB of one another on the film: the size changes what EchoStorm costs more
+than what EchoFG makes. At 4K the pictures' size costs two and a half times half of it and makes
+nothing better, which is the rule Auto keeps.
+
 ### Edge Aegis
 
 **Enable Edge Aegis**, under *EchoFG stands on*, is Veyra's: its FlowRefine and FlowFill
@@ -3251,7 +3277,8 @@ vector is refined along the edges by matching the two pictures again with the ve
 neighbours, checked against the vectors measured the other way round, and a pixel whose vector
 still matches badly or does not come back takes the vector of the nearest pixel of most alike
 colour that holds. Veyra runs it on Optical Flow's vectors; here it is offered on EchoStorm's,
-and is live only with *EchoFG stands on* at *EchoStorm*: the frame maker then measures the pair
+and is live only with *EchoFG stands on* at *EchoStorm*, for the frame generation's pictures and
+the hiccups' interpolated frames alike: the frame maker then measures the pair
 both ways, from nothing each time, and runs the two passes on the forward vectors. The bench's
 rows of it include the filter's shader, and `--tfgmotion` has `CEdgeAegis` give what they give
 to the bit on every picture of its scenes.
@@ -3470,10 +3497,10 @@ See *Frame generation*. Direct3D 11 and render ahead.
 | Pictures made by | Off | *Auto*: NVIDIA VFG where its runtime is installed and the GPU takes it, EchoFG elsewhere. *NVIDIA VFG*: VFG alone, nothing where it cannot run. *EchoFG*: on any card. With any of them on, the Presentation tab's two hiccup boxes are greyed: the hiccups are interpolated. Registry `FrameGen` |
 | VFG model | Medium | *Low*, *Medium*, *High*: NVIDIA VFG's model, with *Auto* or *NVIDIA VFG*; 64-bit only. On the film at 1080p, RTX 4060: 38.44 dB for 1.1 ms of GPU a picture, 38.85 for 4.4 ms, 38.93 for 31.6 ms. When the GPU has no time for it, the renderer takes the one below, then EchoFG, and the statistics say so. Registry `FrameGenVfgQuality` |
 | Target framerate | Screen's own | 24 to 240 fps: the screen is put in that rate as the film starts and back three seconds after it is closed, and every refresh has its picture; a display mode the player asks for meanwhile is given that rate instead. A screen without it: its slowest multiple, or left as it is. *Screen's own* leaves it alone. Registry `FrameGenTarget`, 0 for the screen's own |
-| Motion vectors: Optical Flow resolution | Auto | 1/4, 1/3, 1/2, 2/3, Full or Auto: the fraction of the film's picture Optical Flow measures the motion on, once a picture, for DLSS 5 NR, DLSS SR, the DLAA after scaling and EchoFG, and that NVIDIA VFG's low and medium models measure their own on. Auto is as fine as the finest of those that run asks for (*Optical Flow, once*), and VFG's 540 lines. Was DLSS 5 NR's own, on its working picture; the saved value is kept and means the film's picture now. Applies on the next picture. Registry `DlssNRFlowDivider` |
+| Motion vectors resolution | Auto | 1/4, 1/3, 1/2, 2/3, Full or Auto: the fraction of the film's picture Optical Flow measures the motion on, once a picture, for DLSS 5 NR, DLSS SR, the DLAA after scaling and EchoFG; that NVIDIA VFG's low and medium models measure their own on; and that EchoStorm takes on the pair EchoFG is given, at the pictures' size, half or a quarter, whichever has at least those lines (*EchoStorm's size*). Auto is as fine as the finest of those that run asks for (*Optical Flow, once*), VFG's 540 lines, and EchoStorm's own rule. Called *Optical Flow resolution* until December 2026. Was DLSS 5 NR's own, on its working picture; the saved value is kept and means the film's picture now. Applies on the next picture. Registry `DlssNRFlowDivider` |
 | Motion vectors: Given to DLSS | Cleaned | *Cleaned*: each block drawn to the picture's global motion within its noise, the moving ones steadied. *Raw*: Optical Flow as it comes, which made DLSS SR shimmer more (*DLSS Super Resolution*). For DLSS 5 NR's network, DLSS SR and the DLAA after scaling; both leave the picture on a cut for DLSS SR. Registry `MotionForDlss` |
 | Motion vectors: EchoFG stands on | Auto | *Auto*: Optical Flow raw where it runs, EchoStorm elsewhere. *Optical Flow, raw*, *Optical Flow, cleaned*, *EchoStorm*. For the frame generation's and the hiccups' made pictures; NVIDIA VFG measures its own. Registry `MotionForMade` |
-| Motion vectors: Enable Edge Aegis | off | Veyra's Edge Aegis on EchoStorm's vectors, live with *EchoFG stands on* at *EchoStorm*: the pair measured the other way round too, the vectors refined along the edges and filled where the two directions disagree. See *Edge Aegis*. Registry `MotionEdgeAegis` |
+| Motion vectors: Enable Edge Aegis | off | Veyra's Edge Aegis on EchoStorm's vectors, live with *EchoFG stands on* at *EchoStorm*, for the frame generation and the hiccups alike: the pair measured the other way round too, the vectors refined along the edges and filled where the two directions disagree. See *Edge Aegis*. Registry `MotionEdgeAegis` |
 | Motion vectors: Half resolution on 4K sources | on | Edge Aegis on a picture more than 2560 wide at half its size, the vectors brought back: better and three times cheaper there (*Edge Aegis*). Registry `MotionEdgeAegisHalf` |
 
 ### Presentation
@@ -3488,7 +3515,7 @@ See *Frame generation*. Direct3D 11 and render ahead.
 | Render ahead: a refresh chosen for each picture | on | See *Render ahead* and *A refresh chosen for every picture*. Gives every picture a refresh chosen in advance, and starts each early enough for it. Needs Direct3D 11, and the flip model for the first of the two. Registry `DlssRenderAhead` |
 | *Frame Pacing Workarounds*, greyed with render ahead off: | | |
 | Hide the 60Hz hiccup on scene changes | off | See *Cadence slips: on a scene cut, or a picture made between two*. The refresh a film at 23.976, 29.97 or 59.94 fps owes a screen at 60Hz every few seconds -- two pictures in a row held three refreshes at 23.976 -- waits for the next change of shot, where it is not seen. It runs only where such hiccups come often: 23.976, 29.97 and 59.94 fps at 60Hz (and 120 or 144Hz), 23.976 fps on a 24Hz mode and 24 fps on 23.976Hz; elsewhere nothing is copied or measured and the statistics have no *Hiccups* line. Registry `CadenceSlips` 1 |
-| Otherwise, show an interpolated frame | off | When no change of shot comes in time, the refresh added shows a frame EchoFG makes between the two pictures. Needs the box above, and Direct3D feature level 11_1. Registry `CadenceSlips` 2 |
+| Otherwise, show an interpolated frame (EchoFG) | off | When no change of shot comes in time, the refresh added shows a frame EchoFG makes between the two pictures, on the motion the Frame generation tab's *Motion vectors* give it, Edge Aegis and the resolution included. Needs the box above, and Direct3D feature level 11_1. Registry `CadenceSlips` 2 |
 | Windows 23Hz stutter: rebuild the swap chain | on | See *A swap chain that starts skipping flips*. A bug of Windows' graphics kernel, which after a while at 23.976Hz holds every picture to 1/23 s: the swap chain is rebuilt when pictures ready in time are shown late. Unticked, the stutter stays as Windows leaves it. Registry `SwapChainRenew` |
 | Show statistics | off | The statistics over the picture; Ctrl+J in MPC-HC |
 | Size | Fixed size | Whether the statistics keep their size or grow with the window |
@@ -3614,22 +3641,23 @@ steps work in.
 | Chroma | The chroma replacement: the shaders rebuild 4:2:0 or 4:2:2 colour with the Chroma upsampling method and hand the processor a 4:4:4 picture, a prescaler's time included |
 | Processor | The video processor converts the picture, its chroma too unless the step above took it. When it is the one resizing it does that in the same call, the step says `resizes`, and its time is the resizing's too: the Scaling step then has none of its own. RTX Video Super Resolution and RTX Video HDR run inside it and are in its time. The processor works on an engine of its own, which the timestamps around it once missed altogether -- 0.0 ms with Super Resolution and RTX Video HDR at 4K, of 21.6 for the picture; it is now timed from its call to its output being ready, 17.4 ms of 20.8 there |
 | Convert | The shaders convert the picture instead, with the chroma method named, a chroma prescaler's time included |
-| Motion | All the motion the chain stands on, on this one line: Optical Flow measured once for everything that wants it (*Optical Flow, once*), its size, who takes its vectors cleaned and who raw, and its time; and where the pictures made stand on motion of their own, NVIDIA VFG's and the lines it measures it on, or EchoStorm's measured on the pair EchoFG is given (and Edge Aegis when it runs). Those are measured as the pictures are made and are in their time, under *Frame gen* |
+| Motion | All the motion the chain stands on, on this one line: Optical Flow measured once for everything that wants it (*Optical Flow, once*), its size, who takes its vectors cleaned and who raw, and its time; and where the pictures made stand on motion of their own, NVIDIA VFG's and the lines it measures it on, or Optical Flow or EchoStorm measured on the pair EchoFG is given, with their size (and Edge Aegis when it runs). Those on the pair are measured as the first picture of a pair is made, timed apart from it, and their time is here: with the frame generation they are measured once a picture of the film, as the stage is, and counted in the total; for a hiccup's interpolated frame, once in a while, and `not in the total`. VFG's is in its own time, under *Frame gen* |
 | DLSS 5 NR | The network's tuning, or why it is not running. *working* is the reduction and the composition at a working size below the picture's; *stabilizer* the stabilizer, on the motion measured once (*Motion*). The network runs on a Direct3D 12 device of its own and is timed there, by timestamps on its queue |
 | Scaling | From what size to what size, and what does it, with all it costs: the processor's second turn after DLSS 5 NR, DLSS SR, or an mpv prescaler, each with the resize shader that finishes the job; under DLSS SR a *motion* line only when it was given no vectors, and why. `SuperResolution*` when the driver's Super Resolution runs, and `(No Super Resolution when chroma by shaders)` when it was asked for on a 4:4:4 picture. When the processor resized in its own step, a time here is only the resize shader copying the picture to its place -- a film with black bars, or one in a window -- and the line says `placed by the shaders`: 0.5 ms for a 2.39:1 film on a 4K screen, which is not Super Resolution's (that is in the processor's time). With *DLSS SR* ticked and not enlarging, a sub-line says why |
 | DLAA | *Apply DLAA after scaling*: DLSS's DLAA at the size the picture is shown at, its mode and preset; its vectors are on the *Motion* step. Before DLSS 5 NR after the upscaling, or after it with *Run it after DLSS 5 NR*. Asked for and not running, it says why |
 | Finish | What runs at the size the picture is shown at: a correction, the tone mapping, the sharpening and its level, the player's shaders, the dither |
-| Cadence | With *Hide the 60Hz hiccup on scene changes*: the picture copied out of the back buffer and measured for a scene change, every picture while a hiccup may come. Under it, *EchoFG* is the interpolated frame (*Otherwise, show an interpolated frame*): the median of its last five times on the GPU, each brought to the GPU's clock of the moment, which decides whether one is made, and not in the total, since it is made every few seconds and not for every picture |
-| Frame gen | With *Frame generation*: who makes the pictures (VFG and its model, the one left as too slow for this GPU, or EchoFG and why not VFG), the target, *every refresh* without one or *no N Hz mode* on a screen that has none for it, and what one picture made costs the GPU, not in the total; their motion is on the *Motion* step. Under it, how many were made; how many shown as the drawn picture nearer them, for a cut (`cuts`) and for want of time (`no time`); how many `skipped`, their refresh past already; and *screen*, the display mode the player asked for and was given the target's rate instead of. Where the film is on the screen against its time is *On screen*'s. On a screen no faster than the film, *nothing to make* and the two rates |
+| Cadence | With *Hide the 60Hz hiccup on scene changes*: the picture copied out of the back buffer and measured for a scene change, every picture while a hiccup may come. Under it, *EchoFG* is the interpolated frame (*Otherwise, show an interpolated frame (EchoFG)*): the median of its last five times on the GPU, each brought to the GPU's clock of the moment, and not in the total, since it is made every few seconds and not for every picture. The motion it stands on, where it is measured on the pair, is on the *Motion* step; the two together decide whether one is made |
+| Frame gen | With *Frame generation*: who makes the pictures (VFG and its model, the one left as too slow for this GPU, or EchoFG and why not VFG), the target, *every refresh* without one or *no N Hz mode* on a screen that has none for it, and what one picture made costs the GPU, not in the total; their motion is on the *Motion* step, and EchoFG's time here is the picture alone. Under it, how many were made; how many shown as the drawn picture nearer them, for a cut (`cuts`) and for want of time (`no time`); how many `skipped`, their refresh past already; and *screen*, the display mode the player asked for and was given the target's rate instead of. Where the film is on the screen against its time is *On screen*'s. On a screen no faster than the film, *nothing to make* and the two rates |
 
 Each time is the mean of the last 32 pictures, measured on the GPU with timestamps read back
 later, never waited for, and only while the statistics are shown. A step whose text does not
 fit before its time goes on under it, so that the column stays where it is. With the frame
 generation, **Total** says what the drawn picture costs and what the pictures made in a frame's
 time cost besides -- `7.9 drawn + 1.5 x 9.5 made, for a frame of 41.7 ms`, and 22.2 in the
-column: those are most of what the GPU does then. Each made picture is counted at what the first
-of an interval costs, the pair's motion with it for EchoFG: an upper bound, and what the frame
-generation itself reckons with. Otherwise it adds them up
+column: those are most of what the GPU does then. The motion EchoFG's pictures stand on is
+measured once a picture of the film, and is in the drawn picture's part with the *Motion* step;
+each made picture is counted at what the picture alone costs, the first of an interval's, an upper
+bound. What the frame generation reckons with is the two together. Otherwise it adds them up
 against how long a picture lasts: the first thing to look at when pictures come late. A chain
 whose total comes near the frame has no room left.
 
@@ -4003,7 +4031,7 @@ one, or a picture made for one (written on a line of its own, at its own time be
 and whether the slips' detector called it a cut; its cut columns hold that detector's measures
 when DLSS Super Resolution's own does not run. `pacing_report.py` counts the slips of a 3:2
 cadence and how each was taken. `MPCVR_CADENCE_NOCUT=1` traces what the detector says and takes
-no slip on it, so that every slip is forced and, with *Otherwise, show an interpolated frame*,
+no slip on it, so that every slip is forced and, with *Otherwise, show an interpolated frame (EchoFG)*,
 covered by one;
 `MPCVR_CADENCE_DUMP=<folder>` keeps the first six made pictures (see *Cadence slips*).
 

@@ -68,9 +68,10 @@ public:
 	~CFrameMaker() { Release(); }
 
 	// The source, and how Optical Flow runs when it is measured here on the pair (its size, the
-	// cleaning): taken at the next pair. The renderer's stage, when it gives the motion, was told
-	// the same.
-	void SetMotion(Source source, const CMotionStage::FlowSettings& pairFlow);
+	// cleaning), and EchoStorm (CEchoFlow::SetAnalysisScale: 1, 2 or 4; 0, half size on a picture
+	// more than 2560 wide): taken at the next pair. The renderer's stage, when it gives the
+	// motion, was told the same.
+	void SetMotion(Source source, const CMotionStage::FlowSettings& pairFlow, UINT echoScale = 0);
 	Source MotionSource() const { return m_source; }
 	// Edge Aegis (CEdgeAegis) on EchoStorm's vectors, where EchoStorm is the source asked for: the
 	// pair measured backward as well, and the forward vectors refined and filled against it; with
@@ -148,6 +149,11 @@ public:
 	// timed, guessed from the size. VFG's: a low one of the last nine, from its model's own
 	// warming up on (CVfgGenerator::WarmUp).
 	double MadeMs() const;
+	// The same, of its two parts, for the statistics: the motion measured here on the pair, which
+	// the first picture made of a pair has (-1 where the motion is not measured here: the stage's,
+	// VFG's own), and the picture made from it.
+	double PairMotionMs() const;
+	double SynthMs() const;
 	int TimedCount() const { return Times().count; }
 	bool TimingPending() const { return m_bTimingPending || m_bVfgTimed; }
 	// The GPU's pace: around work every picture has (the copy and the cut test), timed while
@@ -161,6 +167,7 @@ public:
 private:
 	bool EnsurePairMotion(ID3D11DeviceContext* pContext);
 	bool MeasurePair(ID3D11DeviceContext* pContext, UINT encoding);
+	void ForgetMotionTimes();
 	void StartVfg();
 	void StopVfgModel();
 	void StopVfg();
@@ -203,9 +210,14 @@ private:
 	bool m_bPairAegis = false;   // and run on the pair measured here
 	Source m_source = Source::OpticalFlow;
 	CMotionStage::FlowSettings m_pairFlow;
+	UINT m_echoScale = 0;
 	bool m_bReady = false;
 	bool m_bFailed = false;
 	Motion m_motion = Motion::None;      // what the last picture made stood on
+	// The same for the statistics, kept across a Reset: a hiccup's frame is made once in a while,
+	// and a seek left the Motion step empty until the next. Forgotten when the motion asked for
+	// changes, and its times with it.
+	Motion m_shownMotion = Motion::None;
 	Motion m_pairMotion = Motion::None;  // what was measured here on the pair
 	// The renderer's objects, for Optical Flow on the pair made anew; they outlive this one's.
 	ID3D11InputLayout*  m_pInputLayout   = nullptr;
@@ -214,19 +226,25 @@ private:
 	ID3D11SamplerState* m_pSamplerLinear = nullptr;
 
 	CComPtr<ID3D11Query> m_pTiming[3];   // disjoint, before the making, after it
+	CComPtr<ID3D11Query> m_pTimingPair;  // between the motion measured on the pair and the picture
 	bool m_bTimingPending = false;
+	bool m_bTimedPair = false;           // the picture timed measured the pair's motion
 	// The last times of one generator.
 	struct MadeTimes {
 		static constexpr int kMost = 9;
 		float ms[kMost] = {};
+		float motion[kMost] = {};        // the motion measured on the pair, in ms[i]; -1, none
 		float probe[kMost] = {};         // the probe when ms[i] was timed; 0, none
 		int count = 0, next = 0;
-		void Add(double time, double probeMs, int most);
+		void Add(double time, double probeMs, int most, double motionMs = -1.0);
 		void Clear() { count = next = 0; }
 	};
 	static constexpr int kEchoTimes = 5;
 	MadeTimes m_echoTimes, m_vfgTimes;
 	const MadeTimes& Times() const { return MakesVfg() ? m_vfgTimes : m_echoTimes; }
+	enum class Part { All, Motion, Synthesis };
+	// A part of the last times, each brought to the GPU's pace now; -1 with none.
+	double Median(Part part) const;
 	CComPtr<ID3D11Query> m_pProbe[3];    // disjoint, before the copy, after the cut test
 	bool m_bProbePending = false;
 	bool m_bProbeOpen = false;

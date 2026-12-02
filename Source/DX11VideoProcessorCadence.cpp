@@ -271,20 +271,27 @@ void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 	}
 	// What EchoFG's pictures stand on, and how Optical Flow runs when the frame maker measures
 	// the pair itself: as the stage would, the film's picture's fraction brought to the pair.
+	// EchoStorm's the same way, at the one of its sizes -- the pair's, half or a quarter of it --
+	// that has at least the lines asked for. At Auto each keeps its own: Optical Flow about 540
+	// lines of the pair, EchoStorm the pair's size up to 2560 wide and half of it above.
+	// This is the cadence slips' interpolated frame's as much as the frame generation's.
 	{
 		const CFrameMaker::Source source = m_iMotionMade == MOTION_MADE_Cleaned ? CFrameMaker::Source::Cleaned
 			: m_iMotionMade == MOTION_MADE_EchoStorm ? CFrameMaker::Source::EchoStorm : CFrameMaker::Source::OpticalFlow;
 		CMotionStage::FlowSettings flow = source == CFrameMaker::Source::Cleaned ? CDlssStabilizer::ForDlssSR() : CMotionStage::FlowSettings();
 		const float divider = MotionDivider();
 		const int filmH = m_srcRect.Height();
+		UINT echoScale = 0;
 		if (divider > 0 && filmH > 0) {
-			float f = std::clamp((float)h * divider / (float)filmH, 1.0f, 4.0f);
+			const float asked = (float)h * divider / (float)filmH;   // the pair's lines a line asked for
+			float f = std::clamp(asked, 1.0f, 4.0f);
 			if (std::abs(f - std::round(f)) < 1e-4f) {
 				f = std::round(f);
 			}
 			flow.flowFactor = f;
+			echoScale = asked >= 4.0f - 1e-4f ? 4 : asked >= 2.0f - 1e-4f ? 2 : 1;
 		}
-		m_FrameMaker.SetMotion(source, flow);
+		m_FrameMaker.SetMotion(source, flow, echoScale);
 		m_FrameMaker.SetEdgeAegis(m_bMotionEdgeAegis, m_bMotionEdgeAegisHalf);
 		// VFG's own, of the film's picture as well: its 540 lines at Auto.
 		m_FrameMaker.SetVfgFlow(divider > 0 && filmH > 0 ? (UINT)std::lround((float)filmH / divider) : 0);

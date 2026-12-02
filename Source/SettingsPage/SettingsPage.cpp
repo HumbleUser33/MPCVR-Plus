@@ -418,18 +418,23 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"Motion vectors set.\n"
 		"100 is recommended. 0 turns the stabilizer off; the network keeps its motion vectors." },
 	{ IDC_SLIDER10,
-		L"Resolution at which NVIDIA Optical Flow measures the motion, once a picture, for every "
-		"step that follows it: DLSS 5 NR (its network and its stabilizer), DLSS Super Resolution, "
-		"the DLAA after scaling and EchoFG; and at which NVIDIA VFG measures its own. 1/4, 1/3, 1/2 "
-		"or 2/3 of the film's picture, or Full size.\n"
-		"Auto, the default, gives each what it was tuned with: about 540 lines, half size for a "
-		"1080p film, a quarter for a 4K one. Full size costs about twice as much at 1080p and six "
+		L"Resolution at which the motion is measured: by NVIDIA Optical Flow, once a picture, for "
+		"every step that follows it -- DLSS 5 NR (its network and its stabilizer), DLSS Super "
+		"Resolution, the DLAA after scaling and EchoFG; by NVIDIA VFG, its own; and by EchoStorm, on "
+		"the two pictures EchoFG makes one between. 1/4, 1/3, 1/2 or 2/3 of the film's picture, or "
+		"Full size.\n"
+		"Auto, the default, gives each what it was tuned with: Optical Flow about 540 lines, half "
+		"size for a 1080p film, a quarter for a 4K one. Full size costs about twice as much at 1080p and six "
 		"times at 4K, and measured at most 0.1 dB better for EchoFG on a film and no better for "
 		"DLSS Super Resolution.\n"
 		"NVIDIA VFG has 540 lines at Auto. On a film at 1080p its medium model made 38.3 dB on 270 "
 		"lines for 1.9 ms of GPU a picture, 38.6 on 360 for 2.4, 38.85 on 540 for 4.5 and 38.9 on "
 		"1080 for 14; its low model 37.9 for 0.8, 38.1 for 0.9, 38.4 for 1.2 and 38.6 for 3.5. Its "
-		"high model has one size." },
+		"high model has one size.\n"
+		"EchoStorm works at the size of the pictures made, half of it or a quarter, whichever has at "
+		"least the lines asked for; at Auto the pictures' size up to 2560 pixels wide and half above. "
+		"On a film EchoFG made 38.18, 38.16 and 38.09 dB at the three at 1080p, for 1.3, 0.8 and 0.5 "
+		"ms a pair; at 4K 38.41, 38.44 and 38.43, for 4.6, 1.8 and 1.3 ms." },
 	{ IDC_MOTION_DLSS,
 		L"The motion vectors DLSS 5 NR's network, DLSS Super Resolution and the DLAA after scaling "
 		"are given.\n"
@@ -450,7 +455,8 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 	{ IDC_MOTION_EDGE_AEGIS,
 		L"Veyra's Edge Aegis, on EchoStorm's vectors: each one refined along the edges by matching "
 		"the two pictures again, checked against the vectors EchoStorm measures the other way round, "
-		"and filled from its neighbours where it still does not hold.\n"
+		"and filled from its neighbours where it still does not hold. For the frame generation and "
+		"the 60Hz hiccups alike.\n"
 		"On scenes whose motion is known it brought EchoStorm's error from 2.07 to 1.86 pixels. On a "
 		"film EchoFG made 38.12 dB with it and 38.18 without at 1080p. It costs EchoStorm once more, "
 		"backward, and 1.5 ms at 1080p on an RTX 4060. Off is recommended." },
@@ -674,7 +680,9 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"once an hour or so goes where it falls." },
 	{ IDC_CADENCE_MADE,
 		L"When no change of shot comes in time, the hiccup's extra refresh shows a frame "
-		"interpolated between the two pictures (EchoFG) instead of holding one.\n"
+		"interpolated between the two pictures (EchoFG) instead of holding one, on the motion the "
+		"Frame generation tab's Motion vectors give it: what EchoFG stands on, Edge Aegis and the "
+		"resolution.\n"
 		"It costs the GPU about as much as a picture, once every few seconds, and asks for each "
 		"picture earlier while it waits. A frame not ready in time falls back to the plain hiccup. "
 		"Needs Direct3D feature level 11_1." },

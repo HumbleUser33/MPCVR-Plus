@@ -239,6 +239,24 @@ and as well as none on the film (`--tfgmotion --fgea`): 38.36 dB, the edges 39.0
 4.410 px against 4.745 and 5.076; 2.1 ms for the passes against 6.1. On by default with it, the
 filter's "Half resolution on 4K sources".
 
+### EchoStorm's size on the pair (2 December 2026)
+
+EchoStorm analyses a picture at its size, at half of it or at a quarter; the filter took half above
+2560 pixels wide, as MPC-NeuralRenderer does, and the picture's size below. Measured at each, the
+pair from nothing as the frame maker measures it (`--tfgmotion --fgechoscale` for the film, one
+picture in two, EchoFG in the filter's cells: 2 pixels at 1080p, 4 at 4K; the scenes for the error
+and the cost):
+
+| EchoStorm on the pair | Film 1080p x2 | Film 4K x2 | Error, 1080p scenes | 4K scenes | GPU a pair 1080p | 4K |
+|---|---|---|---|---|---|---|
+| the picture's size | **38.18** | 38.41 | 2.066 px | 5.644 px | 1.32 ms | 4.61 ms |
+| half | 38.16 | **38.44** | **1.667 px** | **5.076 px** | 0.77 ms | 1.81 ms |
+| a quarter | 38.09 | 38.43 | 2.654 px | 5.288 px | 0.48 ms | 1.31 ms |
+
+Within 0.1 dB on the film at every size; at 4K the picture's size costs 2.5 times half of it for
+nothing. The filter's Motion vectors resolution now sets it, the size that has at least the lines
+asked for, and keeps that rule at Auto.
+
 ### HDR (PQ, 1080p x2, PSNR of the 10-bit codes)
 
 | Generator | Whole | GPU |
@@ -282,12 +300,16 @@ motion measured before the enlargement and scaled up: the last column, which los
 | DLSS FG | Direct3D 12 | nvngx_dlssg.dll (NVIDIA) | no: beside the filter |
 | ANR FG | Direct3D 12 (Vulkan inside) | Apex Compute, no licence published | no: bench only |
 | FSR 3.1 FG | Direct3D 12 | AMD signed DLLs (MIT SDK) | yes, the signed DLLs |
-| XeSS-FG | Direct3D 12, presents itself | Intel signed DLLs | yes; not measured here (no picture to read) |
+| XeSS-FG | Direct3D 12, presents itself | Intel signed DLLs | no: left out (below) |
 | FRUC | Direct3D 11 + CUDA, 8-bit | Optical Flow SDK | out |
+
+**XeSS-FG was left out**, at the maintainer's word (2 December 2026). It presents through a swap
+chain of its own and hands no picture back, so that the bench has nothing to measure; it makes
+the same number of pictures between every two (`xefgSwapChainSetNumInterpolatedFrames`), and the
+RTX 4060 takes one; and on the frame generation branch, where it was built in as the last step,
+its pacer left out one picture of each pair on NVIDIA, which one depending on the phase.
 
 ## Not measured yet
 
-- **XeSS-FG**: it presents through its own swap chain and hands no picture back; its cadence on
-  this card is what was unsolved, and it is measured at the integration, on the screen.
 - **AMD's FidelityFX optical flow** as a source: it needs the FidelityFX SDK 1.1.4 (471 MB) built.
 - **DLSS FG in HDR**, refused in the bench (above).

@@ -1175,7 +1175,7 @@ int wmain(int argc, wchar_t** argv)
 	const bool temporalCadence = hasArg(L"--tcadence");         // the cadence slips' schedule, simulated
 	const bool temporalCadenceMade = hasArg(L"--tcadencemade"); // the picture made for a forced slip
 	const bool temporalEchoPerf = hasArg(L"--techoperf");       // EchoFG's cost, pass by pass, against EchoStorm's own
-	const bool temporalFgMotion = hasArg(L"--tfgmotion");       // every source of motion for frame generation, against the truth; --fgvariants: Optical Flow run otherwise; --fgfilmonly, --fgscenesonly: half of it; --fgea: Edge Aegis on the 4K film
+	const bool temporalFgMotion = hasArg(L"--tfgmotion");       // every source of motion for frame generation, against the truth; --fgvariants: Optical Flow run otherwise; --fgfilmonly, --fgscenesonly: half of it; --fgea: Edge Aegis on the 4K film; --fgechoscale: EchoStorm's analysis scales on the film
 	const bool temporalFgGen = hasArg(L"--tfggen");             // every frame generator on a film, against the truth
 	const bool temporalMotionShare = hasArg(L"--tmotionshare"); // the motion measured once for everyone, against each one's own
 	const bool temporalFgPort = hasArg(L"--tfgport");           // the filter's NVIDIA VFG against the bench's
@@ -1281,7 +1281,7 @@ int wmain(int argc, wchar_t** argv)
 			: temporalCadenceMade ? temporal::RunCadenceMade(dev, ctx, temporalImage.c_str())
 			: temporalEchoPerf ? temporal::RunEchoPerf(dev, ctx, temporalImage.c_str(), echoRuns, echoTriplet.c_str(), hasArg(L"--hdr"))
 			: temporalFgMotion ? (hasArg(L"--fgvariants") ? temporal::RunFgVariants(dev, ctx, hasArg(L"--fgfilmonly"))
-				: temporal::RunFgMotion(dev, ctx, hasArg(L"--fgfilmonly"), hasArg(L"--fgscenesonly"), hasArg(L"--fgea")))
+				: temporal::RunFgMotion(dev, ctx, hasArg(L"--fgfilmonly"), hasArg(L"--fgscenesonly"), hasArg(L"--fgea"), hasArg(L"--fgechoscale")))
 			: temporalMotionShare ? temporal::RunMotionShare(dev, ctx)
 			: temporalFgPort ? temporal::RunFgPort(dev, ctx)
 			: temporalFgGen ? temporal::RunFgGen(dev, ctx, fgGens, fgSize, fgStep, fgSource, (unsigned)fgVfgMode, fgSave, fgAt, hasArg(L"--fghdr"), fgMotionAt)

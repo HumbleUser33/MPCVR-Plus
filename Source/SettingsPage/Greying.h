@@ -73,7 +73,7 @@ struct Greying {
 	bool bMotionMade;        // what EchoFG's pictures stand on, and its label
 	bool bMotionEdgeAegis;   // Edge Aegis on EchoStorm's vectors
 	bool bMotionEdgeAegisHalf;   // and its half resolution on 4K pictures
-	bool bMotionResolution;  // Optical Flow's resolution, its label and value
+	bool bMotionResolution;  // the motion vectors' resolution, its label and value
 };
 
 inline Greying GreyingFor(const Settings_t& s, bool bWin8, bool bWin10, bool bDoViNow)
@@ -156,8 +156,9 @@ inline Greying GreyingFor(const Settings_t& s, bool bWin8, bool bWin10, bool bDo
 
 	// The motion vectors, measured once for all who take them (MeasureMotion): DLSS's with any
 	// DLSS step asked for; EchoFG's where EchoFG may make pictures -- the frame generation
-	// unless NVIDIA VFG alone is asked for, or with it off the hiccups' made pictures. Optical
-	// Flow's resolution with either, and with VFG, which measures its own motion at it too.
+	// unless NVIDIA VFG alone is asked for, or with it off the hiccups' made pictures, Edge Aegis
+	// and EchoStorm's size included. The resolution with either, and with VFG, which measures its
+	// own motion at it too.
 	g.bMotionDlss = s.bUseD3D11 && (s.bDlssNR || s.bDlssSR || s.bDlaaAfterScaling);
 	g.bMotionMade = bRenderAhead && (s.iFrameGen == FRAMEGEN_Auto || s.iFrameGen == FRAMEGEN_EchoFG
 		|| (s.iFrameGen == FRAMEGEN_Off && s.iCadenceSlips == CADENCE_SLIPS_OnCutOrMade));

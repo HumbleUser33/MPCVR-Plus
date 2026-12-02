@@ -210,21 +210,42 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 	// pair -- that too, measured as they are made and in their time. It was said on the frame
 	// generation's line, and under DLSS SR and the DLAA after scaling once more, so that what
 	// the chain measured was in three places and VFG's was in none.
+	//
+	// The motion measured on the pair is timed apart from the picture made from it
+	// (CFrameMaker::PairMotionMs), and its time is here. With the frame generation it is measured
+	// once a picture of the film, as the stage is, and counted in the total; for a cadence slip,
+	// once in a while, and not counted, as the interpolated frame is not.
 	{
 		std::wstring text;
-		double ms = -1;
+		double ms = -1;        // shown
+		double counted = -1;   // of it, in the total
 		if (m_MotionStage.IsCreated() && !m_strMotion.empty()) {
 			text = m_strMotion;
-			ms = Ms(CGpuStageTimes::Motion);
+			ms = counted = Ms(CGpuStageTimes::Motion);
 		}
-		if ((FgEvery() > 0 || CadenceSlips() == CADENCE_SLIPS_OnCutOrMade) && m_FrameMaker.Ready()) {
+		const bool bFG = FgEvery() > 0;
+		if ((bFG || CadenceSlips() == CADENCE_SLIPS_OnCutOrMade) && m_FrameMaker.Ready()) {
 			if (const std::wstring made = m_FrameMaker.MotionText(); !made.empty()) {
 				text += text.empty() ? L"" : L"; ";
 				text += made;
+				if (const double pairMs = m_FrameMaker.PairMotionMs(); pairMs >= 0) {
+					if (bFG) {
+						ms = counted = Sum(counted, pairMs);
+					} else if (ms < 0) {
+						ms = pairMs;
+						text += L", not in the total";
+					} else {
+						text += std::format(L", {:.1f} ms not in the total", pairMs);
+					}
+				}
 			}
 		}
 		if (!text.empty()) {
-			Step(L"Motion", text, ms);
+			Line(std::format(L"{} Motion", ++step), text, ms, false);
+			if (counted >= 0) {
+				total += counted;
+				bTimed = true;
+			}
 		}
 	}
 
@@ -440,7 +461,9 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 	// slip may come, and the interpolated frame made for one no scene change came in time
 	// for. That one is made every few seconds and not for every picture: its time is
 	// EchoFG's own, timed on the GPU and brought to the GPU's pace of the moment (the median
-	// of the last five, which decides whether one is made), and is not in the total.
+	// of the last five), and is not in the total. The motion it stands on, where it was
+	// measured on the pair, is on the Motion step; what decides whether one is made is the
+	// two together (CFrameMaker::MadeMs).
 	const int cadenceSlips = CadenceSlips();
 	if (cadenceSlips != CADENCE_SLIPS_Off && (m_PresentSchedule.SlipsPlaced() || Ms(CGpuStageTimes::Cadence) >= 0)) {
 		Step(L"Cadence", L"picture copied, scene change detector", Ms(CGpuStageTimes::Cadence));
@@ -453,7 +476,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 				text = L"interpolated frame, not timed yet";
 			} else {
 				text = std::format(L"interpolated frame {}x{}, not in the total", m_FrameMaker.Width(), m_FrameMaker.Height());
-				ms = m_FrameMaker.MadeMs();
+				ms = m_FrameMaker.SynthMs();
 			}
 			// Asked for VFG: EchoFG until its model is loaded, and for good where it cannot be.
 			const bool bVfg = m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg && m_FrameMaker.VfgReady();
@@ -466,7 +489,8 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 	}
 
 	// The frame generation: who makes the pictures and what one costs the GPU (made once for
-	// several refreshes, not in the total), the rate held, and what could not be made.
+	// several refreshes, not in the total), the rate held, and what could not be made. EchoFG's
+	// is the picture alone: the motion measured on the pair for it is on the Motion step.
 	if (const int every = FgEvery(); every > 0) {
 		std::wstring who;
 		if (m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg && m_FrameMaker.VfgReady()) {
@@ -486,7 +510,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 			: screen.bNone ? std::format(L"no {} Hz mode, every refresh", screen.target)
 			: every == 1 ? std::format(L"target {}", screen.target)
 			: std::format(L"target {}, {:.0f} Hz: every {}", screen.target, hz, every);
-		Line(L"  Frame gen", std::format(L"{}, {}", who, rate), m_FrameMaker.TimedCount() ? m_FrameMaker.MadeMs() : -1.0, false);
+		Line(L"  Frame gen", std::format(L"{}, {}", who, rate), m_FrameMaker.TimedCount() ? m_FrameMaker.SynthMs() : -1.0, false);
 		Line(L"    pictures", std::format(L"{} made, {} cuts, {} no time, {} skipped",
 			m_PresentSchedule.FramesMade(), m_PresentSchedule.FramesAtCut(), m_PresentSchedule.FramesNotMade(), m_PresentSchedule.FramesLate()),
 			-1, false);
@@ -508,12 +532,14 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 	// frame's time as well -- as many as it has refreshes but one, each at what one costs now --
 	// which the drawn picture's total left out, and which are most of what the GPU does then:
 	// 12.6 ms drawn and 1.5 pictures of 10.8 at 60 Hz read as a GPU with two thirds to spare.
+	// The motion EchoFG's pictures stand on is measured once a picture of the film, and is in the
+	// drawn picture's part with the Motion step; each made picture is the picture alone.
 	const double frameMs = m_pFilter->m_FrameStats.GetAverageFrameDuration() / 10000.0 / (m_bDoubleFrames ? 2 : 1);
 	if (bTimed) {
 		const int every = FgEvery();
 		const double made = every > 0 && m_dRefreshPeriodMs > 0 && frameMs > 0 ? frameMs / (m_dRefreshPeriodMs * every) - 1.0 : 0.0;
 		if (made > 0.0 && m_FrameMaker.TimedCount() > 0) {
-			const double madeMs = m_FrameMaker.MadeMs();
+			const double madeMs = m_FrameMaker.SynthMs();
 			Line(L"  Total", std::format(L"{:.1f} drawn + {:.1f} x {:.1f} made, for a frame of {:.1f} ms", total, made, madeMs, frameMs),
 				total + made * madeMs, false);
 		} else {

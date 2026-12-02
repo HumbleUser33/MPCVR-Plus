@@ -58,6 +58,8 @@ public:
 	ID3D11Texture2D* Estimate() const { return m_motion.pTex; }
 	const std::wstring& Status() const { return m_status; }
 	UINT AnalysisScale() const { return m_scale; }
+	UINT AnalysisWidth() const { return m_lw[0]; }
+	UINT AnalysisHeight() const { return m_lh[0]; }
 
 	// For the harness's profile: called around each pass's dispatch, with the pass's index
 	// (Luma .. FixApply below); null in the filter.
