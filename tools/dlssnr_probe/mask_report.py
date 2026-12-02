@@ -10,10 +10,26 @@ that is not a measurement changes, the same way in every report, so two reports 
 row for row."""
 import os
 import re
+import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
+
+
+def main_folder():
+    # A battery run in a worktree still names the repository's main folder: battery.ps1 loads
+    # the DLSS DLLs from there, and the reference of 2 December 2026 went in with 50 such lines.
+    # The main folder is the one whose .git the worktree shares.
+    try:
+        common = subprocess.run(["git", "-C", REPO, "rev-parse", "--path-format=absolute",
+                                 "--git-common-dir"], capture_output=True, text=True).stdout.strip()
+    except OSError:
+        return None
+    if os.path.basename(common.rstrip("/\\")).lower() != ".git":
+        return None
+    folder = os.path.normpath(os.path.dirname(common.rstrip("/\\")))
+    return None if os.path.normcase(folder) == os.path.normcase(os.path.normpath(REPO)) else folder
 
 
 def variants(path):
@@ -31,6 +47,10 @@ def variants(path):
 
 def mask(data):
     rules = [(REPO, b"<repo>")]
+    main = main_folder()
+    if main:
+        # After the worktree, which lies inside it: the same <repo> then, wherever the run was.
+        rules.append((main, b"<repo>"))
     profile = os.environ.get("USERPROFILE")
     if profile:
         rules.append((profile, b"%USERPROFILE%"))
