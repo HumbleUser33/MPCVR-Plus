@@ -285,6 +285,7 @@ void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 			flow.flowFactor = f;
 		}
 		m_FrameMaker.SetMotion(source, flow);
+		m_FrameMaker.SetEdgeAegis(m_bMotionEdgeAegis);
 		// VFG's own, of the film's picture as well: its 540 lines at Auto.
 		m_FrameMaker.SetVfgFlow(divider > 0 && filmH > 0 ? (UINT)std::lround((float)filmH / divider) : 0);
 	}
@@ -527,6 +528,32 @@ bool CDX11VideoProcessor::FgPresentHeld(CComPtr<ID3D11Texture2D>& pBackBuffer, c
 // picture made composed already; what is stepped down to settles again before it is judged.
 void CDX11VideoProcessor::FgJudge()
 {
+	// A change of the screen's mode -- the target changed while a film plays, the player's own
+	// mode, HDR switched on -- holds the presentation for a moment, and the schedule then learns the
+	// refreshes and the depth of the queue again: in the MPC-HC copy, VFG's low model with the
+	// target changed from 60 to 120 had two seconds with a fifth of the frames and two fifths of the
+	// pictures made missing, on a GPU that kept up with it at 120 before and after. What comes short
+	// meanwhile is the screen's, not the GPU's: nothing is counted until kFgSettleMs after a mode
+	// change, or after the refresh was seen to change by whatever changed it. A model's own time
+	// still says at once that it is far too slow -- by half as much again until nine are in: the low
+	// model's GPU time would have to be stretched 4.7 to 12.6 times for that at 120 to 60 Hz, and a
+	// mode change holds the presentation, not the GPU's work. Asked for nine of its times first, the
+	// high model made no picture for six seconds at 60 Hz before it was given up, timed once meanwhile.
+	const ULONGLONG nowMs = GetTickCount64();
+	if (m_fgJudgedPeriodMs > 0 && m_dRefreshPeriodMs != m_fgJudgedPeriodMs) {
+		m_fgJudgeFromMs = nowMs + kFgSettleMs;
+	}
+	m_fgJudgedPeriodMs = m_dRefreshPeriodMs;
+	if (ScreenRate::SinceChange() < kFgSettleMs || nowMs < m_fgJudgeFromMs) {
+		if (!m_bFgJudgeHeld && m_PacingTrace.Enabled()) {
+			m_PacingTrace.Note(std::format(L"frame generation: the screen's mode changes, nothing counted for {:.0f} s",
+				kFgSettleMs / 1000.0));
+		}
+		m_bFgJudgeHeld = true;
+		m_fgWarm = m_fgPlanned = m_fgShort = 0;
+	} else {
+		m_bFgJudgeHeld = false;
+	}
 	if (!m_FrameMaker.MakesVfg()) {
 		return;
 	}

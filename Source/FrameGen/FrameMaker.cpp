@@ -97,6 +97,16 @@ const wchar_t* CFrameMaker::ModeName(const unsigned mode)
 	return mode == CVfgGenerator::Low ? L"low" : mode == CVfgGenerator::High ? L"high" : L"medium";
 }
 
+void CFrameMaker::SetEdgeAegis(const bool bOn)
+{
+	if (bOn == m_bEdgeAegis) {
+		return;
+	}
+	m_bEdgeAegis = bOn;
+	m_measuredPair = 0;   // measured again at the next pair
+	m_pairMotion = Motion::None;
+}
+
 void CFrameMaker::SetMotion(const Source source, const CMotionStage::FlowSettings& pairFlow)
 {
 	if (source == m_source && pairFlow == m_pairFlow) {
@@ -114,12 +124,17 @@ std::wstring CFrameMaker::MotionText() const
 {
 	const bool bCleaned = m_source == Source::Cleaned;
 	switch (m_motion) {
-	case Motion::Stage:       return bCleaned ? L"Optical Flow cleaned, shared" : L"Optical Flow raw, shared";
-	case Motion::OpticalFlow: return bCleaned ? L"Optical Flow cleaned, on the pair" : L"Optical Flow raw, on the pair";
-	case Motion::EchoStorm:   return L"EchoStorm's motion";
-	case Motion::Vfg:         return L"its own";
-	default:                  return L"none yet";
+	case Motion::OpticalFlow: return bCleaned ? L"Optical Flow on the pair, cleaned, for EchoFG" : L"Optical Flow on the pair, raw, for EchoFG";
+	case Motion::EchoStorm:   return m_bPairAegis ? L"EchoStorm on the pair and Edge Aegis, for EchoFG" : L"EchoStorm on the pair, for EchoFG";
+	case Motion::Vfg:         return m_vfgMode < CVfgGenerator::High ? std::format(L"NVIDIA VFG's own, on {} lines", VfgMotionLines())
+		: std::wstring(L"NVIDIA VFG's own");
+	default:                  return {};   // the stage's, which says so itself
 	}
+}
+
+UINT CFrameMaker::VfgMotionLines() const
+{
+	return std::min(m_vfgFlow ? m_vfgFlow : 540u, Height());
 }
 
 bool CFrameMaker::StepDown()
@@ -143,8 +158,7 @@ std::wstring CFrameMaker::VfgStatus() const
 	switch (m_vfgState.load()) {
 	case kVfgLoading: return L"loading its model";
 	case kVfgReady:   return std::wstring(ModeName(m_vfgMode))
-		+ (m_vfgMode != m_vfgAsked ? std::format(L" ({} is too slow here)", ModeName(m_vfgMode + 1)) : std::wstring())
-		+ (m_vfgFlow && m_vfgMode < CVfgGenerator::High ? std::format(L", motion on {} lines", std::min(m_vfgFlow, Height())) : std::wstring());
+		+ (m_vfgMode != m_vfgAsked ? std::format(L" ({} is too slow here)", ModeName(m_vfgMode + 1)) : std::wstring());
 	case kVfgFailed:  return m_Vfg.Status();
 	default:          return {};
 	}
@@ -230,6 +244,8 @@ void CFrameMaker::Release()
 	m_Synth.Release();
 	m_PairFlow.Release();
 	m_EchoFlow.Release();
+	m_EchoBack.Release();
+	m_Aegis.Release();
 	for (auto& t : m_pictures) {
 		t.Release();
 	}
@@ -262,9 +278,11 @@ void CFrameMaker::Reset()
 	m_bHaveBefore = false;
 	m_measuredPair = 0;
 	m_EchoFlow.Forget();
+	m_EchoBack.Forget();
 	m_PairFlow.Reset();
 	m_motion = Motion::None;
 	m_pairMotion = Motion::None;
+	m_bPairAegis = false;
 }
 
 bool CFrameMaker::Take(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, ID3D11Texture2D* pBackBuffer, const CRect& rect, bool& bStartedOver)
@@ -410,6 +428,18 @@ bool CFrameMaker::MeasurePair(ID3D11DeviceContext* pContext, const UINT encoding
 		m_EchoFlow.Prime(pContext, Before(), encoding, kWhiteNits);
 		m_EchoFlow.Measure(pContext, Last(), Before(), encoding, kWhiteNits);
 		m_pairMotion = Motion::EchoStorm;
+		// Edge Aegis, where EchoStorm is the source asked for: the pair the other way round for the
+		// vectors to be checked against, then the two passes. Where it cannot be had, the vectors
+		// as they are.
+		m_bPairAegis = false;
+		if (m_bEdgeAegis && m_source == Source::EchoStorm
+				&& m_EchoBack.Init(m_pDevice) && m_EchoBack.Ensure(m_pDevice, Width(), Height())
+				&& m_Aegis.Init(m_pDevice) && m_Aegis.Ensure(m_pDevice, Width(), Height())) {
+			m_EchoBack.Prime(pContext, Last(), encoding, kWhiteNits);
+			m_EchoBack.Measure(pContext, Before(), Last(), encoding, kWhiteNits);
+			m_Aegis.Run(pContext, Last(), Before(), m_EchoFlow.MotionView(), m_EchoBack.MotionView(), encoding, kWhiteNits);
+			m_bPairAegis = true;
+		}
 		return true;
 	}
 	return false;
@@ -449,7 +479,7 @@ bool CFrameMaker::Make(ID3D11DeviceContext* pContext, const float t, const int i
 		}
 		m_motion = m_pairMotion;
 		motion = m_motion == Motion::OpticalFlow ? m_PairFlow.VectorsView(0)
-			: m_motion == Motion::EchoStorm ? m_EchoFlow.MotionView() : nullptr;
+			: m_motion == Motion::EchoStorm ? (m_bPairAegis ? m_Aegis.MotionView() : m_EchoFlow.MotionView()) : nullptr;
 	}
 	const bool bMade = motion && m_Synth.Make(pContext, Before(), Last(), motion, m_madeUav[index], t,
 		encoding, kWhiteNits, kSoften, encoding == 0 ? kGrain : 0.0f);

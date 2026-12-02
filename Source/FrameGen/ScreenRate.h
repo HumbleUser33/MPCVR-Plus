@@ -82,4 +82,16 @@ public:
 	~OwnCall();
 };
 
+// A mode change under way while one of these lives, made around every call that goes through the
+// renderer's hook, the player's and ours. What the presentation does across one is the screen's
+// and not the GPU's: the frame generation does not judge its generator by it.
+class Changing {
+public:
+	Changing();
+	~Changing();
+};
+// Milliseconds since the last mode change ended: 0 while one is under way, ULLONG_MAX when there
+// was none.
+ULONGLONG SinceChange();
+
 } // namespace ScreenRate

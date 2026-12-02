@@ -71,6 +71,7 @@ struct Greying {
 	bool bCadenceSlips;      // the Presentation tab's two hiccup boxes
 	bool bMotionDlss;        // the vectors DLSS is given, and their label
 	bool bMotionMade;        // what EchoFG's pictures stand on, and its label
+	bool bMotionEdgeAegis;   // Edge Aegis on EchoStorm's vectors
 	bool bMotionResolution;  // Optical Flow's resolution, its label and value
 };
 
@@ -159,6 +160,9 @@ inline Greying GreyingFor(const Settings_t& s, bool bWin8, bool bWin10, bool bDo
 	g.bMotionDlss = s.bUseD3D11 && (s.bDlssNR || s.bDlssSR || s.bDlaaAfterScaling);
 	g.bMotionMade = bRenderAhead && (s.iFrameGen == FRAMEGEN_Auto || s.iFrameGen == FRAMEGEN_EchoFG
 		|| (s.iFrameGen == FRAMEGEN_Off && s.iCadenceSlips == CADENCE_SLIPS_OnCutOrMade));
+	// Edge Aegis is for EchoStorm's vectors, and is live with them asked for; Optical Flow's are
+	// taken as they are.
+	g.bMotionEdgeAegis = g.bMotionMade && s.iMotionMade == MOTION_MADE_EchoStorm;
 	g.bMotionResolution = g.bMotionDlss || g.bMotionMade || g.bFrameGenVfg;
 	return g;
 }

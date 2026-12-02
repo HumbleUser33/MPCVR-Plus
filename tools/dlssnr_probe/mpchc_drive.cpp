@@ -8,7 +8,7 @@
 // over the picture, waits past the player's two seconds and asks Windows whether a
 // pointer is showing.
 //
-//   mpchc_drive.exe <mpc-hc64.exe> <film> [--windowed] [--select A,B,...] [--combo ID]
+//   mpchc_drive.exe <mpc-hc64.exe> <film> [--windowed] [--select A,B,...] [--combo ID] [--before N] [--after N]
 //   mpchc_drive.exe <mpc-be64.exe> <film> --class MPC-BE --windowed --shots PREFIX
 //
 // --class is the player's main window class: MPC-HC's by default, "MPC-BE" for MPC-BE,
@@ -17,6 +17,8 @@
 // --select lists the positions to put the list on, one visit to the options each
 // (default: the HDR output list, IDC_COMBO10, moved to 3 and back to 1). Position -1
 // opens and closes the options without touching anything, which is the control.
+// --before N and --after N play the film N seconds before the first visit and after the
+// last, for a trace to show what a setting changed while it plays did then.
 //
 // Point it at a copy of the player, not the installed one, and save
 // HKCU\Software\MPC-HC first: the player writes its settings when it closes.
@@ -39,6 +41,8 @@ static bool g_noApply = false;   // --noapply: OK alone, which applies as it clo
 static bool g_byMouse = false;    // --mouse: the options reached by right click, and fullscreen by its command
 static int g_hz = 0;              // --hz N: the screen at N Hz for the run, and back after
 static int g_hold = 0;            // --hold N: only play for N seconds, for something else to watch
+static int g_before = 0;          // --before N: play N seconds before the first visit to the options
+static int g_after = 0;           // --after N: and N seconds after the last
 static std::wstring g_size;       // --size W,H: the player's window, when not fullscreen
 static int g_attach = 0;          // --attach N: watch a player that is already running for N seconds, touch nothing
 static std::wstring g_shots;      // --shots PREFIX: the options, one picture a tab, as the player's theme leaves them
@@ -600,6 +604,10 @@ int wmain(int argc, wchar_t** argv)
 			g_hz = _wtoi(argv[++i]);
 		} else if (!wcscmp(argv[i], L"--hold") && i + 1 < argc) {
 			g_hold = _wtoi(argv[++i]);
+		} else if (!wcscmp(argv[i], L"--before") && i + 1 < argc) {
+			g_before = _wtoi(argv[++i]);
+		} else if (!wcscmp(argv[i], L"--after") && i + 1 < argc) {
+			g_after = _wtoi(argv[++i]);
 		} else if (!wcscmp(argv[i], L"--size") && i + 1 < argc) {
 			g_size = argv[++i];
 		} else if (!wcscmp(argv[i], L"--windows")) {
@@ -671,6 +679,8 @@ int wmain(int argc, wchar_t** argv)
 	} else if (g_hold > 0) {
 		Sleep(g_hold * 1000);
 		positions.clear();
+	} else if (g_before > 0) {
+		Sleep(g_before * 1000);
 	} else {
 		Pointer("playing, nothing touched:");
 	}
@@ -682,8 +692,15 @@ int wmain(int argc, wchar_t** argv)
 		} else {
 			sprintf_s(when, "list %d put on %d, Apply, OK:", comboId, position);
 		}
+		if (g_after > 0) {
+			printf("   %s\n", when);
+			continue;
+		}
 		Pointer(when, false);
 		Pointer("   ... and once the mouse has moved again:");
+	}
+	if (g_after > 0) {
+		Sleep(g_after * 1000);
 	}
 
 	SetCursorPos(home.x, home.y);

@@ -201,10 +201,28 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		Step(L"Convert", text, Ms(CGpuStageTimes::ShaderConvert));
 	}
 
-	// The motion, measured once on this picture for everything after that wants it
-	// (CMotionStage): how, for whom, and how many measurements it took, which is one.
-	if (m_MotionStage.IsCreated() && !m_strMotion.empty()) {
-		Step(L"Motion", std::format(L"{}; {} a picture", m_strMotion, m_MotionStage.MeasuredOnLast()), Ms(CGpuStageTimes::Motion));
+	// The motion, all of it on this one line: measured once on this picture for everything
+	// after it that wants it (CMotionStage), with the shape each takes, and its time; and where
+	// the pictures made stand on motion of their own -- NVIDIA VFG's, or EchoStorm's on the
+	// pair -- that too, measured as they are made and in their time. It was said on the frame
+	// generation's line, and under DLSS SR and the DLAA after scaling once more, so that what
+	// the chain measured was in three places and VFG's was in none.
+	{
+		std::wstring text;
+		double ms = -1;
+		if (m_MotionStage.IsCreated() && !m_strMotion.empty()) {
+			text = m_strMotion;
+			ms = Ms(CGpuStageTimes::Motion);
+		}
+		if ((FgEvery() > 0 || CadenceSlips() == CADENCE_SLIPS_OnCutOrMade) && m_FrameMaker.Ready()) {
+			if (const std::wstring made = m_FrameMaker.MotionText(); !made.empty()) {
+				text += text.empty() ? L"" : L"; ";
+				text += made;
+			}
+		}
+		if (!text.empty()) {
+			Step(L"Motion", text, ms);
+		}
 	}
 
 	// DLSS 5 NR where it runs: at the source's size before the resizing, or after it.
@@ -342,7 +360,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		}
 		Step(L"Scaling", text, Sum(extra, Ms(CGpuStageTimes::Resize)));
 		if (bDlssSR && !m_strDlssSRMotion.empty()) {
-			SubStep(L"motion", m_strDlssSRMotion, -1);
+			SubStep(L"motion", m_strDlssSRMotion, -1);   // only when it has none: the Motion step says which it has
 		} else if (m_bDlssSR && !bDlssSR) {
 			// Ticked and not enlarging: why, or that nothing needed enlarging.
 			SubStep(L"DLSS SR", m_DlssSR.GetStatsLine(), -1);
@@ -431,8 +449,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 			} else if (!m_FrameMaker.TimedCount()) {
 				text = L"interpolated frame, not timed yet";
 			} else {
-				text = std::format(L"interpolated frame {}x{} ({}), not in the total",
-					m_FrameMaker.Width(), m_FrameMaker.Height(), m_FrameMaker.MotionText());
+				text = std::format(L"interpolated frame {}x{}, not in the total", m_FrameMaker.Width(), m_FrameMaker.Height());
 				ms = m_FrameMaker.MadeMs();
 			}
 			// Asked for VFG: EchoFG until its model is loaded, and for good where it cannot be.
@@ -452,7 +469,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		if (m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg && m_FrameMaker.VfgReady()) {
 			who = L"NVIDIA VFG, " + m_FrameMaker.VfgStatus();
 		} else {
-			who = std::format(L"EchoFG ({})", m_FrameMaker.MotionText());
+			who = L"EchoFG";
 			if (m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg) {
 				const std::wstring why = m_FrameMaker.VfgStatus();
 				who += std::format(L" (VFG {})", why.empty() ? std::wstring(L"not started") : why);
@@ -467,9 +484,9 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 			: every == 1 ? std::format(L"target {}", screen.target)
 			: std::format(L"target {}, {:.0f} Hz: every {}", screen.target, hz, every);
 		Line(L"  Frame gen", std::format(L"{}, {}", who, rate), m_FrameMaker.TimedCount() ? m_FrameMaker.MadeMs() : -1.0, false);
-		Line(L"    pictures", std::format(L"{} made, {} cuts, {} no time, {} skipped; {:+.1f} ms",
-			m_PresentSchedule.FramesMade(), m_PresentSchedule.FramesAtCut(), m_PresentSchedule.FramesNotMade(), m_PresentSchedule.FramesLate(),
-			m_PresentSchedule.FrameDelayMs()), -1, false);
+		Line(L"    pictures", std::format(L"{} made, {} cuts, {} no time, {} skipped",
+			m_PresentSchedule.FramesMade(), m_PresentSchedule.FramesAtCut(), m_PresentSchedule.FramesNotMade(), m_PresentSchedule.FramesLate()),
+			-1, false);
 		// The player's own display mode, which the target took the place of.
 		if (screen.askedHz > 0) {
 			Line(L"    screen", std::format(L"{:.0f} Hz, the player asked for {} Hz", hz, screen.askedHz), -1, false);

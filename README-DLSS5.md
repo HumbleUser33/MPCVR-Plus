@@ -559,8 +559,9 @@ leaves, none of its values more than 24 apart: in its place, the right way up.
 
 ### DLAA after scaling, whoever scales
 
-**Apply DLAA after scaling**, in its own box on the **Scaling** tab, runs DLSS in its DLAA
-mode on the picture once it has been resized, whoever resized it: the *Upscaling* or
+**Apply DLAA after scaling**, in DLSS Super Resolution's box on the **Scaling** tab -- under
+*Use DLSS Super Resolution* and its own DLAA, above the preset and the DLL both use -- runs DLSS
+in its DLAA mode on the picture once it has been resized, whoever resized it: the *Upscaling* or
 *Downscaling* method, an mpv prescaler, or the video processor with or without RTX Video Super
 Resolution. It resizes nothing; it is a step after the resizing, at the size the picture is
 shown at, where DLSS 5 NR's *Apply after upscaling* also runs. It uses DLSS Super Resolution's
@@ -573,8 +574,8 @@ moves none.
 With DLSS 5 NR after the upscaling, the DLAA comes first, cleaning what the resizing left, and
 the network after it; **Run it after DLSS 5 NR** turns the order round. Where the network runs
 before the upscaling, the DLAA is after it whatever the box says, and the box is grey. The
-statistics give it a step of its own, `DLAA : DLSS SR DLAA/M at 3840x2160` with its time and
-its *motion*, in the order it runs. A picture it cannot run on -- a snapshot, a size NGX
+statistics give it a step of its own, `DLAA : DLSS SR DLAA/M at 3840x2160` with its time, in
+the order it runs; its vectors are on the *Motion* step. A picture it cannot run on -- a snapshot, a size NGX
 refused, a session that switched itself off -- goes through the step untouched.
 
 It is the most expensive way to use DLSS: a whole pass at the output size on every picture,
@@ -3041,6 +3042,23 @@ is the medium after 0.9 s. Each picture is asked for a frame, some two refreshes
 in the swap chain and a picture's making earlier, so that it is there before the first refresh after
 the one before it.
 
+**A change of the screen's mode is not the GPU's fault.** The target changed while a film plays,
+the player's own mode or HDR switched on hold the presentation for a moment, and the schedule then
+learns the refreshes and the queue's depth again: in the MPC-HC copy, full screen, VFG's low model
+with the target changed from 60 to 120 had two seconds with a fifth of the frames and two fifths of
+the pictures made missing, on a GPU that kept up with it at 120 before and after. Nothing is counted
+for five seconds after a mode change made through the renderer's hook -- the player's or its own --
+or after the refresh is seen to change, and the pacing trace says so. A model's own time still says
+at once when it is far too slow. The same changes made from the options while the film played,
+with VFG asked for:
+
+| Model | Target | Then |
+|---|---|---|
+| high | 60, then 120 | the medium after 0.9 s, the low at the change (45.7 ms an interval of 41.7): 96 pictures made a second at 120Hz two seconds later |
+| low | 60, then 120 | the low throughout, 96 pictures made a second at 120Hz two seconds after the change |
+| high | 60, then 100 | the medium after 0.9 s, the low at the change (38.5 ms of 41.7 with the drawing besides), on time at 100Hz 4 s later, where it took 6 |
+| medium | 120, then 60 | the low after 0.5 s (four pictures an interval at 120Hz), the low throughout at 60 |
+
 **Measured**, the test film at 23.976 fps on 60Hz under DLSS 5 NR and DLSS SR, the pacing trace:
 1652 pictures in 27.5 s with EchoFG, one for every refresh, none repeated or dropped, on the screen
 from −5.0 to +1.2 ms of their moment where the 3:2 cadence gave +11.7 to +32.9; with VFG, 1280 in
@@ -3174,8 +3192,9 @@ scenes whose motion is known exactly: DLSS SR alone and DLSS 5 NR at 100 % get t
 vectors; DLSS 5 NR at 55 % gets cleaned vectors closer to the truth (0.756 px against 0.912) and raw
 ones 4 % further (1.338 against 1.281); beside DLSS SR, 0.217 against 0.228; the DLAA after scaling,
 measured on the film and scaled to 4K, 0.217 against 0.242 measured on the enlarged picture. The
-statistics have a *Motion* step, which says how many measurements a picture took: one, and who
-takes the vectors cleaned and who raw.
+statistics have a *Motion* step, which says who takes the vectors cleaned and who raw: two
+drawings of the one measurement, never two measurements. `--tmotionshare` counts them, one a
+picture.
 
 **The Motion vectors group**, on the Frame generation tab, holds what decides that measurement for
 every step at once: *Optical Flow resolution*, which was DLSS 5 NR's own until then and is now a
@@ -3209,6 +3228,34 @@ offered. The frame generation branch's combination stays below Optical Flow raw 
 it was better than the cleaned vectors it was then built on, which is what it was measured
 against there. The blur DLSS SR's flow frame takes changes a picture made by 0.02 dB at most,
 so the measurement keeps it whenever DLSS SR or the DLAA runs.
+
+### Edge Aegis
+
+**Enable Edge Aegis**, under *EchoFG stands on*, is Veyra's: its FlowRefine and FlowFill
+(`Shaders/d3d11/cs_motion_edge.hlsl`, `CEdgeAegis`) on the vectors EchoFG is given. Each block's
+vector is refined along the edges by matching the two pictures again with the vectors of its
+neighbours, checked against the vectors measured the other way round, and a pixel whose vector
+still matches badly or does not come back takes the vector of the nearest pixel of most alike
+colour that holds. Veyra runs it on Optical Flow's vectors; here it is offered on EchoStorm's,
+and is live only with *EchoFG stands on* at *EchoStorm*: the frame maker then measures the pair
+both ways, from nothing each time, and runs the two passes on the forward vectors. The bench's
+rows of it include the filter's shader, and `--tfgmotion` has `CEdgeAegis` give what they give
+to the bit on every picture of its scenes.
+
+What it is worth (`dlssnr_harness --tfgmotion`, RTX 4060; the scenes whose motion is known, the
+film one picture in two at 1080p and at 4K, EchoFG making the picture between):
+
+| EchoStorm on the pair | Error on the scenes, 1080p | Film 1080p | Film 4K | GPU a pair, 1080p | GPU a pair, 4K |
+|---|---|---|---|---|---|
+| as it comes | 2.066 px | **38.18 dB** | **38.35 dB** | 1.31 ms | 1.84 ms |
+| with Edge Aegis | **1.862 px** | 38.12 dB | 38.20 dB | 3.51 ms | 7.75 ms |
+
+It brings the vectors nearer the truth where the motion is one piece, and makes a film's
+pictures a shade worse: what it fills from the neighbours is not always what was there. On
+Optical Flow's raw vectors EchoFG made 0.14 dB less with it (38.33 to 38.19), and what an
+object uncovers was all it made better. An HDR picture costs what an SDR one does: Refine read
+each picture's luma once turned to its SDR view, where it turned 90 samples a pixel at first and
+took 6.0 ms at 1080p for 1.4 in SDR.
 
 ## When the graph's clock stops
 
@@ -3403,6 +3450,7 @@ See *Frame generation*. Direct3D 11 and render ahead.
 | Motion vectors: Optical Flow resolution | Auto | 1/4, 1/3, 1/2, 2/3, Full or Auto: the fraction of the film's picture Optical Flow measures the motion on, once a picture, for DLSS 5 NR, DLSS SR, the DLAA after scaling and EchoFG, and that NVIDIA VFG's low and medium models measure their own on. Auto is as fine as the finest of those that run asks for (*Optical Flow, once*), and VFG's 540 lines. Was DLSS 5 NR's own, on its working picture; the saved value is kept and means the film's picture now. Applies on the next picture. Registry `DlssNRFlowDivider` |
 | Motion vectors: Given to DLSS | Cleaned | *Cleaned*: each block drawn to the picture's global motion within its noise, the moving ones steadied. *Raw*: Optical Flow as it comes, which made DLSS SR shimmer more (*DLSS Super Resolution*). For DLSS 5 NR's network, DLSS SR and the DLAA after scaling; both leave the picture on a cut for DLSS SR. Registry `MotionForDlss` |
 | Motion vectors: EchoFG stands on | Auto | *Auto*: Optical Flow raw where it runs, EchoStorm elsewhere. *Optical Flow, raw*, *Optical Flow, cleaned*, *EchoStorm*. For the frame generation's and the hiccups' made pictures; NVIDIA VFG measures its own. Registry `MotionForMade` |
+| Motion vectors: Enable Edge Aegis | off | Veyra's Edge Aegis on EchoStorm's vectors, live with *EchoFG stands on* at *EchoStorm*: the pair measured the other way round too, the vectors refined along the edges and filled where the two directions disagree. See *Edge Aegis*. Registry `MotionEdgeAegis` |
 
 ### Presentation
 
@@ -3475,32 +3523,57 @@ returns the statistics as they are drawn on the picture, for tools that log them
 The statistics (*Show statistics*, Ctrl+J in MPC-HC) follow a picture through the renderer:
 what comes in, each step it goes through in the order the renderer takes them with what that
 step costs, then how it reaches the screen. A step that does not run has no line. The
-bench's account of a 1080p film at 25 fps in a 4K window, DLSS 5 NR and DLSS SR on, on the
-RTX 4060 (`playback_test --file <film> --window 3840x2160 --only 4`):
+bench's account of a 1080p film at 25 fps in a 4K window on an HDR desktop, DLSS 5 NR and DLSS SR
+on, on the RTX 4060 (`playback_test --file <film> --window 3840x2160 --only 4`, 2 December 2026):
 
     -- Source ----------------------------------------------------------------------
     Input format  : NV12 1920x1080
-      Range: 16-235, Matrix: BT.709
-      Primaries: BT.709, Function: BT.709
-      ChromaLocation: Left(MPEG-2)
-    Frame rate    :  25.000p in,  25.003 drawn
+      Range: 16-235*, Matrix: BT.709*
+      Primaries: BT.709*, Function: BT.709*
+      ChromaLocation: Left(MPEG-2)*
+    Frame rate    :  25.000p in,  24.990 drawn
+    Codec         : AVC1
+    Video bitrate : avg 2.40 Mb/s, current 2.17 Mb/s
+    File avg      : 2.57 Mb/s (all streams + container)
+    -- Audio -----------------------------------------------------------------------
+    Audio input   : AAC (ADTS), 48000 Hz, 2 ch, depth N/A, 188 kb/s
+    Audio decoded : Float PCM, 48000 Hz, 2 ch, 32-bit, 3072 kb/s
+    Audio render  : Float PCM, 48000 Hz, 2 ch, 32-bit, 3072 kb/s
+    -- Hardware --------------------------------------------------------------------
+    CPU           : 2.8% total, 1.4% player
+    GPU           : 62.4% busiest engine, decode 0.0%
+    VRAM / DRAM   : 1561 MiB / 583 MiB (player only)
     -- Pipeline, in R16G16B16A16_FLOAT -------------------------------------- GPU ms
-    1 Processor   : D3D11 VP to R10G10B10A2_UNORM, converts chroma               0.3
-    2 DLSS 5 NR   : cinematic/P0 i1.50 t0.30 s0.50 k0.90 auto                   16.5
-        stabilizer: 100, Optical Flow 960x540, vectors to DLSS                   2.0
-    3 Scaling     : 1920x1080 -> 3840x2160 DLSS SR Perf/M                        6.1
-        motion    : Optical Flow, global motion                                  1.8
-    4 Finish      : Adaptive-Sharpen 4, dither                                   1.3
-      Total       : for a frame of 40.0 ms                                      28.1
+    1 Chroma      : 4:2:0 -> 4:4:4 Jinc (EWA), for the processor                 0.4
+    2 Processor   : D3D11 VP to R10G10B10A2_UNORM                                2.2
+    3 Motion      : Optical Flow 960x540: cleaned for DLSS 5 NR, DLSS SR; raw    1.4
+                    for the stabilizer
+    4 DLSS 5 NR   : default/P0 i1.50 t0.30 s0.50 k0.90 auto                     14.9
+        stabilizer: 100, on the shared motion, vectors to DLSS                   0.3
+    5 Scaling     : 1920x1080 -> 3840x2160 DLSS SR Perf/M                        6.2
+    6 Finish      : AMD CAS 4, dither                                            0.3
+      Total       : for a frame of 40.0 ms                                      25.8
+      HDR         : Passthrough, RTX Video HDR*
+      NVIDIA app  : Super Resolution 4, RTX Video HDR on
+      RTX HDR set : peak 790 nits, mid grey 45, contrast 118, saturation 90
+      RTX HDR out : peak 795, over 3 s 795, mean 6 nits; display 8300 nits
     -- Timing ----------------------------------------------------------------------
     Clock         : Audio renderer
-    Render ahead  :  42 ms early, ready in  30.6 (max  31.3), 8 after Present
-    CPU (ms)      : copy   0.2, draw  19.8, wait  25.9, Present   0.1
-    Swap chain    : Flip discard, R10G10B10A2_UNORM, 3 buffers
+    Render ahead  :  59 ms early, ready in  28.6 (max  29.4), 4 after Present
+    CPU (ms)      : copy   0.2, draw   1.7, wait  31.1, Present   0.1
+    Swap chain    : Flip discard, R10G10B10A2_UNORM, 6 buffers
     Frame sync    : a refresh chosen for each picture
-    Sync offset   :   +4.9 ms
-    On screen     :   -5.1 ms, scheduled: repeated 0, dropped 0, shown late 1
-    Frames        :   362 received, skipped 0 late + 0 fields, failed 0
+    Sync offset   :   -4.0 ms
+    On screen     :   +2.7 ms, scheduled: repeated 0, dropped 0, shown late 0
+    Frames        :   424 received, skipped 0 late + 0 fields, failed 0
+
+With NVIDIA VFG making the pictures between, at 60Hz, the motion step and the frame generation's
+read (the machine's own settings, a 1920x800 film in the same window):
+
+    4 Motion      : NVIDIA VFG's own, on 800 lines
+    ...
+      Frame gen   : NVIDIA VFG, medium, target 60                               10.8
+        pictures  : 1422 made, 12 cuts, 2 no time, 0 skipped
 
 **The pipeline**, in the order a picture goes through it. The heading names the format the
 steps work in.
@@ -3512,13 +3585,13 @@ steps work in.
 | Chroma | The chroma replacement: the shaders rebuild 4:2:0 or 4:2:2 colour with the Chroma upsampling method and hand the processor a 4:4:4 picture, a prescaler's time included |
 | Processor | The video processor converts the picture, its chroma too unless the step above took it. When it is the one resizing it does that in the same call, the step says `resizes`, and its time is the resizing's too: the Scaling step then has none of its own. RTX Video Super Resolution and RTX Video HDR run inside it and are in its time. The processor works on an engine of its own, which the timestamps around it once missed altogether -- 0.0 ms with Super Resolution and RTX Video HDR at 4K, of 21.6 for the picture; it is now timed from its call to its output being ready, 17.4 ms of 20.8 there |
 | Convert | The shaders convert the picture instead, with the chroma method named, a chroma prescaler's time included |
-| Motion | The motion measured once for everything that wants it (*Optical Flow, once*): Optical Flow's size, who takes its vectors cleaned and who raw, and how many measurements this picture took, which is one |
+| Motion | All the motion the chain stands on, on this one line: Optical Flow measured once for everything that wants it (*Optical Flow, once*), its size, who takes its vectors cleaned and who raw, and its time; and where the pictures made stand on motion of their own, NVIDIA VFG's and the lines it measures it on, or EchoStorm's measured on the pair EchoFG is given (and Edge Aegis when it runs). Those are measured as the pictures are made and are in their time, under *Frame gen* |
 | DLSS 5 NR | The network's tuning, or why it is not running. *working* is the reduction and the composition at a working size below the picture's; *stabilizer* the stabilizer, on the motion measured once (*Motion*). The network runs on a Direct3D 12 device of its own and is timed there, by timestamps on its queue |
-| Scaling | From what size to what size, and what does it, with all it costs: the processor's second turn after DLSS 5 NR, DLSS SR and its *motion*, or an mpv prescaler, each with the resize shader that finishes the job. `SuperResolution*` when the driver's Super Resolution runs, and `(No Super Resolution when chroma by shaders)` when it was asked for on a 4:4:4 picture. When the processor resized in its own step, a time here is only the resize shader copying the picture to its place -- a film with black bars, or one in a window -- and the line says `placed by the shaders`: 0.5 ms for a 2.39:1 film on a 4K screen, which is not Super Resolution's (that is in the processor's time). With *DLSS SR* ticked and not enlarging, a sub-line says why |
-| DLAA | *Apply DLAA after scaling*: DLSS's DLAA at the size the picture is shown at, its mode and preset, with where its vectors come from as *motion* under it. Before DLSS 5 NR after the upscaling, or after it with *Run it after DLSS 5 NR*. Asked for and not running, it says why |
+| Scaling | From what size to what size, and what does it, with all it costs: the processor's second turn after DLSS 5 NR, DLSS SR, or an mpv prescaler, each with the resize shader that finishes the job; under DLSS SR a *motion* line only when it was given no vectors, and why. `SuperResolution*` when the driver's Super Resolution runs, and `(No Super Resolution when chroma by shaders)` when it was asked for on a 4:4:4 picture. When the processor resized in its own step, a time here is only the resize shader copying the picture to its place -- a film with black bars, or one in a window -- and the line says `placed by the shaders`: 0.5 ms for a 2.39:1 film on a 4K screen, which is not Super Resolution's (that is in the processor's time). With *DLSS SR* ticked and not enlarging, a sub-line says why |
+| DLAA | *Apply DLAA after scaling*: DLSS's DLAA at the size the picture is shown at, its mode and preset; its vectors are on the *Motion* step. Before DLSS 5 NR after the upscaling, or after it with *Run it after DLSS 5 NR*. Asked for and not running, it says why |
 | Finish | What runs at the size the picture is shown at: a correction, the tone mapping, the sharpening and its level, the player's shaders, the dither |
 | Cadence | With *Hide the 60Hz hiccup on scene changes*: the picture copied out of the back buffer and measured for a scene change, every picture while a hiccup may come. Under it, *EchoFG* is the interpolated frame (*Otherwise, show an interpolated frame*): the median of its last five times on the GPU, each brought to the GPU's clock of the moment, which decides whether one is made, and not in the total, since it is made every few seconds and not for every picture |
-| Frame gen | With *Frame generation*: who makes the pictures (VFG and its model, the one left as too slow for this GPU, the lines its motion is measured on when they are not its own, or EchoFG, what motion it stands on and why not VFG), the target, *every refresh* without one or *no N Hz mode* on a screen that has none for it, and what one picture made costs the GPU, not in the total. Under it, how many were made; how many shown as the drawn picture nearer them, for a cut and for want of time; how many skipped, their refresh past already; and how long after its time the film is shown on each refresh; and *screen*, the display mode the player asked for and was given the target's rate instead of. On a screen no faster than the film, *nothing to make* and the two rates |
+| Frame gen | With *Frame generation*: who makes the pictures (VFG and its model, the one left as too slow for this GPU, or EchoFG and why not VFG), the target, *every refresh* without one or *no N Hz mode* on a screen that has none for it, and what one picture made costs the GPU, not in the total; their motion is on the *Motion* step. Under it, how many were made; how many shown as the drawn picture nearer them, for a cut (`cuts`) and for want of time (`no time`); how many `skipped`, their refresh past already; and *screen*, the display mode the player asked for and was given the target's rate instead of. Where the film is on the screen against its time is *On screen*'s. On a screen no faster than the film, *nothing to make* and the two rates |
 
 Each time is the mean of the last 32 pictures, measured on the GPU with timestamps read back
 later, never waited for, and only while the statistics are shown. A step whose text does not

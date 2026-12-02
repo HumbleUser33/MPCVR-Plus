@@ -163,6 +163,7 @@ static int g_filmFrameGenTo = -1;       // --framegento N: or the frame generati
 static int g_filmVfgQuality = -1; // --vfgquality 0..2: NVIDIA VFG's model (FRAMEGEN_VFG_*)
 static int g_filmMotionDlss = -1; // --motiondlss 0|1: the vectors DLSS is given (MOTION_DLSS_*)
 static int g_filmMotionMade = -1; // --motionmade 0..3: what EchoFG's pictures stand on (MOTION_MADE_*)
+static int g_filmEdgeAegis = -1;  // --edgeaegis 0|1: Edge Aegis on EchoStorm's vectors
 static int g_filmFlowDivider = -1; // --flowdivider 0..5: Optical Flow's resolution (DLSSNR_FLOW_*)
 static int g_filmNRStab = -1;      // --nrstab 0..100: DLSS 5 NR's stabilizer; at 0 the network keeps its vectors
 static int g_filmPeakCuts = -1;   // --peakcuts 0|1: the measured peak starts over at a cut
@@ -1975,9 +1976,11 @@ static int ShowGreying()
 	// on, where EchoFG may make them (the frame generation but NVIDIA VFG alone, or with it off
 	// the hiccups' made pictures), which MeasureMotion and CadenceTakePicture hand it; Optical
 	// Flow's resolution with either, and with NVIDIA VFG, which measures its own motion at it
-	// (CVfgGenerator); and nothing else on the page moves with them.
+	// (CVfgGenerator); Edge Aegis with EchoFG's list where that asks for EchoStorm, the only vectors
+	// it is run on (CFrameMaker::MeasurePair); and nothing else on the page moves with them.
 	printf("\nThe motion vectors\n\n");
-	printf("%-6s %-6s %-6s %-9s %-8s %-8s %-8s %-11s %-6s\n", "D3D11", "DLSS", "ahead", "frame gen", "hiccups", "DLSS's", "EchoFG's", "resolution", "others");
+	printf("%-6s %-6s %-6s %-9s %-8s %-8s %-8s %-11s %-10s %-6s\n", "D3D11", "DLSS", "ahead", "frame gen", "hiccups", "DLSS's", "EchoFG's", "resolution",
+		"Edge Aegis", "others");
 	int wrongMotion = 0;
 	for (const bool bD3D11 : { false, true }) {
 		for (const int dlss : { 0, 1, 2, 3 }) {   // none, DLSS 5 NR, DLSS SR, the DLAA after scaling
@@ -2009,16 +2012,18 @@ static int ShowGreying()
 						const bool bMade = bList && (fg == FRAMEGEN_Auto || fg == FRAMEGEN_EchoFG
 							|| (fg == FRAMEGEN_Off && slips == CADENCE_SLIPS_OnCutOrMade));
 						const bool bVfg = bList && (fg == FRAMEGEN_Auto || fg == FRAMEGEN_Vfg);
+						// Edge Aegis: greyed with Auto, live with EchoStorm wherever EchoFG's list is.
 						const bool bWrong = g.bMotionDlss != bDlss || g.bMotionMade != bMade
-							|| g.bMotionResolution != (bDlss || bMade || bVfg) || !bOthersKept;
+							|| g.bMotionResolution != (bDlss || bMade || bVfg) || g.bMotionEdgeAegis || p.bMotionEdgeAegis != bMade
+							|| !bOthersKept;
 						wrongMotion += bWrong;
 						if (bWrong || (bD3D11 && bAhead)) {
-							printf("%-6s %-6s %-6s %-9s %-8s %-8s %-8s %-11s %-6s%s\n", bD3D11 ? "yes" : "no",
+							printf("%-6s %-6s %-6s %-9s %-8s %-8s %-8s %-11s %-10s %-6s%s\n", bD3D11 ? "yes" : "no",
 								dlss == 0 ? "none" : dlss == 1 ? "NR" : dlss == 2 ? "SR" : "DLAA", bAhead ? "on" : "off",
 								fg == FRAMEGEN_Off ? "off" : fg == FRAMEGEN_Auto ? "auto" : fg == FRAMEGEN_Vfg ? "VFG" : "EchoFG",
 								slips == CADENCE_SLIPS_OnCutOrMade ? "made" : "cut",
 								g.bMotionDlss ? "live" : "GREYED", g.bMotionMade ? "live" : "GREYED", g.bMotionResolution ? "live" : "GREYED",
-								bOthersKept ? "kept" : "MOVED", bWrong ? "   <-- WRONG" : "");
+								p.bMotionEdgeAegis ? "live" : "GREYED", bOthersKept ? "kept" : "MOVED", bWrong ? "   <-- WRONG" : "");
 						}
 					}
 				}
@@ -2027,10 +2032,11 @@ static int ShowGreying()
 	}
 	printf("\n%s\n", wrongMotion
 		? "The vectors DLSS is given have to be live with a DLSS step, EchoFG's where EchoFG may make pictures,\n"
-		  "the resolution with either or VFG, and nothing else on the page may move with them."
+		  "the resolution with either or VFG, Edge Aegis with EchoFG's on EchoStorm, and nothing else on the\n"
+		  "page may move with them."
 		: "The vectors DLSS is given are live with a DLSS step, EchoFG's where EchoFG may make pictures, the\n"
-		  "resolution with either or VFG, and nothing else on the page moves with them (the rows with\n"
-		  "Direct3D 11 and render ahead shown).");
+		  "resolution with either or VFG, Edge Aegis with EchoFG's on EchoStorm (shown as it is then), and\n"
+		  "nothing else on the page moves with them (the rows with Direct3D 11 and render ahead shown).");
 	wrong += wrongMotion;
 	printf("%d failure(s)\n", wrong);
 	return wrong ? 1 : 0;
@@ -2273,6 +2279,9 @@ static Result RunConfig(HMODULE hFilter, HWND hwnd, const Config& config, SIZE s
 		}
 		if (g_filmMotionMade >= 0) {
 			sets.iMotionMade = g_filmMotionMade;
+		}
+		if (g_filmEdgeAegis >= 0) {
+			sets.bMotionEdgeAegis = g_filmEdgeAegis != 0;
 		}
 		if (g_filmFlowDivider >= 0) {
 			sets.iDlssNRFlowDivider = g_filmFlowDivider;
@@ -3893,6 +3902,8 @@ int wmain(int argc, wchar_t* argv[])
 			g_filmMotionDlss = std::clamp(_wtoi(argv[i + 1]), 0, MOTION_DLSS_COUNT - 1);
 		} else if (!wcscmp(argv[i], L"--motionmade") && i + 1 < argc) {
 			g_filmMotionMade = std::clamp(_wtoi(argv[i + 1]), 0, MOTION_MADE_COUNT - 1);
+		} else if (!wcscmp(argv[i], L"--edgeaegis") && i + 1 < argc) {
+			g_filmEdgeAegis = _wtoi(argv[i + 1]) != 0 ? 1 : 0;
 		} else if (!wcscmp(argv[i], L"--flowdivider") && i + 1 < argc) {
 			g_filmFlowDivider = std::clamp(_wtoi(argv[i + 1]), 0, DLSSNR_FLOW_LAST);
 		} else if (!wcscmp(argv[i], L"--nrstab") && i + 1 < argc) {

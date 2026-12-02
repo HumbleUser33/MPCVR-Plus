@@ -92,6 +92,7 @@
     <ClCompile Include="Motion\MotionStage.cpp" />
     <ClCompile Include="FrameGen\FrameMaker.cpp" />
     <ClCompile Include="FrameGen\ScreenRate.cpp" />
+    <ClCompile Include="FrameGen\EdgeAegis.cpp" />
     <ClCompile Include="FrameGen\vfg\VfgGenerator.cpp" />
     <ClCompile Include="FrameGen\echo\EchoFlow.cpp" />
     <ClCompile Include="FrameGen\echo\EchoSynth11.cpp" />
@@ -150,6 +151,7 @@
     <ClInclude Include="Motion\MotionStage.h" />
     <ClInclude Include="FrameGen\FrameMaker.h" />
     <ClInclude Include="FrameGen\ScreenRate.h" />
+    <ClInclude Include="FrameGen\EdgeAegis.h" />
     <ClInclude Include="FrameGen\vfg\VfgGenerator.h" />
     <ClInclude Include="FrameGen\echo\EchoFlow.h" />
     <ClInclude Include="FrameGen\echo\EchoSynth11.h" />

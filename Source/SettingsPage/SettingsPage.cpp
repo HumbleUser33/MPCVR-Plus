@@ -447,6 +447,13 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"Against the pictures truly between two on a film, EchoFG made 38.3 dB on Optical Flow, "
 		"38.2 on EchoStorm and 37.4 on Optical Flow cleaned: the cleaning that steadies DLSS "
 		"draws moving things to the motion of the whole, and a picture made half way shows it." },
+	{ IDC_MOTION_EDGE_AEGIS,
+		L"Veyra's Edge Aegis, on EchoStorm's vectors: each one refined along the edges by matching "
+		"the two pictures again, checked against the vectors EchoStorm measures the other way round, "
+		"and filled from its neighbours where it still does not hold.\n"
+		"On scenes whose motion is known it brought EchoStorm's error from 2.07 to 1.86 pixels. On a "
+		"film EchoFG made 38.12 dB with it and 38.18 without at 1080p, 38.20 and 38.35 at 4K. It "
+		"costs 2.2 ms a picture at 1080p and 5.9 at 4K on an RTX 4060. Off is recommended." },
 	{ IDC_COMBO11,
 		L"The look the network aims for. Default is recommended; Natural and Cinematic are "
 		"NVIDIA's other styles." },
@@ -1157,6 +1164,7 @@ void CVRSettingsPPage::SetControls()
 	ShowFrameGenStatus();
 	Combo_SelectData(Item(IDC_MOTION_DLSS), m_SetsPP.iMotionDlss);
 	Combo_SelectData(Item(IDC_MOTION_MADE), m_SetsPP.iMotionMade);
+	SetCheck(IDC_MOTION_EDGE_AEGIS, m_SetsPP.bMotionEdgeAegis);
 	Send(IDC_COMBO6, CB_SETCURSEL, m_SetsPP.iResizeStats, 0);
 	Send(IDC_SLIDER8, TBM_SETPOS, TRUE, (LPARAM)(m_SetsPP.iVideoDelay / VIDEO_DELAY_STEP));
 	SetText(IDC_EDIT10, DelayText(m_SetsPP.iVideoDelay).c_str());
@@ -1322,6 +1330,7 @@ void CVRSettingsPPage::EnableControls()
 	for (const int id : { IDC_STATIC_MOTION_MADE, IDC_MOTION_MADE }) {
 		Enable(id, grey.bMotionMade);
 	}
+	Enable(IDC_MOTION_EDGE_AEGIS, grey.bMotionEdgeAegis);
 	for (const int id : { IDC_MOTION_GROUP, IDC_STATIC_FLOW_DIVIDER, IDC_SLIDER10, IDC_EDIT12, IDC_STATIC_MOTION_NOTE }) {
 		Enable(id, grey.bMotionResolution);
 	}
@@ -1348,7 +1357,7 @@ void CVRSettingsPPage::EnableControls()
 	}
 
 	// DLSS Super Resolution does not depend on DLSS 5 NR: another DLL, another session.
-	// It and the DLAA after scaling are one or the other (Greying.h).
+	// It and the DLAA after scaling are one or the other (Greying.h), in one box.
 	for (const int id : { IDC_STATIC35, IDC_STATIC37, IDC_EDIT9, IDC_BUTTON4 }) {
 		Enable(id, bD3D11);
 	}
@@ -1359,7 +1368,6 @@ void CVRSettingsPPage::EnableControls()
 	for (const int id : { IDC_STATIC36, IDC_COMBO15 }) {
 		Enable(id, grey.bDlssPresetList);
 	}
-	Enable(IDC_DLAA_AFTER_GROUP, bD3D11);
 	Enable(IDC_DLAA_AFTER, grey.bDlaaAfterBox);
 	Enable(IDC_STATIC_DLAA_AFTER_NOTE, grey.bDlaaAfterBox);
 	Enable(IDC_DLAA_AFTER_NR, grey.bDlaaAfterNRBox);
@@ -1722,6 +1730,7 @@ INT_PTR CVRSettingsPPage::OnSectionMessage(HWND hDlg, UINT uMsg, WPARAM wParam, 
 				{ IDC_CHECK26, &m_SetsPP.bDlssRenderAhead,     true  },
 				{ IDC_CHECK27, &m_SetsPP.bVPReplaceChroma,     true  },
 				{ IDC_SWAPCHAIN_RENEW, &m_SetsPP.bSwapChainRenew, false },
+				{ IDC_MOTION_EDGE_AEGIS, &m_SetsPP.bMotionEdgeAegis, false },
 			};
 			for (const auto& c : checks) {
 				if (nID == c.id) {
@@ -1929,7 +1938,7 @@ INT_PTR CVRSettingsPPage::OnSectionMessage(HWND hDlg, UINT uMsg, WPARAM wParam, 
 				{ IDC_FRAMEGEN_TARGET, &m_SetsPP.iFrameGenTarget,     true  },   // the note beside it
 				{ IDC_FRAMEGEN_VFG, &m_SetsPP.iFrameGenVfgQuality,    false },
 				{ IDC_MOTION_DLSS,  &m_SetsPP.iMotionDlss,            false },
-				{ IDC_MOTION_MADE,  &m_SetsPP.iMotionMade,            false },
+				{ IDC_MOTION_MADE,  &m_SetsPP.iMotionMade,            true  },   // Edge Aegis follows it
 			};
 			for (const auto& c : byData) {
 				if (nID == c.id) {

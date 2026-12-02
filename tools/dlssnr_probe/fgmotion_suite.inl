@@ -12,7 +12,11 @@
 // - the frame generation branch's Combined (Optical Flow cleaned, EchoStorm or none, a
 //   pixel at a time, by how well the 3x3 around it matches the picture before);
 // - three of them again through Veyra's FlowRefine and FlowFill (R/F below), with the
-//   backward field the check needs measured on the pair taken the other way;
+//   backward field the check needs measured on the pair taken the other way: the filter's Edge
+//   Aegis, whose shader fg_motion_passes.hlsl includes, and which CEdgeAegis, the filter's own,
+//   must give to the bit on the same fields;
+// - EchoStorm as the frame maker measures it, from nothing on each pair (CFrameMaker::MeasurePair),
+//   and the same with Edge Aegis as the filter runs it (CEdgeAegis);
 // - none: zero vectors, the floor, and what a plain blend of two pictures stands on.
 // The passes that are not the filter's are in fg_motion_passes.hlsl, compiled here.
 //
@@ -49,7 +53,7 @@ namespace {
 class CFgPasses
 {
 public:
-	enum Entry { Combine, Refine, Fill, Upscale, Warp, EntryCount };
+	enum Entry { Combine, Luma, Refine, Fill, Upscale, Warp, EntryCount };
 	struct Constants {
 		UINT size[2] = {};
 		UINT srcSize[2] = {};
@@ -61,7 +65,7 @@ public:
 
 	bool Init(ID3D11Device* dev, std::string& error)
 	{
-		static const char* const names[EntryCount] = { "Combine", "Refine", "Fill", "Upscale", "Warp" };
+		static const char* const names[EntryCount] = { "Combine", "Luma", "Refine", "Fill", "Upscale", "Warp" };
 		for (int e = 0; e < EntryCount; e++) {
 			CComPtr<ID3DBlob> code, errors;
 			const HRESULT hr = D3DCompileFromFile(L"fg_motion_passes.hlsl", nullptr, D3D_COMPILE_STANDARD_FILE_INCLUDE, names[e], "cs_5_0",
@@ -87,32 +91,32 @@ public:
 		return true;
 	}
 
-	// One pass: t0..t4 bound as given, the output on u<slot>, everything unbound after. A
+	// One pass: t0..t6 bound as given, the output on u<slot>, everything unbound after. A
 	// compute pass sets no render target: one left bound from a draw would take the view
 	// of a texture it reads away.
 	void Run(ID3D11DeviceContext* ctx, Entry e, std::initializer_list<ID3D11ShaderResourceView*> srvs,
 		ID3D11UnorderedAccessView* uav, UINT slot, const Constants& c)
 	{
 		ctx->UpdateSubresource(m_cb, 0, nullptr, &c, 0, 0);
-		ID3D11ShaderResourceView* views[5] = {};
+		ID3D11ShaderResourceView* views[7] = {};
 		size_t i = 0;
 		for (ID3D11ShaderResourceView* v : srvs) {
 			views[i++] = v;
 		}
-		ID3D11UnorderedAccessView* uavs[3] = {};
+		ID3D11UnorderedAccessView* uavs[4] = {};
 		uavs[slot] = uav;
 		ctx->OMSetRenderTargets(0, nullptr, nullptr);
 		ctx->CSSetShader(m_cs[e], nullptr, 0);
-		ctx->CSSetShaderResources(0, 5, views);
-		ctx->CSSetUnorderedAccessViews(0, 3, uavs, nullptr);
+		ctx->CSSetShaderResources(0, 7, views);
+		ctx->CSSetUnorderedAccessViews(0, 4, uavs, nullptr);
 		ctx->CSSetConstantBuffers(0, 1, &m_cb.p);
 		ctx->CSSetSamplers(0, 1, &m_linear.p);
-		const UINT group = (e == Refine || e == Fill) ? 16 : 8;
+		const UINT group = (e == Luma || e == Refine || e == Fill) ? 16 : 8;
 		ctx->Dispatch((c.size[0] + group - 1) / group, (c.size[1] + group - 1) / group, 1);
-		ID3D11ShaderResourceView* noViews[5] = {};
-		ID3D11UnorderedAccessView* noUavs[3] = {};
-		ctx->CSSetShaderResources(0, 5, noViews);
-		ctx->CSSetUnorderedAccessViews(0, 3, noUavs, nullptr);
+		ID3D11ShaderResourceView* noViews[7] = {};
+		ID3D11UnorderedAccessView* noUavs[4] = {};
+		ctx->CSSetShaderResources(0, 7, noViews);
+		ctx->CSSetUnorderedAccessViews(0, 4, noUavs, nullptr);
 	}
 
 private:
@@ -170,9 +174,10 @@ bool ReadField(ID3D11Device* dev, ID3D11DeviceContext* ctx, ID3D11Texture2D* tex
 	return true;
 }
 
-enum FgSource { SrcRaw, SrcSR, SrcNR, SrcEcho, SrcCombined, SrcRawRF, SrcSRRF, SrcEchoRF, SrcZero, SrcCount };
+enum FgSource { SrcRaw, SrcSR, SrcNR, SrcEcho, SrcCombined, SrcRawRF, SrcSRRF, SrcEchoRF, SrcEchoPair, SrcEchoPairEA, SrcZero, SrcCount };
 const char* const kFgSourceNames[SrcCount] = {
-	"OF raw", "OF cleaned, SR", "OF cleaned, NR 2/3", "EchoStorm", "Combined", "OF raw + R/F", "OF SR + R/F", "EchoStorm + R/F", "zero",
+	"OF raw", "OF cleaned, SR", "OF cleaned, NR 2/3", "EchoStorm", "Combined", "OF raw + R/F", "OF SR + R/F", "EchoStorm + R/F",
+	"EchoStorm, the pair", "EchoStorm pair + EA", "zero",
 };
 
 // Every source at one size, measured on the same pictures. Optical Flow's three run as
@@ -183,7 +188,10 @@ const char* const kFgSourceNames[SrcCount] = {
 struct CFgSources {
 	CDlssStabilizer raw, sr, nr, rawBack, srBack;
 	CEchoFlow echo, echoBack;
-	FgField combined, refined, rf[3], zero;
+	CEchoFlow pairForward, pairBack;   // as the frame maker measures the pair
+	CEdgeAegis aegis, aegisSame;       // the filter's Edge Aegis on those; and on the R/F rows' own fields
+	int aegisChecked = 0, aegisDiffering = 0;
+	FgField combined, refined, rf[3], zero, lumaCur, lumaPrev;
 	UINT W = 0, H = 0, encoding = 0;
 	bool bFlow = false;
 	std::map<ID3D11Texture2D*, CComPtr<ID3D11ShaderResourceView>> views;
@@ -203,12 +211,18 @@ struct CFgSources {
 			return false;
 		}
 		bFlow = raw.HasFlow() && sr.HasFlow() && nr.HasFlow();
-		if (!echo.Init(dev) || !echo.Ensure(dev, W, H) || !echoBack.Init(dev) || !echoBack.Ensure(dev, W, H)) {
+		if (!echo.Init(dev) || !echo.Ensure(dev, W, H) || !echoBack.Init(dev) || !echoBack.Ensure(dev, W, H)
+				|| !pairForward.Init(dev) || !pairForward.Ensure(dev, W, H) || !pairBack.Init(dev) || !pairBack.Ensure(dev, W, H)) {
 			error = "EchoStorm: " + std::string(CW2A(echo.Status().c_str()));
 			return false;
 		}
+		if (!aegis.Init(dev) || !aegis.Ensure(dev, W, H) || !aegisSame.Init(dev) || !aegisSame.Ensure(dev, W, H)) {
+			error = "Edge Aegis: " + std::string(CW2A(aegis.Status().c_str()));
+			return false;
+		}
 		bool ok = combined.Create(dev, W, H, DXGI_FORMAT_R16G16_FLOAT) && refined.Create(dev, W, H, DXGI_FORMAT_R16G16B16A16_FLOAT)
-			&& zero.Create(dev, W, H, DXGI_FORMAT_R16G16_FLOAT);
+			&& zero.Create(dev, W, H, DXGI_FORMAT_R16G16_FLOAT) && lumaCur.Create(dev, W, H, DXGI_FORMAT_R32_FLOAT)
+			&& lumaPrev.Create(dev, W, H, DXGI_FORMAT_R32_FLOAT);
 		for (FgField& f : rf) {
 			ok = ok && f.Create(dev, W, H, DXGI_FORMAT_R16G16_FLOAT);
 		}
@@ -252,6 +266,8 @@ struct CFgSources {
 		case SrcRawRF: return bFlow ? rf[0].tex.p : nullptr;
 		case SrcSRRF: return bFlow ? rf[1].tex.p : nullptr;
 		case SrcEchoRF: return rf[2].tex;
+		case SrcEchoPair: return pairForward.Motion();
+		case SrcEchoPairEA: return aegis.Motion();
 		default: return zero.tex;
 		}
 	}
@@ -274,7 +290,10 @@ struct CFgSources {
 	void RefineFill(ID3D11DeviceContext* ctx, CFgPasses& fp, ID3D11ShaderResourceView* cur, ID3D11ShaderResourceView* prev,
 		ID3D11ShaderResourceView* forward, ID3D11ShaderResourceView* backward, FgField& out)
 	{
-		fp.Run(ctx, CFgPasses::Refine, { cur, prev, forward, backward }, refined.uav, 1, Constants(backward ? 1 : 0));
+		fp.Run(ctx, CFgPasses::Luma, { cur }, lumaCur.uav, 3, Constants());
+		fp.Run(ctx, CFgPasses::Luma, { prev }, lumaPrev.uav, 3, Constants());
+		fp.Run(ctx, CFgPasses::Refine, { cur, prev, forward, backward, nullptr, lumaCur.srv, lumaPrev.srv }, refined.uav, 1,
+			Constants(backward ? 1 : 0));
 		fp.Run(ctx, CFgPasses::Fill, { cur, nullptr, nullptr, nullptr, refined.srv }, out.uav, 0, Constants(backward ? 1 : 0));
 	}
 
@@ -300,9 +319,32 @@ struct CFgSources {
 			RefineFill(ctx, fp, cur, prev, View(dev, raw.GetMotionVectors()), View(dev, rawBack.GetMotionVectors()), rf[0]);
 			RefineFill(ctx, fp, cur, prev, View(dev, sr.GetMotionVectors()), View(dev, srBack.GetMotionVectors()), rf[1]);
 		}
+		// The pair the other way round, from nothing: the picture now's pyramid first, which the
+		// picture before is compared with. Measured without it until 2 December 2026, the backward
+		// field was zero, the check threw out every vector that moved, and the row read 34.84 dB.
 		echoBack.Forget();
+		echoBack.Prime(ctx, cur, encoding, 203.0f);
 		echoBack.Measure(ctx, prev, cur, encoding, 203.0f);
 		RefineFill(ctx, fp, cur, prev, echo.MotionView(), echoBack.MotionView(), rf[2]);
+		MeasurePair(ctx, cur, prev);
+		// The filter's class on the R/F row's own fields: the same to the bit, every picture.
+		aegisSame.Run(ctx, cur, prev, echo.MotionView(), echoBack.MotionView(), encoding, 203.0f);
+		std::vector<uint8_t> a, b;
+		if (ReadTexture(dev, ctx, rf[2].tex, 4, a) && ReadTexture(dev, ctx, aegisSame.Motion(), 4, b)) {
+			aegisChecked++;
+			aegisDiffering += a != b ? 1 : 0;
+		}
+	}
+
+	// EchoStorm from nothing on the pair, forward and backward, and Edge Aegis on the two: what
+	// CFrameMaker::MeasurePair does.
+	void MeasurePair(ID3D11DeviceContext* ctx, ID3D11ShaderResourceView* cur, ID3D11ShaderResourceView* prev)
+	{
+		pairForward.Prime(ctx, prev, encoding, 203.0f);
+		pairForward.Measure(ctx, cur, prev, encoding, 203.0f);
+		pairBack.Prime(ctx, cur, encoding, 203.0f);
+		pairBack.Measure(ctx, prev, cur, encoding, 203.0f);
+		aegis.Run(ctx, cur, prev, pairForward.MotionView(), pairBack.MotionView(), encoding, 203.0f);
 	}
 };
 
@@ -636,6 +678,8 @@ bool RunFgScenes(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFactory
 			}
 		}
 		Check(bRead, (std::string("the vectors read back: ") + s.name).c_str());
+		Check(src.aegisChecked > 0 && src.aegisDiffering == 0, std::format("Edge Aegis, the filter's, as the R/F row's passes on the same fields: "
+			"{} pictures of {} differ ({})", src.aegisDiffering, src.aegisChecked, s.name).c_str());
 		const bool bMoving = s.vx != 0 || s.vy != 0 || s.bObject;
 		for (int k = 0; k < SrcCount; k++) {
 			if (!src.Field((FgSource)k)) {
@@ -675,6 +719,12 @@ bool RunFgScenes(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFactory
 			}
 			sum.ms[SrcEcho] = GpuMs(dev, ctx, 20, [&] { turn ^= 1; src.echo.Measure(ctx, pic[turn], pic[1 - turn], cfg.encoding, 203.0f); });
 			sum.ms[SrcEchoRF] = sum.ms[SrcSRRF];
+			sum.ms[SrcEchoPair] = GpuMs(dev, ctx, 20, [&] {
+				turn ^= 1;
+				src.pairForward.Prime(ctx, pic[1 - turn], cfg.encoding, 203.0f);
+				src.pairForward.Measure(ctx, pic[turn], pic[1 - turn], cfg.encoding, 203.0f);
+			});
+			sum.ms[SrcEchoPairEA] = GpuMs(dev, ctx, 20, [&] { turn ^= 1; src.MeasurePair(ctx, pic[turn], pic[1 - turn]); });
 		}
 	}
 	return true;
@@ -692,6 +742,8 @@ void FgSummaryLines(const FgConfig& cfg, const FgSummary& sum)
 		case SrcCombined: Out("+%.2f ms (OF cleaned and EchoStorm, then this pass)\n", sum.ms[k]); break;
 		case SrcRawRF: case SrcSRRF: Out("+%.2f ms (the two passes; the backward field comes with the flow)\n", sum.ms[k]); break;
 		case SrcEchoRF: Out("+%.2f ms (the two passes) + EchoStorm once more, backward\n", sum.ms[k]); break;
+		case SrcEchoPair: Out("%.2f ms (from nothing on each pair)\n", sum.ms[k]); break;
+		case SrcEchoPairEA: Out("%.2f ms (forward and backward from nothing, and the two passes)\n", sum.ms[k]); break;
 		case SrcZero: Out("\n"); break;
 		default: Out("%.2f ms\n", sum.ms[k]); break;
 		}
@@ -912,7 +964,7 @@ bool RunFgFilm(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFactory* 
 
 } // namespace
 
-static int RunFgMotion(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool bFilmOnly)
+static int RunFgMotion(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool bFilmOnly, bool bScenesOnly)
 {
 	Head("The motion frame generation is given: every source against the truth, and where it is measured");
 	g_report = _wfopen(L"temporal_results_fgmotion.txt", L"w");
@@ -940,9 +992,9 @@ static int RunFgMotion(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool bFilmOn
 			FgSummaryLines(configs[c], sums[c]);
 		}
 	}
-	if (!rc) {
-		const std::vector<FgSource> all = { SrcRaw, SrcSR, SrcNR, SrcEcho, SrcCombined, SrcRawRF, SrcSRRF, SrcEchoRF, SrcZero };
-		const std::vector<FgSource> main = { SrcSR, SrcEcho, SrcCombined, SrcSRRF, SrcZero };
+	if (!rc && !bScenesOnly) {
+		const std::vector<FgSource> all = { SrcRaw, SrcSR, SrcNR, SrcEcho, SrcCombined, SrcRawRF, SrcSRRF, SrcEchoRF, SrcEchoPair, SrcEchoPairEA, SrcZero };
+		const std::vector<FgSource> main = { SrcSR, SrcEcho, SrcCombined, SrcSRRF, SrcEchoPair, SrcEchoPairEA, SrcZero };
 		rc = (RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 2, all) && RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 4, main)
 			&& RunFgFilm(dev, ctx, factory, sp, fp, 3840, 2160, 2, main)) ? 0 : 1;
 	}

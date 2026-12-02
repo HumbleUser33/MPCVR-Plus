@@ -20,6 +20,8 @@
 
 #include "stdafx.h"
 #include <algorithm>
+#include <atomic>
+#include <climits>
 #include <cmath>
 #include <cstddef>
 #include <mutex>
@@ -57,6 +59,9 @@ int g_givenHz = 0;
 std::mutex g_settling;
 
 thread_local int t_own = 0;
+
+std::atomic<int> g_changing = 0;
+std::atomic<ULONGLONG> g_changeEnded = 0;
 
 constexpr DWORD kModeFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL | DM_DISPLAYFREQUENCY | DM_DISPLAYFLAGS;
 
@@ -351,6 +356,26 @@ OwnCall::OwnCall()
 OwnCall::~OwnCall()
 {
 	t_own--;
+}
+
+Changing::Changing()
+{
+	g_changing++;
+}
+
+Changing::~Changing()
+{
+	g_changeEnded.store(GetTickCount64());
+	g_changing--;
+}
+
+ULONGLONG SinceChange()
+{
+	if (g_changing.load() > 0) {
+		return 0;
+	}
+	const ULONGLONG ended = g_changeEnded.load();
+	return ended ? GetTickCount64() - ended : ULLONG_MAX;
 }
 
 } // namespace ScreenRate

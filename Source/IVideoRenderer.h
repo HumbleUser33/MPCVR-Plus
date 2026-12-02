@@ -485,6 +485,10 @@ struct Settings_t {
 	// when the GPU has no time for it.
 	int  iFrameGenVfgQuality;
 
+	// Edge Aegis, Veyra's refinement of the vectors along the edges, on EchoStorm's vectors when
+	// EchoFG is told to stand on them (MOTION_MADE_EchoStorm).
+	bool bMotionEdgeAegis;
+
 	Settings_t() {
 		SetDefault();
 	}
@@ -600,6 +604,7 @@ struct Settings_t {
 		iMotionDlss                     = MOTION_DLSS_Cleaned;
 		iMotionMade                     = MOTION_MADE_Auto;
 		iFrameGenVfgQuality             = FRAMEGEN_VFG_Medium;
+		bMotionEdgeAegis                = false;
 	}
 };
 

@@ -36,7 +36,7 @@ filter. This is what `dlssnr_harness --tfgmotion` and `--tfggen` measured on the
 | Combined (OF cleaned / EchoStorm / none) | 0.413 | 0.659 | 0.132 | +0.32 ms |
 | OF raw + Veyra's FlowRefine/FlowFill | 0.318 | 0.365 | 0.264 | +1.41 ms |
 | OF SR + FlowRefine/FlowFill | 0.196 | 0.274 | 0.105 | +1.41 ms |
-| EchoStorm + FlowRefine/FlowFill | 8.240 | 1.979 | 9.855 | +1.41 ms |
+| EchoStorm + FlowRefine/FlowFill | 1.862 | 0.919 | 2.042 | +1.51 ms, EchoStorm backward besides |
 
 - PQ HDR10 measures the same (OF SR 0.180, EchoStorm 1.942): the luma convention does not matter.
 - EchoStorm's mean is its coarse guess in flat sky on big pans; where there is detail it is near
@@ -44,6 +44,10 @@ filter. This is what `dlssnr_harness --tfgmotion` and `--tfggen` measured on the
 - FlowFill does what it is for -- what the object uncovers, 3.26 px to 1.94 on raw Optical Flow --
   and nothing else for our vectors: Veyra's edge gain came from its own vectors, which it zeroed
   along the edges.
+- EchoStorm + R/F read 8.240 px here, and 34.84 dB on the film, until 2 December 2026: EchoStorm's
+  backward field was measured without the pyramid of the picture it starts from, so it was zero,
+  and the check threw out every vector that moved. Measured as the filter does it, it is the row
+  above, and 38.12 dB (*What Veyra calls Edge Aegis*).
 
 ### Measured before the enlargement or after
 
@@ -66,6 +70,7 @@ At 4K, over the scenes that move:
 | Combined | 38.21 | 38.84 | 38.37 | 17.09 |
 | EchoStorm | 38.18 | 38.79 | 38.36 | 17.13 |
 | OF raw + R/F | 38.19 | 38.86 | 38.35 | 16.67 |
+| EchoStorm on the pair + R/F | 38.12 | 38.77 | 38.26 | 17.83 |
 | OF SR + R/F | 37.58 | 38.39 | 37.70 | 19.98 |
 | OF cleaned (NR) | 37.49 | 38.38 | 37.56 | 19.96 |
 | OF cleaned (SR) | 37.42 | 38.36 | 37.49 | **19.98** |
@@ -196,8 +201,23 @@ film at 3840x1600, its motion on its own 540 lines:
 The vectors refined along the edges by matching the pictures again, then checked against those of
 the other direction and filled from their neighbours where they disagree: FlowRefine and FlowFill,
 the *R/F* rows above. It is for generators that are given vectors, and Veyra leaves it out of VFG,
-which measures its own. EchoFG on Optical Flow raw loses 0.14 dB by it (38.33 to 38.19) for 1.41 ms,
-and what an object uncovers is all it makes better. Not taken into the filter.
+which measures its own; Veyra runs it on optical flow only. EchoFG on Optical Flow raw loses 0.14 dB
+by it (38.33 to 38.19) for 1.41 ms, and what an object uncovers is all it makes better.
+
+It went into the filter on 2 December 2026 at the maintainer's word, on EchoStorm's vectors, as the
+frame maker measures them -- from nothing on each pair, and backward too (`Shaders/d3d11/
+cs_motion_edge.hlsl`, which fg_motion_passes.hlsl includes; `CEdgeAegis` gives the bench's passes'
+vectors to the bit). Its luma is read once a picture: computed for each of the 90 samples a pixel
+compares, an HDR picture's two passes took 5.97 ms at 1080p against 1.42 for an SDR one, and take
+1.54 now.
+
+| EchoStorm on the pair | Error, 1080p scenes | Film 1080p x2 | at 1/4, 2/4, 3/4 (x4) | Film 4K x2 | GPU a pair 1080p | 4K |
+|---|---|---|---|---|---|---|
+| as it comes | 2.066 px | **38.18** | **34.70 / 33.40 / 34.89** | **38.35** | 1.31 ms | 1.84 ms |
+| with Edge Aegis | **1.862 px** | 38.12 | 34.66 / 33.35 / 34.85 | 38.20 | 3.51 ms | 7.75 ms |
+
+Nearer the truth where the motion is one piece, a shade worse on a film, for some 2 ms at 1080p
+and 6 at 4K: offered, off by default.
 
 ### HDR (PQ, 1080p x2, PSNR of the 10-bit codes)
 

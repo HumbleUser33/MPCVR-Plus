@@ -191,20 +191,19 @@ BEGIN
     LTEXT           "Under 5 %, slightly cropped 4K film on a 4K screen, where a neural upscaler gains nothing visible.",IDC_STATIC_SMALL_NOTE,22,136,200,16
     LTEXT           "Downscaling",IDC_STATIC41,14,158,46,8
     COMBOBOX        IDC_COMBO3,64,156,158,100,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    GROUPBOX        "NVIDIA DLSS Super Resolution (experimental)",IDC_STATIC35,235,16,218,110
+    GROUPBOX        "NVIDIA DLSS Super Resolution (experimental)",IDC_STATIC35,235,16,218,160
     CONTROL         "Use DLSS Super Resolution for upscaling",IDC_CHECK25,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,242,30,204,10
-    CONTROL         "Also run when no enlarging is needed (DLAA)",IDC_CHECK28,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,242,44,204,10
-    LTEXT           "Needs a high-end RTX card at native 4K.",IDC_STATIC_DLAA_NOTE,250,58,196,8
-    LTEXT           "Preset",IDC_STATIC36,242,74,28,8
-    COMBOBOX        IDC_COMBO15,274,72,172,110,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "DLL",IDC_STATIC37,242,92,18,8
-    EDITTEXT        IDC_EDIT9,262,90,160,12,ES_AUTOHSCROLL
-    PUSHBUTTON      "...",IDC_BUTTON4,426,90,20,12
-    LTEXT           "",IDC_STATIC38,242,108,204,8,SS_LEFTNOWORDWRAP | SS_ENDELLIPSIS
-    GROUPBOX        "NVIDIA DLAA after scaling (experimental)",IDC_DLAA_AFTER_GROUP,235,130,218,46
-    CONTROL         "Apply DLAA after scaling",IDC_DLAA_AFTER,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,242,142,204,10
-    LTEXT           "GPU heavy: a full DLSS pass at the size the picture is shown at.",IDC_STATIC_DLAA_AFTER_NOTE,250,153,196,8
-    CONTROL         "Run it after DLSS 5 NR",IDC_DLAA_AFTER_NR,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,250,163,196,10
+    CONTROL         "Also run when no enlarging is needed (DLAA)",IDC_CHECK28,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,250,44,196,10
+    LTEXT           "Needs a high-end RTX card at native 4K.",IDC_STATIC_DLAA_NOTE,262,56,184,8
+    CONTROL         "Apply DLAA after scaling",IDC_DLAA_AFTER,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,242,72,204,10
+    CONTROL         "Run it after DLSS 5 NR",IDC_DLAA_AFTER_NR,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,250,86,196,10
+    LTEXT           "GPU heavy: a full DLSS pass at the size the picture is shown at.",IDC_STATIC_DLAA_AFTER_NOTE,250,98,196,16
+    LTEXT           "Preset",IDC_STATIC36,242,122,28,8
+    COMBOBOX        IDC_COMBO15,274,120,172,110,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "DLL",IDC_STATIC37,242,140,18,8
+    EDITTEXT        IDC_EDIT9,262,138,160,12,ES_AUTOHSCROLL
+    PUSHBUTTON      "...",IDC_BUTTON4,426,138,20,12
+    LTEXT           "",IDC_STATIC38,242,156,204,8,SS_LEFTNOWORDWRAP | SS_ENDELLIPSIS
 END
 
 IDD_SECTION_DETAIL DIALOGEX 0, 0, 460, 180
@@ -375,7 +374,8 @@ BEGIN
     COMBOBOX        IDC_MOTION_DLSS,316,62,130,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     LTEXT           "EchoFG stands on",IDC_STATIC_MOTION_MADE,242,82,70,8
     COMBOBOX        IDC_MOTION_MADE,316,80,130,80,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "Measured once a picture, before anything enlarges it, for DLSS 5 NR, DLSS SR, the DLAA after scaling and EchoFG. The stabilizer always takes the raw vectors. NVIDIA VFG measures its own, at that resolution too, and takes the change of shot.",IDC_STATIC_MOTION_NOTE,242,102,204,66
+    CONTROL         "Enable Edge Aegis",IDC_MOTION_EDGE_AEGIS,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,250,96,196,10
+    LTEXT           "Measured once a picture, before anything enlarges it, for DLSS 5 NR, DLSS SR, the DLAA after scaling and EchoFG. The stabilizer always takes the raw vectors. NVIDIA VFG measures its own, at that resolution too, and takes the change of shot.",IDC_STATIC_MOTION_NOTE,242,112,204,58
 END
 
 IDD_SECTION_PRESENT DIALOGEX 0, 0, 460, 180

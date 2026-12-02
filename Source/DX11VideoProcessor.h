@@ -363,6 +363,7 @@ private:
 	int  m_iDlssNRFlowDivider = DLSSNR_FLOW_DEF;   // Optical Flow on the film's picture divided by this, for everyone; 0: Auto
 	int  m_iMotionDlss = MOTION_DLSS_Cleaned;      // the vectors DLSS is given, MOTION_DLSS_*
 	int  m_iMotionMade = MOTION_MADE_Auto;         // what EchoFG's pictures stand on, MOTION_MADE_*
+	bool m_bMotionEdgeAegis = false;               // and Edge Aegis on EchoStorm's vectors
 	bool m_bDlssNewPicture = false;     // the next DLSS pass sees a new picture, not a redraw
 	ID3D11Texture2D* m_pDlssNRVectorsGiven = nullptr;   // what the network holds as its vectors; identity only
 	// A session whose evaluation failed is started again, a moment later and no more
@@ -668,6 +669,11 @@ private:
 	unsigned m_fgPlanned = 0, m_fgShort = 0;
 	static constexpr unsigned kFgWarm = 60;    // made pictures planned before any is counted
 	unsigned m_fgWarm = 0;
+	// Nothing judged for this long after the screen's mode changed, or its refresh was seen to.
+	static constexpr ULONGLONG kFgSettleMs = 5000;
+	double m_fgJudgedPeriodMs = 0;             // the refresh period the counts are of
+	ULONGLONG m_fgJudgeFromMs = 0;             // GetTickCount64 from which they are kept again
+	bool m_bFgJudgeHeld = false;               // nothing judged now, the trace told so
 	long long m_fgGpuFree = 0;                 // when the GPU is reckoned to be done with the last one made
 	unsigned m_fgShortNoted = 0;               // pictures with no time noted in the trace, the first few
 	std::atomic<int> m_cadenceAhead = 0;       // how much earlier samples are asked for so that one can be made, 100 ns

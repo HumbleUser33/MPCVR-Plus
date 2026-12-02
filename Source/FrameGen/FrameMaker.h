@@ -28,6 +28,7 @@
 #include <thread>
 #include "DX11Helper.h"
 #include "Motion/MotionStage.h"
+#include "FrameGen/EdgeAegis.h"
 #include "FrameGen/echo/EchoFlow.h"
 #include "FrameGen/echo/EchoSynth11.h"
 #include "FrameGen/vfg/VfgGenerator.h"
@@ -71,8 +72,14 @@ public:
 	// the same.
 	void SetMotion(Source source, const CMotionStage::FlowSettings& pairFlow);
 	Source MotionSource() const { return m_source; }
-	// What the last picture made stood on, for the statistics.
+	// Edge Aegis (CEdgeAegis) on EchoStorm's vectors, where EchoStorm is the source asked for: the
+	// pair measured backward as well, and the forward vectors refined and filled against it.
+	void SetEdgeAegis(bool bOn);
+	// What the last picture made stood on, for the statistics' Motion step, where it is not the
+	// renderer's stage: VFG's own, or what was measured on the pair. Empty for the stage's.
 	std::wstring MotionText() const;
+	// The lines VFG measures its motion on: those asked for, or its own 540, the picture's at most.
+	UINT VfgMotionLines() const;
 
 	// Which makes the pictures, and with VFG which of its models (CVfgGenerator::Mode): VFG is
 	// loaded at the next Prepare, and EchoFG makes them until it is ready, and for good where it
@@ -188,6 +195,10 @@ private:
 	CEchoSynth11 m_Synth;
 	CMotionStage m_PairFlow;     // Optical Flow on the pair, where the renderer's stage did not measure it
 	CEchoFlow m_EchoFlow;        // and where Optical Flow does not run, or EchoStorm is asked for
+	CEchoFlow m_EchoBack;        // with Edge Aegis, EchoStorm on the pair the other way round
+	CEdgeAegis m_Aegis;
+	bool m_bEdgeAegis = false;   // asked for
+	bool m_bPairAegis = false;   // and run on the pair measured here
 	Source m_source = Source::OpticalFlow;
 	CMotionStage::FlowSettings m_pairFlow;
 	bool m_bReady = false;

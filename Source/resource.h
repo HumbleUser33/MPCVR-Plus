@@ -224,6 +224,10 @@
 #define IDF_CS_11_ECHO_SYNTH_MARKLARGE  2121
 #define IDF_CS_11_ECHO_SYNTH_MARKUPDATE 2122
 #define IDF_CS_11_ECHO_SYNTH_GRAINSTAT  2123
+// Edge Aegis, Veyra's FlowRefine and FlowFill on EchoFG's vectors (Source/FrameGen/EdgeAegis.cpp)
+#define IDF_CS_11_EDGE_REFINE           2124
+#define IDF_CS_11_EDGE_FILL             2125
+#define IDF_CS_11_EDGE_LUMA             2126
 #define IDC_EDIT1                       1001
 #define IDC_EDIT2                       1002
 #define IDC_EDIT_DISPLAYMAX             1003
@@ -453,7 +457,8 @@
 #define IDC_DLAA_AFTER                     1387
 #define IDC_STATIC_DLAA_AFTER_NOTE         1388
 #define IDC_DLAA_AFTER_NR                  1389
-#define IDC_DLAA_AFTER_GROUP               1390
+// The DLAA after scaling's box had this number; it is in DLSS Super Resolution's now.
+#define IDC_MOTION_EDGE_AEGIS              1390
 // The HDR curve's tab (Source/HdrCurve.h): 1391-1399, then the numbers left free below,
 // 1293-1299, 1223, 1234-1236 and 1264. The labels have numbers so that they grey with
 // their boxes.

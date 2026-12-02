@@ -467,8 +467,8 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 	}
 	m_motionRotation = rotation;
 	m_bMotionFlip = m_bFlip;
-	// What each consumer takes, for the statistics: DLSS one shape, EchoFG another, the
-	// stabilizer raw. EchoStorm is measured by the frame maker on its pair, not here.
+	// What each consumer takes, for the statistics' Motion step: DLSS one shape, EchoFG another,
+	// the stabilizer raw. EchoStorm is measured by the frame maker on its pair, not here.
 	const bool bMadeStage = bFG || (CadenceSlips() == CADENCE_SLIPS_OnCutOrMade && CadenceActive() && m_iMotionMade != MOTION_MADE_EchoStorm);
 	const bool bMadeCleaned = bMadeStage && m_iMotionMade == MOTION_MADE_Cleaned;
 	const bool bDlssCleaned = m_iMotionDlss == MOTION_DLSS_Cleaned;
@@ -483,7 +483,7 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 			add(dlss, L"DLSS 5 NR");
 		}
 		if (bNR && m_iDlssNRStabilizer > 0) {
-			add(raw, L"its stabilizer");
+			add(raw, L"the stabilizer");
 		}
 		if (bSR) {
 			add(dlss, L"DLSS SR");
@@ -496,10 +496,10 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 		}
 		std::wstring text = m_MotionStage.GetStatusLine();
 		if (!cleaned.empty()) {
-			text += L"; cleaned for " + cleaned;
+			text += L": cleaned for " + cleaned;
 		}
 		if (!raw.empty()) {
-			text += L"; raw for " + raw;
+			text += (cleaned.empty() ? L": raw for " : L"; raw for ") + raw;
 		}
 		if (text != m_strMotion) {
 			m_strMotion = text;
@@ -667,6 +667,7 @@ HRESULT CDX11VideoProcessor::DlssSRRun(const UINT featW, const UINT featH, Tex2D
 	// better, on still pictures (--tsrq) as on films (--tsrclip), for 3 ms more. It used
 	// to be measured on DLSS's own input, after DLSS 5 NR when that ran: the vectors
 	// measured before the network were found as good (0.43 px either way).
+	// For the statistics, only when it has none: the Motion step says what it is given.
 	std::wstring motion = L"no vectors";
 	ID3D11Texture2D* pMotion = nullptr;
 	const bool bNewPicture = m_bDlssSRNewPicture;
@@ -681,8 +682,7 @@ HRESULT CDX11VideoProcessor::DlssSRRun(const UINT featW, const UINT featH, Tex2D
 			o.bCut = true;
 			o.place = m_motionPlaceSR;
 			pMotion = m_MotionStage.Vectors(m_pDeviceContext, kMotionSR, o);
-			motion = pMotion ? std::wstring(bRaw ? L"Optical Flow, raw, shared" : L"Optical Flow, global motion, shared")
-				: m_MotionStage.GetStatusLine();
+			motion = pMotion ? std::wstring() : L"no vectors: " + m_MotionStage.GetStatusLine();
 		}
 		if (motion != m_strDlssSRMotion) {
 			m_strDlssSRMotion = motion;

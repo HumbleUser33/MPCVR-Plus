@@ -109,6 +109,10 @@ static LONG WINAPI pNewChangeDisplaySettingsExWDX11(
 	_In_ DWORD dwflags,
 	_In_opt_ LPVOID lParam)
 {
+	// Counted as a mode change whoever asks, so that what the presentation does meanwhile is put
+	// down to it (ScreenRate::SinceChange). A test changes nothing; it is counted all the same, for
+	// the moment it lasts.
+	const ScreenRate::Changing changing;
 	if (lpDevMode && !(dwflags & CDS_TEST) && lpDevMode->dmSize >= offsetof(DEVMODEW, dmDisplayFrequency) + sizeof(DWORD)) {
 		// The driver's own bytes follow the structure at dmSize, and stay there.
 		const size_t bytes = (size_t)lpDevMode->dmSize + lpDevMode->dmDriverExtra;
@@ -505,6 +509,7 @@ CDX11VideoProcessor::CDX11VideoProcessor(CMpcVideoRenderer* pFilter, const Setti
 	m_iDlssNRFlowDivider   = config.iDlssNRFlowDivider;
 	m_iMotionDlss          = config.iMotionDlss;
 	m_iMotionMade          = config.iMotionMade;
+	m_bMotionEdgeAegis     = config.bMotionEdgeAegis;
 	m_iDlssNRWorkingScale  = config.iDlssNRWorkingScale;
 	m_bDlssSR              = config.bDlssSR;
 	m_bDlssSRDlaa          = config.bDlssSRDlaa;
@@ -5645,6 +5650,7 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 		m_iDlssNRFlowDivider   = config.iDlssNRFlowDivider;
 		m_iMotionDlss          = config.iMotionDlss;
 		m_iMotionMade          = config.iMotionMade;
+		m_bMotionEdgeAegis     = config.bMotionEdgeAegis;
 
 		// Only a different DLL justifies tearing the whole session down.
 		if (m_strDlssNRDllPath != config.szDlssNRDllPath) {
