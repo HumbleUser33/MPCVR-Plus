@@ -271,6 +271,79 @@ static void AddGrain(std::vector<float>& rgba, int W, int H, float sigma, uint32
 	(void)W; (void)H;
 }
 
+// White noise blurred to grains `size` pixels across (a Gaussian of that sigma), brought
+// back to a standard deviation of one: a separable kernel k leaves white noise of variance
+// one with (sum k^2)^2.
+static void GrainPlane(std::vector<float>& plane, int W, int H, float size, Rng& r)
+{
+	plane.resize((size_t)W * H);
+	for (float& v : plane) {
+		v = r.Gauss();
+	}
+	if (size <= 0) {
+		return;
+	}
+	const int radius = std::max(1, (int)std::ceil(3 * size));
+	std::vector<float> k(2 * (size_t)radius + 1);
+	double sum = 0, sum2 = 0;
+	for (int i = -radius; i <= radius; i++) {
+		k[i + radius] = std::exp(-0.5f * i * i / (size * size));
+		sum += k[i + radius];
+	}
+	for (float& v : k) {
+		v = (float)(v / sum);
+		sum2 += (double)v * v;
+	}
+	const float norm = (float)(1.0 / sum2);
+	std::vector<float> tmp(plane.size());
+	for (int y = 0; y < H; y++) {
+		const float* row = &plane[(size_t)y * W];
+		for (int x = 0; x < W; x++) {
+			float acc = 0;
+			for (int i = -radius; i <= radius; i++) {
+				acc += k[i + radius] * row[std::clamp(x + i, 0, W - 1)];
+			}
+			tmp[(size_t)y * W + x] = acc;
+		}
+	}
+	for (int y = 0; y < H; y++) {
+		for (int x = 0; x < W; x++) {
+			float acc = 0;
+			for (int i = -radius; i <= radius; i++) {
+				acc += k[i + radius] * tmp[(size_t)std::clamp(y + i, 0, H - 1) * W + x];
+			}
+			plane[(size_t)y * W + x] = acc * norm;
+		}
+	}
+}
+
+// Film grain as a film has it, where AddGrain is white, grey and the same at every level:
+// grains about a pixel across, strongest in the shadows and fading towards the highlights,
+// and in colour too, coarser than in the luma. sigma is the luma grain's deviation near
+// black, size its sigma in pixels. All of it is read off four grained films, two pictures
+// in a row where nothing moves, on their flattest blocks: a deviation of 0.0045 to 0.013
+// in the luma, a half to two thirds of it at a luma of 0.35 to 0.6 against 0.15 to 0.35,
+// neighbours correlated 0.63 to 0.83 (a Gaussian of 0.74 to 1.15 pixels), and colour grain
+// from a tenth of the luma's to one and a half times it.
+static void AddFilmGrain(std::vector<float>& rgba, int W, int H, float sigma, float size, uint32_t seed)
+{
+	Rng r(seed);
+	std::vector<float> ny, ncb, ncr;
+	GrainPlane(ny, W, H, size, r);
+	GrainPlane(ncb, W, H, 1.5f * size, r);
+	GrainPlane(ncr, W, H, 1.5f * size, r);
+	for (size_t i = 0; i < ny.size(); i++) {
+		float* p = &rgba[4 * i];
+		const float y = std::clamp(Luma(p), 0.0f, 1.0f);
+		const float a = sigma * std::max(0.2f, 1.1f - 1.2f * y);
+		const float dy = a * ny[i], dcb = 0.45f * a * ncb[i], dcr = 0.45f * a * ncr[i];
+		// BT.709 Y'CbCr to R'G'B'.
+		p[0] = std::clamp(p[0] + dy + 1.5748f * dcr, 0.0f, 1.0f);
+		p[1] = std::clamp(p[1] + dy - 0.1873f * dcb - 0.4681f * dcr, 0.0f, 1.0f);
+		p[2] = std::clamp(p[2] + dy + 1.8556f * dcb, 0.0f, 1.0f);
+	}
+}
+
 // A JPEG round trip through WIC: blocking, ringing and chroma damage, close to
 // what a web release leaves behind.
 static bool JpegRoundTrip(IWICImagingFactory* factory, std::vector<float>& rgba, int W, int H, float quality, std::string& error)

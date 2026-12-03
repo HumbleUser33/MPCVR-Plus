@@ -1029,6 +1029,7 @@ static int RunOracle(ID3D11Device* dev, ID3D11DeviceContext* ctx, CDlssNR& dlss,
 #include "fggen_suite.inl"
 #include "motionshare_suite.inl"
 #include "fgport_suite.inl"
+#include "dlaa_suite.inl"
 
 int wmain(int argc, wchar_t** argv)
 {
@@ -1179,6 +1180,7 @@ int wmain(int argc, wchar_t** argv)
 	const bool temporalFgGen = hasArg(L"--tfggen");             // every frame generator on a film, against the truth
 	const bool temporalMotionShare = hasArg(L"--tmotionshare"); // the motion measured once for everyone, against each one's own
 	const bool temporalFgPort = hasArg(L"--tfgport");           // the filter's NVIDIA VFG against the bench's
+	const bool temporalDlaa = hasArg(L"--tdlaa");               // the DLAA as a picture cleaner on grained film, with each kind of vectors; --tdlaapart a|b
 	std::wstring fgGens, fgSource = L"sr";   // --fggens a,b,c: which generators (all found); --fgsource: the vectors they are given
 	int fgSize = 1080, fgStep = 2, fgVfgMode = 1;   // --fgsize 1080|2160, --fgstep 2|4, --fgvfgmode 0|1|2
 	int fgSave = 0;                                 // --fgsave N: the pictures made for the first N pairs, as BMP
@@ -1227,9 +1229,13 @@ int wmain(int argc, wchar_t** argv)
 		}
 	}
 	std::wstring srClipWhich;   // --tsrclipwhich now,film,...: only those rows
+	int srClipScale = 2;        // --tsrclipscale 1: the DLAA, the pictures kept at their size
 	for (int i = 1; i + 1 < argc; i++) {
 		if (!wcscmp(argv[i], L"--tsrclipwhich")) {
 			srClipWhich = argv[i + 1];
+		}
+		if (!wcscmp(argv[i], L"--tsrclipscale")) {
+			srClipScale = _wtoi(argv[i + 1]);
 		}
 	}
 	float nrFlowFactor = 0;   // --nrflow N: --tnrscale with Optical Flow at N working pixels per flow pixel (1.5: 2/3)
@@ -1257,7 +1263,7 @@ int wmain(int argc, wchar_t** argv)
 		temporalStabBench, temporalUpscale, temporalUpscaleCost, temporalChroma, temporalSharpen, temporalClean, temporalMpvPort,
 		temporalDownPort, temporalDownscale, temporalDither, temporalToneMap, temporalHdrCurve, temporalHdrTune, temporalSR, temporalSRQuality, temporalSRStill, temporalSRPort,
 		temporalPipeline, temporalNRScale, temporalSRClip, temporalSRCut, temporalCutScan, temporalAutoMask, temporalLogo,
-		temporalCadence, temporalCadenceCut, temporalCadenceMade, temporalEchoPerf, temporalFgMotion, temporalFgGen, temporalMotionShare, temporalFgPort };
+		temporalCadence, temporalCadenceCut, temporalCadenceMade, temporalEchoPerf, temporalFgMotion, temporalFgGen, temporalMotionShare, temporalFgPort, temporalDlaa };
 	if (std::count(std::begin(suites), std::end(suites), true) > 1) {
 		Head("Result");
 		printf("  more than one suite named: the harness runs one a call, give each its own\n");
@@ -1269,11 +1275,15 @@ int wmain(int argc, wchar_t** argv)
 	if (temporal || temporalOracle || temporalEffect || temporalFlow
 			|| temporalStab || temporalStabPort || temporalStabBench || temporalUpscale || temporalUpscaleCost || temporalChroma || temporalSharpen || temporalClean || temporalMpvPort || temporalDownPort || temporalDownscale || temporalDither || temporalToneMap || temporalHdrCurve || temporalHdrTune || temporalSR || temporalSRQuality || temporalSRStill || temporalSRPort || temporalPipeline || temporalNRScale || temporalSRClip || temporalSRCut || temporalCutScan || temporalAutoMask || temporalLogo
 			|| temporalCadence || temporalCadenceCut || temporalCadenceMade || temporalEchoPerf || temporalFgMotion || temporalFgGen
-			|| temporalMotionShare || temporalFgPort) {
+			|| temporalMotionShare || temporalFgPort || temporalDlaa) {
 		int srRefs = 0;   // --srrefs N: only the first N references
+		int dlaaPart = 0;   // --tdlaapart a|b: the DLAA at the film's size only, or before and after the scaling only
 		for (int i = 1; i + 1 < argc; i++) {
 			if (!wcscmp(argv[i], L"--srrefs")) {
 				srRefs = _wtoi(argv[i + 1]);
+			}
+			if (!wcscmp(argv[i], L"--tdlaapart")) {
+				dlaaPart = argv[i + 1][0] == L'a' ? 1 : argv[i + 1][0] == L'b' ? 2 : 0;
 			}
 		}
 		const int rc = temporalCadence ? temporal::RunCadence()
@@ -1284,6 +1294,7 @@ int wmain(int argc, wchar_t** argv)
 				: temporal::RunFgMotion(dev, ctx, hasArg(L"--fgfilmonly"), hasArg(L"--fgscenesonly"), hasArg(L"--fgea"), hasArg(L"--fgechoscale")))
 			: temporalMotionShare ? temporal::RunMotionShare(dev, ctx)
 			: temporalFgPort ? temporal::RunFgPort(dev, ctx)
+			: temporalDlaa ? temporal::RunDlaa(dev, ctx, srDllPath.c_str(), srRefs, dlaaPart)
 			: temporalFgGen ? temporal::RunFgGen(dev, ctx, fgGens, fgSize, fgStep, fgSource, (unsigned)fgVfgMode, fgSave, fgAt, hasArg(L"--fghdr"), fgMotionAt)
 			: temporalLogo ? temporal::RunLogo(dev, ctx, hasArg(L"--real") ? 2 : hasArg(L"--study") ? 1 : 0, logoFilm.c_str())
 			: temporalAutoMask ? temporal::RunAutoMask(dev, ctx, dlss, autoMaskClip.c_str(), autoMaskSkin)
@@ -1291,7 +1302,7 @@ int wmain(int argc, wchar_t** argv)
 			: temporalSRCut ? temporal::RunSRCut(dev, ctx, srCut.c_str(), srDllPath.c_str(), hasArg(L"--tsrcrops"),
 				hasArg(L"--tsrcutnr") ? &dlss : nullptr)
 			: temporalSRClip ? temporal::RunSRClip(dev, ctx, srClip.c_str(), srDllPath.c_str(), hasArg(L"--tsrcrops"), srClipWhich.c_str(),
-				hasArg(L"--tsrclipnr") ? &dlss : nullptr)
+				hasArg(L"--tsrclipnr") ? &dlss : nullptr, srClipScale)
 			: temporalNRScale ? temporal::RunNRScale(dev, ctx, dlss, temporalImage.c_str(), nrFlowFactor)
 			: temporalPipeline ? temporal::RunPipeline(dev, ctx, dlss, srDllPath.c_str(), temporalFrames)
 			: temporalSRPort ? temporal::RunSRPort(dev, ctx, srRefs)

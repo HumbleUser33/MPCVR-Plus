@@ -88,6 +88,8 @@ def register(now, last, steps, brightness=True, robust=True, margin=8):
         weight = inner
         if robust:
             r2 = (e * e * inner).reshape(h // BLOCK, BLOCK, w // BLOCK, BLOCK).mean(axis=(1, 3))
+            if not (r2 > 0).any():
+                break   # the same picture twice (ffmpeg gives the first one twice after a seek now and then): no motion
             keep = (r2 < ROBUST * np.median(r2[r2 > 0])).astype(np.float32)
             weight = np.repeat(np.repeat(keep, BLOCK, 0), BLOCK, 1) * inner
         cols = [gain * gx, gain * gy] + ([L, np.ones_like(L)] if brightness else [])

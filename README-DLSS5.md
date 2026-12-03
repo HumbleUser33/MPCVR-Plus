@@ -3877,7 +3877,13 @@ dlssnr_harness.exe --tsrport      DLSS SR's vectors from the filter against the 
 dlssnr_harness.exe --tsrclip <dir> DLSS SR on a real film's frames: the shimmer of what holds still once the film's
                                   own motion is taken out, for each way of making the vectors and each preset
                                   (--tsrclipnr: through DLSS 5 NR first; --tsrclipwhich now,rob,...: those rows;
-                                  --tsrcrops: a crop of every frame, to look at)
+                                  --tsrcrops: a crop of every frame, to look at; --tsrclipscale 1: the DLAA,
+                                  the frames kept at their size)
+dlssnr_harness.exe --tdlaa        the DLAA as a picture cleaner on grained film: a camera over a 4K frame (still,
+                                  weave, pans, a zoom, an object), grained as the four grained films the grain
+                                  was read off are, with exact, no, raw and cleaned vectors and each preset;
+                                  then the DLAA before the scaling against after it, and DLSS SR, at the
+                                  screen's size, and what each costs (--tdlaapart a|b: one part; --srrefs N)
 dlssnr_harness.exe --tsrcut <dir> DLSS SR across a film's cuts: the dark trail a bright shot kept of a darker one,
                                   with the cut detection, without it, and against a reset of DLSS on the cut, and
                                   the pictures the detection called a cut against the clip's own
@@ -3929,6 +3935,10 @@ film's own motion from frame to frame, `motion.txt`, which `python clip_motion.p
 writes beside them: neither is in the repository. A film weaves, the whole picture moving by a
 fraction of a pixel from one frame to the next, and a still wall can only be judged once that
 motion is taken out.
+
+`python clip_shots.py <film>` finds a film's shots and says how each moves -- still, weave, pan,
+zoom, a subject moving on its own -- which is how the passages these suites measure on are
+chosen.
 
 `--tsrcut` takes the same kind of folder, a few seconds around a cut, and finds the cuts in it
 itself. `--tcutscan` needs `ffmpeg` and `ffprobe` on the path, and writes `cutscan_<film>.csv`,
