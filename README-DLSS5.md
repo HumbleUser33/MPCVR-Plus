@@ -897,8 +897,14 @@ step): the turn took 0.5 to 0.8 ms at 2880x1200 in 4:4:4, and 12.0 to 12.4 ms in
 Super Resolution. With DLSS 5 NR on the same side, before or after the resizing, the cleaner came
 one step before the network, and one after it with *Run it after DLSS 5 NR*, on every run
 (`--afternr`, with `--nrafter` and `--dlaaafternr`). Some of those runs compared stills of
-different moments of the film, the build before December's as well: the bench's seek did not
-always take, which says nothing of the picture.
+different moments of the film, the build before December's as well, which said nothing of the
+picture: the bench seeked again 500 ms after pausing, whatever the graph had done. It now waits
+for the graph to say it is paused, before the seek and after it, which a renderer flushed while
+paused says only once the picture after the seek has reached it, and takes no still where the
+graph is not at `--seek` (a `seek` line says what it did). Since then eleven runs of the four
+series put their stills within 0.73 levels of each other on the mean of the blocks, but for one
+passage of one run, 8.56 levels apart with the graph at `--seek`, which six more runs of that
+series did not repeat.
 
 **Its vectors.** The DLAA has nothing to enlarge, so all it does it does with the history its
 vectors bring back, and on grain the vectors DLSS SR is given by default held it back: over
@@ -4210,7 +4216,9 @@ and on while an HDR picture plays and reads the screen each time against the sta
 and ticking *Convert to SDR* gives, which caught HDR output left in PQ for an SDR picture (meant
 for a still chart: a grey window of a Calman set); `--file <path> [--seek <seconds>]` plays a real
 film through LAV Splitter and LAV Video, the ones the installed player carries, with the sound
-rendered silently so the graph is clocked as the player clocks it. The program
+rendered silently so the graph is clocked as the player clocks it; the stills `--afternr` and
+`--vpturns` compare are read paused at `--seek` once the graph says it is there, and a `seek`
+line says what was done when it was not. The program
 carries a Windows 10 manifest, without which the version helpers answer 6.2 and the pages grey
 what the player would not; it turns HDR passthrough off for its runs in exchange, since the
 filter may then switch the display's own HDR state, which is not what is being measured.

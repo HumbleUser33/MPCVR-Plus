@@ -1093,6 +1093,8 @@ struct Result {
 	std::vector<float> stillLinear; // --vpturns: the same, unclipped scRGB
 	double stillMean = 0, stillP99 = 0, stillPeak = 0, stillColour = 0, stillAbove = 0, stillDetail = 0;
 	DXGI_FORMAT stillFormat = DXGI_FORMAT_UNKNOWN;  // what the desktop frame came in
+	std::string seekNote;           // --seek not where it was asked, and what was done about it
+	bool bSeekFailed = false;       // and the still not taken, the film being somewhere else
 	double stopSeconds[3] = {};
 	bool bSnapshotChanged = false;  // --aftergrab: the screen was not the same after a snapshot
 	int curveFailures = 0;          // --hdrcurve: what the curve did on the screen, against what it is for
@@ -2461,6 +2463,18 @@ static Result RunConfig(HMODULE hFilter, HWND hwnd, const Config& config, SIZE s
 
 	// Sessions, features and Optical Flow settle first.
 	Pump(5000);
+	// A still of the film's start was once compared with another run's at --seek, two
+	// moments of the film. Where the film is once it plays is checked, and the seek made
+	// before Run made again if it is somewhere else.
+	if (g_filmFile && g_filmSeek > 0) {
+		const double at = PositionSeconds(pGraph);
+		if (at >= 0 && (at < g_filmSeek - 1 || at > g_filmSeek + 10)) {
+			const HRESULT hrSeek = SeekTo(pGraph, g_filmSeek);
+			Pump(3000);
+			result.seekNote = std::format("asked for {:.1f} s, at {:.1f} s 5 s after Run; seeked again (0x{:08X}), at {:.1f} s",
+				g_filmSeek, at, (unsigned)hrSeek, PositionSeconds(pGraph));
+		}
+	}
 	// The desktop as Windows composes it, which is the only place the video
 	// processor's own extensions can be seen at all.
 	CScreenWatch watch;
@@ -2836,11 +2850,34 @@ static Result RunConfig(HMODULE hFilter, HWND hwnd, const Config& config, SIZE s
 	if (g_filmFile) {
 		// Two renderers can only be compared on the same picture, and playback never
 		// stops on the same frame twice. Paused and seeked again, the frame shown is
-		// the one at that position and nothing else.
+		// the one at that position and nothing else -- once the graph says it is paused
+		// again, which a renderer flushed while paused says only when the picture after the
+		// seek has reached it (the frame counter does not tell: it counts only while
+		// running), and the graph says it is there. A seek that did not take is tried
+		// again, and said; the still is not taken at all after three, rather than compared
+		// with another moment of the film.
 		pMC->Pause();
+		OAFilterState state = State_Stopped;
+		pMC->GetState(5000, &state);
 		Pump(500);
-		SeekTo(pGraph, g_filmSeek);
-		Pump(2500);
+		std::string tries;
+		bool bThere = false;
+		for (int attempt = 0; attempt < 3 && !bThere; attempt++) {
+			const HRESULT hrSeek = SeekTo(pGraph, g_filmSeek);
+			const HRESULT hrState = pMC->GetState(5000, &state);
+			Pump(2500);   // the DLSS passes settle on the paused picture, as before
+			const double at = PositionSeconds(pGraph);
+			bThere = SUCCEEDED(hrSeek) && hrState == S_OK && state == State_Paused
+				&& at >= 0 && std::abs(at - g_filmSeek) <= 0.5;
+			if (!bThere) {
+				tries += std::format("{}paused seek {}: 0x{:08X}, state 0x{:08X}, at {:.2f} s", tries.empty() ? "" : "; ",
+					attempt + 1, (unsigned)hrSeek, (unsigned)hrState, at);
+			}
+		}
+		if (!tries.empty()) {
+			result.seekNote += (result.seekNote.empty() ? "" : "; ") + tries + (bThere ? ", then there" : "");
+		}
+		result.bSeekFailed = !bThere;
 	}
 	// --hdrcurve: its step in the statistics, then the same paused picture off the desktop,
 	// statistics off, with the curve and without it. The shadows are the pixels under 10 nits
@@ -3012,7 +3049,7 @@ static Result RunConfig(HMODULE hFilter, HWND hwnd, const Config& config, SIZE s
 			after == screenBeforeGrab ? L"the snapshot left the picture as it was" : L"FAIL: the picture changed after a snapshot");
 		result.bSnapshotChanged = after != screenBeforeGrab;
 	}
-	if ((g_bAfterNR || g_bVPTurns) && watch.Ready()) {
+	if ((g_bAfterNR || g_bVPTurns) && watch.Ready() && !result.bSeekFailed) {
 		// The same still under every run, as the desktop shows it. The filter's own
 		// snapshot is drawn without the DLSS passes, so it would compare the runs on a
 		// picture none of them put on the screen.
@@ -4440,8 +4477,12 @@ int wmain(int argc, wchar_t* argv[])
 			printf("   the processor: %s\n", !(r.vpUse & (VPUSE_Converting | VPUSE_Resizing)) ? "not in the chain"
 				: (r.vpUse & VPUSE_Resizing) ? "converts and resizes" : "converts");
 			wprintf(L"   on its way out: %s\n", r.hdrLine.empty() ? L"SDR" : r.hdrLine.c_str());
+			if (!r.seekNote.empty()) {
+				printf("   seek         : %s\n", r.seekNote.c_str());
+			}
 			if (r.stillCrop.empty()) {
-				printf("   FAIL: no still read off the desktop\n\n");
+				printf(r.bSeekFailed ? "   FAIL: no still, the film not at --seek\n\n"
+					: "   FAIL: no still read off the desktop\n\n");
 				failures++;
 				continue;
 			}
@@ -4505,8 +4546,12 @@ int wmain(int argc, wchar_t* argv[])
 					: "was asked for and the processor's second turn does not have it");
 				failures++;
 			}
+			if (!r.seekNote.empty()) {
+				printf("   seek         : %s\n", r.seekNote.c_str());
+			}
 			if (r.stillCrop.empty()) {
-				printf("   FAIL: no still read off the desktop\n");
+				printf(r.bSeekFailed ? "   FAIL: no still, the film not at --seek\n"
+					: "   FAIL: no still read off the desktop\n");
 				failures++;
 			} else {
 				SaveBmp(exeDir + L"\\afternr_" + std::to_wstring(c) + L".bmp", r.stillCrop, r.stillW, r.stillH);

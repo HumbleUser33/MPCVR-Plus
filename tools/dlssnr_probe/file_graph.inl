@@ -127,11 +127,20 @@ static std::string BuildFileGraph(IFilterGraph2* pGraph, const wchar_t* file, IB
 }
 
 // Where to start playing, in seconds from the beginning.
-static void SeekTo(IFilterGraph2* pGraph, double seconds)
+static HRESULT SeekTo(IFilterGraph2* pGraph, double seconds)
 {
 	CComQIPtr<IMediaSeeking> pSeeking(pGraph);
-	if (pSeeking) {
-		LONGLONG position = (LONGLONG)(seconds * 10000000.0);
-		pSeeking->SetPositions(&position, AM_SEEKING_AbsolutePositioning, nullptr, AM_SEEKING_NoPositioning);
+	if (!pSeeking) {
+		return E_NOINTERFACE;
 	}
+	LONGLONG position = (LONGLONG)(seconds * 10000000.0);
+	return pSeeking->SetPositions(&position, AM_SEEKING_AbsolutePositioning, nullptr, AM_SEEKING_NoPositioning);
+}
+
+// Where the graph says the film is, in seconds; -1 where it cannot say.
+static double PositionSeconds(IFilterGraph2* pGraph)
+{
+	CComQIPtr<IMediaSeeking> pSeeking(pGraph);
+	LONGLONG position = 0;
+	return pSeeking && SUCCEEDED(pSeeking->GetCurrentPosition(&position)) ? position / 1e7 : -1.0;
 }
