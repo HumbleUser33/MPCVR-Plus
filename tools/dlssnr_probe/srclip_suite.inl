@@ -90,6 +90,30 @@ CDlssStabilizer::FlowSettings ClipGlobal(float deadZone, int refine, float robus
 	return flow;
 }
 
+// The filter's vectors with the global motion refined on frames blurred this many flow
+// pixels (FlowSettings::globalBlur); globalOnly, no block keeping a vector of its own.
+CDlssStabilizer::FlowSettings ClipBlur(float sigma, bool globalOnly = false)
+{
+	CDlssStabilizer::FlowSettings flow = CDlssStabilizer::ForDlssSR();
+	flow.globalBlur = sigma;
+	if (globalOnly) {
+		// No block keeps its own vector.
+		flow.snapLow = 100.0f;
+		flow.snapHigh = 200.0f;
+	}
+	return flow;
+}
+
+// The vectors --tdlaa found best: the global motion refined on blurred frames as a
+// similarity (translation, zoom, rotation), and a kept vector proved on the frames.
+CDlssStabilizer::FlowSettings ClipCamera(bool globalOnly = false, float proof = 2.0f)
+{
+	CDlssStabilizer::FlowSettings flow = ClipBlur(2.5f, globalOnly);
+	flow.globalModel = 1;
+	flow.vectorProof = proof;
+	return flow;
+}
+
 // A PNG at its own size, 16 bits a channel kept, as RGBA half floats.
 bool LoadClipFrame(IWICImagingFactory* factory, const wchar_t* path, int& W, int& H, std::vector<HALF>& half, std::string& error)
 {
@@ -573,6 +597,12 @@ static int RunSRClip(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wchar_t*
 			{ "preset M",                   L"M",      1, CDlssStabilizer::ForDlssSR(), NGX_DLSS_PRESET_M },
 			{ "preset K, the film's global", L"Kfilm", 2, CDlssStabilizer::FlowSettings(), NGX_DLSS_PRESET_K },
 			{ "preset K, median (2.0)",     L"Kmed",   1, ClipGlobal(0.4f, 0, 0.0f), NGX_DLSS_PRESET_K },
+			{ "global refined blurred 2.5", L"gb25",   1, ClipBlur(2.5f) },
+			{ "global only",               L"gonly",  1, ClipBlur(0.0f, true) },
+			{ "blur, camera, proof 2",     L"new",    1, ClipCamera() },
+			{ "blur, camera, global only", L"newg",   1, ClipCamera(true) },
+			{ "blur, camera, no proof",    L"newk",   1, ClipCamera(false, 0.0f) },
+			{ "blur, camera, proof 1.3",   L"new13",  1, ClipCamera(false, 1.3f) },
 		};
 		const std::vector<ClipRow>& rows = nr ? nrRows : srRows;
 		const std::vector<std::vector<HALF>>& srFrames = nr ? nrFrames : frames;

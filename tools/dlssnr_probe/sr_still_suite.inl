@@ -376,6 +376,15 @@ static int RunSRStill(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wchar_t
 			flow.flowBlur = 2;
 			return flow;
 		};
+		// What --tdlaa found best for the DLAA: the global motion refined on blurred frames as a
+		// similarity, and kept vectors proved on the frames (proof 0: not).
+		auto camera = [](float proof) {
+			CDlssStabilizer::FlowSettings flow = CDlssStabilizer::ForDlssSR();
+			flow.globalBlur = 2.5f;
+			flow.globalModel = 1;
+			flow.vectorProof = proof;
+			return flow;
+		};
 		const std::vector<StillRow> rows = {
 			{ "exact motion",               0 },
 			{ "raw vectors (1.2)",          1, StillFlow() },
@@ -383,6 +392,8 @@ static int RunSRStill(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wchar_t
 			{ "median (until 2.0)",         1, median() },
 			{ "filter now",                 1, CDlssStabilizer::ForDlssSR() },
 			{ "flow /1, blur 2",            1, finer() },
+			{ "blur, camera",               1, camera(0.0f) },
+			{ "blur, camera, proof 2",      1, camera(2.0f) },
 		};
 
 		// Grained anew on every frame; the last also compressed after, so that its blocks

@@ -27,8 +27,9 @@
 Texture2D<int2>     flow     : register(t0);   // R16G16_SINT, 1/32 flow pixel, current -> previous
 Texture2D<int2>     backward : register(t1);   // previous -> current
 Texture2D<uint>     cost     : register(t2);   // R8_UINT, higher is worse
-RWTexture2D<float4> result   : register(u0);   // 1x1: global motion x, y and the median distance to it,
-                                               // flow pixels; w: the number of trusted blocks
+RWTexture2D<float4> result   : register(u0);   // [0] of the 2x1: global motion x, y and the median distance
+                                               // to it, flow pixels; w: the number of trusted blocks. [1], the
+                                               // zoom and rotation, is cs_dlss_global_refine.hlsl's alone
 
 cbuffer CS_DLSS_GLOBAL_MOTION : register(b0)
 {

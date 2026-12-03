@@ -31,6 +31,10 @@
 //
 // Every fetch is a Load, or a bilinear built from Loads: the renderer's linear
 // sampler only filters when magnifying, and integer textures cannot be sampled.
+//
+// The global motion (cs_dlss_global_motion.hlsl, cs_dlss_global_refine.hlsl) is 2 x 1: [0]
+// its translation at the flow frame's centre, [1] the zoom and rotation about it, zero
+// unless the refinement models them. PASS 4 and PASS 3 take it where they are (MotionAt).
 
 struct PS_INPUT
 {
@@ -43,6 +47,16 @@ struct PS_INPUT
 #endif
 
 static const float3 kLuma = float3(0.2126, 0.7152, 0.0722);
+
+// The global motion at a place in the flow frame (pixels, centres at +0.5) of the given size,
+// as cs_dlss_global_refine.hlsl models it.
+float2 MotionAt(Texture2D<float4> globalMotion, float2 pos, float2 size)
+{
+	const float4 translation = globalMotion.Load(int3(0, 0, 0));
+	const float4 zoom = globalMotion.Load(int3(1, 0, 0));
+	const float2 d = (pos - 0.5 * size) / (0.5 * size.y);
+	return translation.xy + zoom.x * d + zoom.y * float2(-d.y, d.x);
+}
 
 #if PASS == 0
 
@@ -191,6 +205,16 @@ MOTION_OUTPUT main(PS_INPUT input)
 // from one picture to the other. Only where the picture has texture enough: on a flat,
 // grained area such a search drifts, and the global motion stays.
 //
+// Grain also makes blocks of a background that only follows the camera agree on a motion of
+// their own, and keep it: 5 to 9 % of a grained still's blocks did, 2 pixels off on average,
+// which DLSS's DLAA then smeared the background along, 0.3 to 1.2 dB of its cleaning lost
+// (--tdlaa). With proof > 0 the frames have the last word: the global motion's mismatch over
+// the same window must be proof times the kept vector's for the block to keep it whole, and
+// none at all where they match as well. That holds where the window has little texture too:
+// on a flat, grained area the two match alike and the global motion wins by itself, while a
+// face, smooth but moving, still tells its motion from the camera's -- a rule that kept
+// nothing there took a talking head's own motion away (--tsrclip).
+//
 // Target: xy the block's own vector, cleaned, flow pixels; z how much of it it keeps,
 // the rest being the global motion. PASS 3 blends the blocks into the working size.
 // On a cut (cs_dlss_scene_cut.hlsl) no block keeps anything, so that the next picture
@@ -199,7 +223,7 @@ MOTION_OUTPUT main(PS_INPUT input)
 Texture2D<int4>   flowForward  : register(t0);   // R16G16_SINT, 1/32 flow pixel, current -> previous
 Texture2D<int4>   flowBackward : register(t1);   // previous -> current
 Texture2D<uint4>  costForward  : register(t2);   // R8_UINT, higher is worse
-Texture2D<float4> globalMotion : register(t3);   // 1x1: flow pixels
+Texture2D<float4> globalMotion : register(t3);   // 2x1: flow pixels, MotionAt
 Texture2D<float4> lastField    : register(t4);   // this pass's target for the last picture
 Texture2D<float>  frameNow     : register(t5);   // the flow frame the engine just ran on
 Texture2D<float>  frameLast    : register(t6);   // and the one before it
@@ -230,7 +254,8 @@ cbuffer PS_DLSS_BLOCK_MOTION : register(b0)
 	float  reach;         // flow pixels on each side of the block centre the search compares
 	float  textureMin;    // the least luma deviation over that window for a search to be trusted
 	float  evidence;      // with shift: trusted blocks' worth that must share the motion to keep it whole
-	float3 reserved;
+	float  proof;         // with refine: how many times worse the global motion must match than the kept vector; 0: not asked
+	float2 reserved;
 };
 
 bool Outside(float2 q)
@@ -308,7 +333,7 @@ float4 main(PS_INPUT input) : SV_Target
 	flowForward.GetDimensions(gw, gh);
 	const int2 last = int2(gw, gh) - 1;
 	const int2 b = int2(input.Pos.xy);
-	float2 g = globalMotion.Load(int3(0, 0, 0)).xy;
+	float2 g = MotionAt(globalMotion, ((float2)b + 0.5) * grid, flowSize);
 	if (length(g * flowScale) < deadZone) {
 		g = 0.0;
 	}
@@ -402,6 +427,7 @@ float4 main(PS_INPUT input) : SV_Target
 		}
 		const float n = (float)(size * size);
 		mean /= n;
+		float ownCost = -1.0;
 		if (sqrt(max(square / n - mean * mean, 0.0)) >= textureMin) {
 			float2 best = own;
 			float bestCost = Mismatch(origin, size, best, lastPixel);
@@ -424,6 +450,14 @@ float4 main(PS_INPUT input) : SV_Target
 				step *= 0.5;
 			}
 			own = best;
+			ownCost = bestCost;
+		}
+		if (proof > 0.0) {
+			if (ownCost < 0.0) {
+				ownCost = Mismatch(origin, size, own, lastPixel);
+			}
+			const float globalCost = Mismatch(origin, size, g, lastPixel);
+			keep *= smoothstep(1.0, proof, globalCost / max(ownCost, 1e-8));
 		}
 	}
 	if (keep > 0.0) {
@@ -448,7 +482,7 @@ float4 main(PS_INPUT input) : SV_Target
 // every vector leaves the picture instead, and DLSS drops the history of the shot before.
 
 Texture2D<float4> field        : register(t0);   // PASS 4
-Texture2D<float4> globalMotion : register(t1);   // 1x1: flow pixels
+Texture2D<float4> globalMotion : register(t1);   // 2x1: flow pixels, MotionAt
 Buffer<float>     cutState     : register(t2);   // [0] 1 on a cut; unbound, 0
 
 cbuffer PS_DLSS_SNAP_MOTION : register(b0)
@@ -457,7 +491,7 @@ cbuffer PS_DLSS_SNAP_MOTION : register(b0)
 	float  grid;          // flow pixels per vector
 	float  deadZone;      // as PASS 4
 	float2 away;          // a vector that leaves the picture from anywhere in it, working pixels
-	float2 reserved;
+	float2 flowSize;      // flow frame size, pixels
 };
 
 float4 main(PS_INPUT input) : SV_Target
@@ -468,12 +502,12 @@ float4 main(PS_INPUT input) : SV_Target
 	uint gw, gh;
 	field.GetDimensions(gw, gh);
 	const int2 last = int2(gw, gh) - 1;
-	float2 g = globalMotion.Load(int3(0, 0, 0)).xy;
+	const float2 q = input.Pos.xy / flowScale;
+	float2 g = MotionAt(globalMotion, q, flowSize);
 	if (length(g * flowScale) < deadZone) {
 		g = 0.0;
 	}
 
-	const float2 q = input.Pos.xy / flowScale;
 	const float2 bf = q / grid - 0.5;
 	const int2 b0 = (int2)floor(bf);
 	const float2 t = bf - (float2)b0;

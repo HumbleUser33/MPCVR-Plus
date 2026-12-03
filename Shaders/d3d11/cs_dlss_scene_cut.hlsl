@@ -54,7 +54,7 @@
 
 Texture2D<float>    frameNow     : register(t0);   // the flow frame the engine just ran on
 Texture2D<float>    frameLast    : register(t1);   // and the one before it
-Texture2D<float4>   globalMotion : register(t2);   // 1x1: flow pixels
+Texture2D<float4>   globalMotion : register(t2);   // 2x1, [0] the translation: flow pixels
 RWTexture2D<float4> sumsA        : register(u0);   // per group: sum e^2, sum |gradient|^2, pixels
 RWTexture2D<float4> sumsB        : register(u1);   // per group: sum dn^2, dl^2, dn dl
 

@@ -89,6 +89,9 @@ public:
 	// picture to the previous one, or null for none. frameTimeMs: the time since
 	// the previous picture.
 	bool Evaluate(ID3D11Texture2D* pMotion, float frameTimeMs);
+	// The depth DLSS is given, R32F at the input size, 0.5 everywhere unless written: the
+	// harness's DLAA suite writes one to see what it is worth.
+	ID3D11Texture2D* GetDepth() const { return m_TexDepth.pTexture; }
 
 	// The next Evaluate starts over: a seek, a new stream.
 	void RequestReset() { m_bResetPending = true; }

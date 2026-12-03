@@ -84,6 +84,9 @@ public:
 		                                                      // flow frames (cs_dlss_global_refine.hlsl); 0: none
 		float globalNear   = 1.0f;                            // and the flow pixels a block's own vector may lie from it to take part
 		float globalRobust = 0.0f;                            // and groups past this times the median residual left out; 0: none
+		float globalBlur   = 0.0f;                            // and both frames blurred first by a Gaussian of this many flow pixels; 0: not
+		int   globalModel  = 0;                               // and what it models: 0 a translation; 1 a translation, a zoom
+		                                                      // and a rotation about the centre (GetGlobalMotion)
 		bool  cutDetect    = false;                           // with snap: on a cut (cs_dlss_scene_cut.hlsl) every vector leaves the
 		                                                      // picture, so that DLSS drops the history of the shot before
 		// What keeps its own vector: the mean of the trusted blocks around it that move
@@ -98,6 +101,8 @@ public:
 		float vectorReach   = 4.0f;                           // flow pixels on each side of the block centre the search compares
 		float vectorTexture = 0.02f;                          // the least luma deviation of that window for a search
 		float vectorEvidence = 2.0f;                          // with vectorShift: trusted blocks' worth that must share a motion
+		float vectorProof   = 0.0f;                           // with vectorRefine: how many times worse the global motion must match
+		                                                      // the frames than a kept vector for it to stay kept whole; 0: not asked
 		bool operator==(const FlowSettings&) const = default;
 	};
 
@@ -188,8 +193,10 @@ public:
 	void ReleaseSlot(int slot);
 
 	// With Work::bClean, the picture's global motion as the last new picture measured it:
-	// RGBA32F 1x1, x and y and the median distance of the blocks to it in flow pixels, w
-	// the number of blocks. Null otherwise.
+	// RGBA32F 2x1, [0] x and y at the flow frame's centre and the median distance of the
+	// blocks to it in flow pixels, w the number of blocks; [1] x and y the zoom and rotation
+	// about the centre, flow pixels at half the frame's height, zero unless
+	// FlowSettings::globalModel (cs_dlss_global_refine.hlsl). Null otherwise.
 	ID3D11Texture2D* GetGlobalMotion() const { return m_pGlobalMotion; }
 	// With Work::bCut, what cs_dlss_scene_cut.hlsl said of the last new picture: R32F, [0]
 	// 1 on a cut, [1] the histogram distance, [2] the residual, [3] its ratio to the
@@ -240,20 +247,25 @@ private:
 	CComPtr<ID3D11PixelShader> m_pPSBlockMotion;
 	CComPtr<ID3D11PixelShader> m_pPSView;
 	CComPtr<ID3D11ComputeShader>       m_pCSGlobalMotion;
-	CComPtr<ID3D11Texture2D>           m_pGlobalMotion;       // RGBA32F 1x1, see GetGlobalMotion
+	CComPtr<ID3D11Texture2D>           m_pGlobalMotion;       // RGBA32F 2x1, see GetGlobalMotion
 	CComPtr<ID3D11ShaderResourceView>  m_pGlobalMotionView;
 	CComPtr<ID3D11UnorderedAccessView> m_pGlobalMotionTarget;
 	CComPtr<ID3D11ComputeShader>       m_pCSRefineStep;       // FlowSettings::globalRefine: its two passes
 	CComPtr<ID3D11ComputeShader>       m_pCSRefineSolve;
-	CComPtr<ID3D11Texture2D>           m_pRefinePartial[2];   // RGBA32F, a pixel per 16 x 16 group of the flow frame
-	CComPtr<ID3D11ShaderResourceView>  m_pRefinePartialView[2];
-	CComPtr<ID3D11UnorderedAccessView> m_pRefinePartialTarget[2];
+	CComPtr<ID3D11ComputeShader>       m_pCSRefineBlur;       // FlowSettings::globalBlur
+	CComPtr<ID3D11Texture2D>           m_pRefineFrame[3];     // R32F, flow size: the two frames blurred, and one direction of it
+	CComPtr<ID3D11ShaderResourceView>  m_pRefineFrameView[3];
+	CComPtr<ID3D11UnorderedAccessView> m_pRefineFrameTarget[3];
+	CComPtr<ID3D11Texture2D>           m_pRefinePartial[4];   // RGBA32F, a pixel per 16 x 16 group of the flow frame;
+	CComPtr<ID3D11ShaderResourceView>  m_pRefinePartialView[4];   // the last two for FlowSettings::globalModel
+	CComPtr<ID3D11UnorderedAccessView> m_pRefinePartialTarget[4];
 	CComPtr<ID3D11ComputeShader>       m_pCSSceneSums;        // the cut test: its two passes
 	CComPtr<ID3D11ComputeShader>       m_pCSSceneCut;
 	CComPtr<ID3D11Buffer>              m_pCutState;           // R32F x 16, see GetCutState
 	CComPtr<ID3D11ShaderResourceView>  m_pCutStateView;
 	CComPtr<ID3D11UnorderedAccessView> m_pCutStateTarget;
 	bool m_bCutStateStale = true;                             // to clear before the next picture: a reset, a new session
+	bool m_bGlobalStale = true;                               // the same for the global motion: its zoom is the next one's start
 	bool m_bCutMeasured = false;
 	bool m_bCleaned = false;                                  // the last new picture's blocks were drawn (PASS 4)
 	struct CutSlot {

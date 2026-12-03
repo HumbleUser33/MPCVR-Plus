@@ -1278,7 +1278,17 @@ int wmain(int argc, wchar_t** argv)
 			|| temporalMotionShare || temporalFgPort || temporalDlaa) {
 		int srRefs = 0;   // --srrefs N: only the first N references
 		int dlaaPart = 0;   // --tdlaapart a|b: the DLAA at the film's size only, or before and after the scaling only
+		std::wstring dlaaRows, dlaaScenes, dlaaGrains;   // --tdlaarows now,global,...  --tdlaascenes 0,2  --tdlaagrains 1: only those
 		for (int i = 1; i + 1 < argc; i++) {
+			if (!wcscmp(argv[i], L"--tdlaarows")) {
+				dlaaRows = argv[i + 1];
+			}
+			if (!wcscmp(argv[i], L"--tdlaascenes")) {
+				dlaaScenes = argv[i + 1];
+			}
+			if (!wcscmp(argv[i], L"--tdlaagrains")) {
+				dlaaGrains = argv[i + 1];
+			}
 			if (!wcscmp(argv[i], L"--srrefs")) {
 				srRefs = _wtoi(argv[i + 1]);
 			}
@@ -1294,7 +1304,7 @@ int wmain(int argc, wchar_t** argv)
 				: temporal::RunFgMotion(dev, ctx, hasArg(L"--fgfilmonly"), hasArg(L"--fgscenesonly"), hasArg(L"--fgea"), hasArg(L"--fgechoscale")))
 			: temporalMotionShare ? temporal::RunMotionShare(dev, ctx)
 			: temporalFgPort ? temporal::RunFgPort(dev, ctx)
-			: temporalDlaa ? temporal::RunDlaa(dev, ctx, srDllPath.c_str(), srRefs, dlaaPart)
+			: temporalDlaa ? temporal::RunDlaa(dev, ctx, srDllPath.c_str(), srRefs, dlaaPart, dlaaRows.c_str(), dlaaScenes.c_str(), dlaaGrains.c_str())
 			: temporalFgGen ? temporal::RunFgGen(dev, ctx, fgGens, fgSize, fgStep, fgSource, (unsigned)fgVfgMode, fgSave, fgAt, hasArg(L"--fghdr"), fgMotionAt)
 			: temporalLogo ? temporal::RunLogo(dev, ctx, hasArg(L"--real") ? 2 : hasArg(L"--study") ? 1 : 0, logoFilm.c_str())
 			: temporalAutoMask ? temporal::RunAutoMask(dev, ctx, dlss, autoMaskClip.c_str(), autoMaskSkin)

@@ -95,28 +95,98 @@ struct DlaaRow {
 	const char* name;
 	int motion;        // -1 the grained film itself, 0 exact, 1 zero, 2 raw, 3 cleaned
 	unsigned preset;
+	int variant;       // the stage's settings (DlaaFlow); kDlaaNearer with exact vectors
+	const char* tag;   // for --tdlaarows
 };
 
+// The exact vectors, and a depth that puts the object nearer than the background: DLSS takes a
+// constant depth from the filter, a video having none, and this says what one would be worth.
+constexpr int kDlaaNearer = 100;
+
 const DlaaRow kDlaaRows[] = {
-	{ "grained film",  -1, NGX_DLSS_PRESET_Default },
-	{ "exact",          0, NGX_DLSS_PRESET_Default },
-	{ "zero",           1, NGX_DLSS_PRESET_Default },
-	{ "raw",            2, NGX_DLSS_PRESET_Default },
-	{ "cleaned",        3, NGX_DLSS_PRESET_Default },
-	{ "J, exact",       0, NGX_DLSS_PRESET_J },
-	{ "J, cleaned",     3, NGX_DLSS_PRESET_J },
-	{ "K, exact",       0, NGX_DLSS_PRESET_K },
-	{ "K, cleaned",     3, NGX_DLSS_PRESET_K },
-	{ "L, exact",       0, NGX_DLSS_PRESET_L },
-	{ "L, cleaned",     3, NGX_DLSS_PRESET_L },
-	{ "M, exact",       0, NGX_DLSS_PRESET_M },
-	{ "M, cleaned",     3, NGX_DLSS_PRESET_M },
+	{ "grained film",          -1, NGX_DLSS_PRESET_Default, 0, "film" },
+	{ "exact",                  0, NGX_DLSS_PRESET_Default, 0, "exact" },
+	{ "exact, object nearer",   0, NGX_DLSS_PRESET_Default, kDlaaNearer, "xdepth" },
+	{ "zero",                   1, NGX_DLSS_PRESET_Default, 0, "zero" },
+	{ "raw",                    2, NGX_DLSS_PRESET_Default, 0, "raw" },
+	{ "cleaned",                3, NGX_DLSS_PRESET_Default, 0, "now" },
+	{ "global only",            3, NGX_DLSS_PRESET_Default, 1, "global" },
+	{ "global, 8 steps",        3, NGX_DLSS_PRESET_Default, 2, "global8" },
+	{ "global, blurred 1",      3, NGX_DLSS_PRESET_Default, 3, "gb1" },
+	{ "global, blurred 2.5",    3, NGX_DLSS_PRESET_Default, 4, "gb25" },
+	{ "global, blur, camera",   3, NGX_DLSS_PRESET_Default, 5, "gcam" },
+	{ "cleaned, blur, camera",  3, NGX_DLSS_PRESET_Default, 6, "ncam" },
+	{ "blur, camera, proof 2",  3, NGX_DLSS_PRESET_Default, 7, "new" },
+	{ "blur, camera, proof 1.3", 3, NGX_DLSS_PRESET_Default, 8, "new13" },
+	{ "J, exact",               0, NGX_DLSS_PRESET_J,       0, "Jx" },
+	{ "J, cleaned",             3, NGX_DLSS_PRESET_J,       0, "J" },
+	{ "K, exact",               0, NGX_DLSS_PRESET_K,       0, "Kx" },
+	{ "K, cleaned",             3, NGX_DLSS_PRESET_K,       0, "K" },
+	{ "L, exact",               0, NGX_DLSS_PRESET_L,       0, "Lx" },
+	{ "L, cleaned",             3, NGX_DLSS_PRESET_L,       0, "L" },
+	{ "M, exact",               0, NGX_DLSS_PRESET_M,       0, "Mx" },
+	{ "M, cleaned",             3, NGX_DLSS_PRESET_M,       0, "M" },
 };
+
+// The stage's settings for a row. 0: the renderer's for the DLAA or DLSS SR on this film,
+// DLSS SR's with the box a pixel wider and 450 lines of flow (MotionFlowFactor). The others
+// change one thing at a time, to see what it is worth.
+CMotionStage::FlowSettings DlaaFlow(int variant)
+{
+	CMotionStage::FlowSettings flow = CDlssStabilizer::ForDlssSR();
+	flow.flowBlur = 1;
+	flow.flowFactor = 2.0f;
+	switch (variant) {
+	case 1:   // no block keeps its own vector: what the global motion alone is worth
+	case 2:   // the same, refined in 8 steps rather than 2
+	case 3:   // the same, refined on frames blurred 1 flow pixel (FlowSettings::globalBlur)
+	case 4:   // 2.5
+	case 5:   // 2.5, and a zoom and a rotation with it (FlowSettings::globalModel)
+		flow.snapLow = 100.0f;
+		flow.snapHigh = 200.0f;
+		flow.globalRefine = variant == 2 ? 8 : 2;
+		flow.globalBlur = variant == 3 ? 1.0f : variant >= 4 ? 2.5f : 0.0f;
+		flow.globalModel = variant == 5 ? 1 : 0;
+		break;
+	case 6:   // the whole cleaning on that global motion
+	case 7:   // and a kept vector proved on the frames (FlowSettings::vectorProof)
+	case 8:   // proved less strictly
+		flow.globalBlur = 2.5f;
+		flow.globalModel = 1;
+		flow.vectorProof = variant == 7 ? 2.0f : variant == 8 ? 1.3f : 0.0f;
+		break;
+	}
+	return flow;
+}
+
+// Whether item i, or the row tagged tag, is in a comma list; an empty list takes everything.
+bool DlaaPicked(const wchar_t* list, size_t i)
+{
+	if (!list || !*list) {
+		return true;
+	}
+	const std::wstring l = std::wstring(L",") + list + L",";
+	return l.find(L"," + std::to_wstring(i) + L",") != std::wstring::npos;
+}
+
+bool DlaaRowPicked(const wchar_t* list, const char* tag)
+{
+	if (!list || !*list) {
+		return true;
+	}
+	const std::wstring l = std::wstring(L",") + list + L",";
+	std::wstring t;
+	for (const char* c = tag; *c; c++) {
+		t += (wchar_t)*c;
+	}
+	return l.find(L"," + t + L",") != std::wstring::npos;
+}
 
 struct DlaaScreenRow {
 	const char* name;
 	int kind;          // 0 enlarged alone, 1 DLAA before, 2 DLAA after, 3 DLSS SR
 	bool bExact;
+	int variant = 0;   // the stage's settings (DlaaFlow)
 };
 
 const DlaaScreenRow kDlaaScreenRows[] = {
@@ -127,6 +197,9 @@ const DlaaScreenRow kDlaaScreenRows[] = {
 	{ "DLAA after, cleaned",      2, false },
 	{ "DLSS SR, exact",           3, true  },
 	{ "DLSS SR, cleaned",         3, false },
+	{ "DLAA before, new",         1, false, 7 },
+	{ "DLAA after, new",          2, false, 7 },
+	{ "DLSS SR, new",             3, false, 7 },
 };
 
 // Rows of a picture over the machine's threads.
@@ -212,7 +285,7 @@ void DlaaDrawScreen(const std::vector<float>& big, int BW, int BH, const DlaaSce
 
 // What is known of picture t at a size (the film's, or the screen's at scale 2): every
 // pixel's true vector, current -> previous, in that size's pixels, and its kind.
-enum : uint8_t { DlaaInside = 1, DlaaCounted = 2, DlaaDetail = 4, DlaaBand = 8 };
+enum : uint8_t { DlaaInside = 1, DlaaCounted = 2, DlaaDetail = 4, DlaaBand = 8, DlaaObject = 16 };
 
 struct DlaaTruth {
 	int W = 0, H = 0;
@@ -256,6 +329,9 @@ void DlaaTruthAt(const DlaaScene& s, int t, int scale, DlaaTruth& tr)
 			tr.vy[i] = vy;
 			const bool inside = x >= margin && x < W - margin && y >= margin && y < H - margin;
 			uint8_t kd = inside ? DlaaInside : 0;
+			if (inNow) {
+				kd |= DlaaObject;
+			}
 			if (s.bObject) {
 				// Within two film pixels of the object's edge, now or before, and what it uncovers,
 				// are not counted; the band either side of its edge is the trail's.
@@ -333,14 +409,17 @@ void DlaaLumaHalf(const std::vector<HALF>& rgba, std::vector<float>& y)
 
 // One row's sums over a scene's measured pictures.
 struct DlaaScore {
-	double psnr = 0, detail = 0, noise = 0, wob = 0, flick = 0, trail = 0, mv = 0, mvMedian = 0;
-	int n = 0, nSteady = 0, nTrail = 0, nMv = 0;
+	double psnr = 0, detail = 0, noise = 0, wob = 0, flick = 0, trail = 0, mv = 0, mvMedian = 0, gm = 0, kept = 0, keptErr = 0;
+	int n = 0, nSteady = 0, nTrail = 0, nMv = 0, nGm = 0, nKept = 0, nKeptErr = 0;
 	void Merge(const DlaaScore& o)
 	{
 		psnr += o.psnr; detail += o.detail; noise += o.noise; wob += o.wob; flick += o.flick; trail += o.trail; mv += o.mv;
-		mvMedian += o.mvMedian;
-		n += o.n; nSteady += o.nSteady; nTrail += o.nTrail; nMv += o.nMv;
+		mvMedian += o.mvMedian; gm += o.gm; kept += o.kept; keptErr += o.keptErr;
+		n += o.n; nSteady += o.nSteady; nTrail += o.nTrail; nMv += o.nMv; nGm += o.nGm; nKept += o.nKept; nKeptErr += o.nKeptErr;
 	}
+	double Gm() const { return nGm ? gm / nGm : -1; }
+	double Kept() const { return nKept ? kept / nKept : -1; }
+	double KeptErr() const { return nKeptErr ? keptErr / nKeptErr : -1; }
 	double Psnr() const { return n ? psnr / n : -1; }
 	double Detail() const { return n ? detail / n : -1; }
 	double Noise() const { return n ? noise / n : -1; }
@@ -474,6 +553,72 @@ double DlaaVectorError(const std::vector<float>& v, const DlaaTruth& tr, double&
 	return sum / e.size();
 }
 
+// What the stage made of the background, the object left out: how far the global motion lies
+// from the truth there (film pixels), the share of blocks that kept a vector of their own, %,
+// and how far those lie from the truth.
+void DlaaStageDiag(ID3D11Device* dev, ID3D11DeviceContext* ctx, const CMotionStage& stage, const DlaaTruth& tr, DlaaScore& s)
+{
+	std::vector<BYTE> raw;
+	int w = 0, h = 0;
+	const float f = stage.GetFlowFactor();
+	if (stage.GetGlobalMotion() && ReadRaw(dev, ctx, stage.GetGlobalMotion(), 16, raw, w, h)) {
+		const float* g = (const float*)raw.data();
+		const float gx = g[0] * f, gy = g[1] * f;
+		// With the camera model, its zoom and rotation about the flow frame's centre
+		// (cs_dlss_global_refine.hlsl), at each pixel.
+		const float zoom = w > 1 ? g[4] : 0.0f, turn = w > 1 ? g[5] : 0.0f;
+		const float flowW = (float)stage.GetFlow().Width(), flowH = (float)stage.GetFlow().Height();
+		double sum = 0;
+		size_t n = 0;
+		for (size_t i = 0; i < tr.kind.size(); i += 7) {
+			if ((tr.kind[i] & DlaaCounted) && !(tr.kind[i] & DlaaObject)) {
+				const float px = ((float)(i % tr.W) + 0.5f) / f, py = ((float)(i / tr.W) + 0.5f) / f;
+				const float dx = (px - 0.5f * flowW) / (0.5f * flowH), dy = (py - 0.5f * flowH) / (0.5f * flowH);
+				const float mx = gx + (zoom * dx - turn * dy) * f, my = gy + (zoom * dy + turn * dx) * f;
+				sum += std::hypot(mx - tr.vx[i], my - tr.vy[i]);
+				n++;
+			}
+		}
+		if (n) {
+			s.gm += sum / n;
+			s.nGm++;
+		}
+	}
+	ID3D11Texture2D* field = stage.GetBlockField();
+	if (field && ReadRaw(dev, ctx, field, 16, raw, w, h)) {
+		const float* b = (const float*)raw.data();
+		const float block = (float)stage.Settings().gridSize * f;   // working pixels a block
+		size_t n = 0, kept = 0;
+		double err = 0;
+		for (int by = 0; by < h; by++) {
+			for (int bx = 0; bx < w; bx++) {
+				const int x = (int)((bx + 0.5f) * block), y = (int)((by + 0.5f) * block);
+				if (x >= tr.W || y >= tr.H) {
+					continue;
+				}
+				const size_t i = (size_t)y * tr.W + x;
+				if (!(tr.kind[i] & DlaaCounted) || (tr.kind[i] & DlaaObject)) {
+					continue;
+				}
+				n++;
+				const float* p = b + 4 * ((size_t)by * w + bx);
+				if (p[2] > 0.5f) {
+					kept++;
+					err += std::hypot(p[0] * f - tr.vx[i], p[1] * f - tr.vy[i]);
+				}
+			}
+		}
+		if (n) {
+			s.kept += 100.0 * kept / n;
+			s.nKept++;
+		}
+		if (kept) {
+			s.keptErr += err / kept;
+			s.nKeptErr++;
+		}
+	}
+}
+
 void DlaaUploadTruth(ID3D11DeviceContext* ctx, ID3D11Texture2D* tex, const DlaaTruth& tr)
 {
 	std::vector<float> v(2 * (size_t)tr.W * tr.H);
@@ -508,7 +653,8 @@ void DlaaUnbind(ID3D11DeviceContext* ctx)
 
 } // namespace
 
-static int RunDlaa(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wchar_t* dllPath, int maxRefs, int part)
+static int RunDlaa(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wchar_t* dllPath, int maxRefs, int part,
+	const wchar_t* rows, const wchar_t* scenes, const wchar_t* grains)
 {
 	Head("The DLAA as a picture cleaner on grained film, and the vectors it is given");
 	const HRESULT coInit = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -554,13 +700,13 @@ static int RunDlaa(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wchar_t* d
 
 		// The shared stage as the renderer makes it for the DLAA or DLSS SR on this film: DLSS
 		// SR's settings, the box a pixel wider, 450 lines of flow (MotionFlowFactor).
-		CMotionStage::FlowSettings flow = CDlssStabilizer::ForDlssSR();
-		flow.flowBlur = 1;
-		flow.flowFactor = 2.0f;
 		CMotionStage stage;
+		const auto makeStage = [&](int variant) {
+			return stage.Create(dev, ctx, kDlaaFW, kDlaaFH, sp.InputLayout(), sp.VertexShader(), sp.SamplerPoint(),
+				sp.SamplerLinear(), DlaaFlow(variant));
+		};
 		if (!rc) {
-			const HRESULT hr = stage.Create(dev, ctx, kDlaaFW, kDlaaFH, sp.InputLayout(), sp.VertexShader(), sp.SamplerPoint(),
-				sp.SamplerLinear(), flow);
+			const HRESULT hr = makeStage(0);
 			if (FAILED(hr) || !stage.HasFlow()) {
 				printf("  Optical Flow: %S\n", stage.GetStatusLine().c_str());
 				rc = 1;
@@ -603,9 +749,13 @@ static int RunDlaa(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wchar_t* d
 			refsDone++;
 			Out("\n%S\n", ref.name.c_str());
 
-			for (const DlaaScene& scene : kDlaaScenes) {
+			for (size_t si = 0; si < std::size(kDlaaScenes); si++) {
+				const DlaaScene& scene = kDlaaScenes[si];
 				if (rc) {
 					break;
+				}
+				if (!DlaaPicked(scenes, si)) {
+					continue;
 				}
 				// The clean pictures: the film's, every one; the screen's, those measured there.
 				std::vector<std::vector<HALF>> clean(kDlaaFrames);
@@ -637,6 +787,9 @@ static int RunDlaa(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wchar_t* d
 
 				for (size_t gi = 0; !rc && gi < std::size(kDlaaGrains); gi++) {
 					const DlaaGrain& grain = kDlaaGrains[gi];
+					if (!DlaaPicked(grains, gi)) {
+						continue;
+					}
 					// Grained anew on every picture.
 					std::vector<std::vector<HALF>> grained(kDlaaFrames);
 					std::vector<std::vector<float>> scratch(kDlaaFrames);
@@ -657,10 +810,13 @@ static int RunDlaa(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wchar_t* d
 
 					if (part != 2) {
 						Out("\n  %s, %s\n", scene.name, grain.name);
-						Out("  %-16s %8s %8s %8s %8s %8s %8s %8s %8s\n", "", "psnr", "detail", "noise", "wob", "flick", "trail", "mv", "mv med");
+						Out("  %-22s %8s %8s %8s %8s %8s %8s %8s %8s %8s %8s %8s\n", "", "psnr", "detail", "noise", "wob", "flick", "trail", "mv", "mv med", "gm", "kept %", "kept mv");
 					}
 					for (size_t ri = 0; !rc && part != 2 && ri < std::size(kDlaaRows); ri++) {
 						const DlaaRow& row = kDlaaRows[ri];
+						if (!DlaaRowPicked(rows, row.tag)) {
+							continue;
+						}
 						DlaaScore score;
 						std::vector<float> out, yo, err, prevErr, vec;
 						if (row.motion < 0) {
@@ -670,11 +826,27 @@ static int RunDlaa(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wchar_t* d
 								prevErr.swap(err);
 							}
 						} else {
+							if (row.motion >= 2 && (FAILED(makeStage(row.variant)) || !stage.HasFlow())) {
+								Out("  %-22s Optical Flow: %S\n", row.name, stage.GetStatusLine().c_str());
+								rc = 1;
+								break;
+							}
 							bool ok = sr.CreateFeature(kDlaaFW, kDlaaFH, kDlaaFW, kDlaaFH, row.preset);
 							sr.RequestReset();
 							stage.Reset();
+							std::vector<float> depth((size_t)kDlaaFW * kDlaaFH, 0.5f);
+							if (ok && sr.GetDepth()) {
+								ctx->UpdateSubresource(sr.GetDepth(), 0, nullptr, depth.data(), sizeof(float) * kDlaaFW, 0);
+							}
 							for (int t = 0; ok && t < kDlaaFrames; t++) {
 								ctx->UpdateSubresource(sr.GetInput()->pTexture, 0, nullptr, grained[t].data(), 4 * sizeof(HALF) * kDlaaFW, 0);
+								if (row.variant == kDlaaNearer && sr.GetDepth()) {
+									// The object nearer than the background, where it is now.
+									for (size_t i = 0; i < depth.size(); i++) {
+										depth[i] = (truths[t].kind[i] & DlaaObject) ? 0.2f : 0.5f;
+									}
+									ctx->UpdateSubresource(sr.GetDepth(), 0, nullptr, depth.data(), sizeof(float) * kDlaaFW, 0);
+								}
 								ID3D11Texture2D* pMotion = nullptr;
 								if (row.motion == 0) {
 									DlaaUploadTruth(ctx, exactFilm.pTexture, truths[t]);
@@ -708,16 +880,19 @@ static int RunDlaa(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wchar_t* d
 										score.mvMedian += median;
 										score.nMv++;
 									}
+									if (row.motion == 3) {
+										DlaaStageDiag(dev, ctx, stage, truths[t], score);
+									}
 								}
 							}
 							if (!ok) {
-								Out("  %-16s DLSS failed: %S\n", row.name, sr.GetInfoBlock().c_str());
+								Out("  %-22s DLSS failed: %S\n", row.name, sr.GetInfoBlock().c_str());
 								rc = 1;
 								break;
 							}
 						}
 						totals[gi].rows[ri].Merge(score);
-						Out("  %-16s", row.name);
+						Out("  %-22s", row.name);
 						DlaaCell(score.Psnr());
 						DlaaCell(score.Detail());
 						DlaaCell(score.Noise());
@@ -726,6 +901,9 @@ static int RunDlaa(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wchar_t* d
 						DlaaCell(score.Trail());
 						DlaaCell(score.Mv(), "%8.3f");
 						DlaaCell(score.MvMedian(), "%8.3f");
+						DlaaCell(score.Gm(), "%8.3f");
+						DlaaCell(score.Kept(), "%8.1f");
+						DlaaCell(score.KeptErr(), "%8.3f");
 						Out("\n");
 					}
 
@@ -748,6 +926,10 @@ static int RunDlaa(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wchar_t* d
 							ok = sr.CreateFeature(kDlaaFW, kDlaaFH, kDlaaSW, kDlaaSH, NGX_DLSS_PRESET_Default);
 						}
 						sr.RequestReset();
+						if (FAILED(makeStage(row.variant)) || !stage.HasFlow()) {
+							rc = 1;
+							break;
+						}
 						stage.Reset();
 						UpscaleMetrics sum;
 						int n = 0;
@@ -849,10 +1031,13 @@ static int RunDlaa(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wchar_t* d
 			Out("\nOver every scene\n");
 			for (size_t gi = 0; gi < std::size(kDlaaGrains); gi++) {
 				Out("\n  %s\n", kDlaaGrains[gi].name);
-				Out("  %-16s %8s %8s %8s %8s %8s %8s %8s %8s\n", "", "psnr", "detail", "noise", "wob", "flick", "trail", "mv", "mv med");
+				Out("  %-22s %8s %8s %8s %8s %8s %8s %8s %8s %8s %8s %8s\n", "", "psnr", "detail", "noise", "wob", "flick", "trail", "mv", "mv med", "gm", "kept %", "kept mv");
 				for (size_t ri = 0; ri < std::size(kDlaaRows); ri++) {
 					const DlaaScore& s = totals[gi].rows[ri];
-					Out("  %-16s", kDlaaRows[ri].name);
+					if (!s.n) {
+						continue;   // not run (--tdlaarows)
+					}
+					Out("  %-22s", kDlaaRows[ri].name);
 					DlaaCell(s.Psnr());
 					DlaaCell(s.Detail());
 					DlaaCell(s.Noise());
@@ -861,6 +1046,9 @@ static int RunDlaa(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wchar_t* d
 					DlaaCell(s.Trail());
 					DlaaCell(s.Mv(), "%8.3f");
 					DlaaCell(s.MvMedian(), "%8.3f");
+					DlaaCell(s.Gm(), "%8.3f");
+					DlaaCell(s.Kept(), "%8.1f");
+					DlaaCell(s.KeptErr(), "%8.3f");
 					Out("\n");
 				}
 			}
