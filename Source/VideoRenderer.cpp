@@ -110,6 +110,8 @@
 #define OPT_DitherMoving                   L"DitherMoving"
 #define OPT_DlaaAfterScaling               L"DlaaAfterScaling"
 #define OPT_DlaaAfterNR                    L"DlaaAfterNR"
+#define OPT_DlaaPlace                      L"DlaaPlace"
+#define OPT_DlaaPreset                     L"DlaaPreset"
 #define OPT_HdrCurve                       L"HdrCurve"
 #define OPT_HdrCurvePreset                 L"HdrCurvePreset"
 #define OPT_HdrCurveShadowLift             L"HdrCurveShadowLift"
@@ -392,6 +394,12 @@ static void ReadSettings(CRegKey& key, Settings_t& sets)
 	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DlaaAfterNR, dw)) {
 		sets.bDlaaAfterNR = !!dw;
 	}
+	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DlaaPlace, dw)) {
+		sets.iDlaaPlace = discard<int>((int)dw, DLAA_PLACE_After, DLAA_PLACE_After, DLAA_PLACE_COUNT - 1);
+	}
+	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DlaaPreset, dw)) {
+		sets.iDlaaPreset = ((int)dw >= DLSSSR_PRESET_J && (int)dw <= DLSSSR_PRESET_M) ? (int)dw : DLSSSR_PRESET_DEF;
+	}
 	// The HDR curve, each value held to HdrCurve.h's range; a roll-off's start and a cap
 	// are 0, none, or within theirs. The lift is negative to darken, through the DWORD as
 	// two's complement.
@@ -523,6 +531,8 @@ static void WriteSettings(CRegKey& key, const Settings_t& sets)
 	key.SetDWORDValue(OPT_DitherMoving,        sets.bDitherMoving);
 	key.SetDWORDValue(OPT_DlaaAfterScaling,    sets.bDlaaAfterScaling);
 	key.SetDWORDValue(OPT_DlaaAfterNR,         sets.bDlaaAfterNR);
+	key.SetDWORDValue(OPT_DlaaPlace,           sets.iDlaaPlace);
+	key.SetDWORDValue(OPT_DlaaPreset,          sets.iDlaaPreset);
 	key.SetDWORDValue(OPT_HdrCurve,            sets.bHdrCurve);
 	key.SetDWORDValue(OPT_HdrCurvePreset,      sets.iHdrCurvePreset);
 	key.SetDWORDValue(OPT_HdrCurveShadowLift,  (DWORD)sets.iHdrCurveShadowLift);

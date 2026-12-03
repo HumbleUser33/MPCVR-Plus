@@ -31,7 +31,7 @@
 // CMotionStage
 //
 // The motion of every picture, measured once, for everything that wants it: DLSS 5 NR and
-// its stabilizer, DLSS Super Resolution, the DLAA after scaling, and the pictures made for
+// its stabilizer, DLSS Super Resolution, the DLAA Picture cleaner, and the pictures made for
 // the cadence slips. Each of them used to run NVIDIA Optical Flow of its own -- two at once
 // with DLSS 5 NR and DLSS SR together, each with its own global motion and the second with
 // a scene cut detector of its own, and the cadence slips a third detector on the finished

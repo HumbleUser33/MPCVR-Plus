@@ -60,9 +60,11 @@ struct Greying {
 	                         // Super Resolution, which does not hide logos
 	bool bDlssSRBox;         // "Use DLSS Super Resolution for upscaling"
 	bool bDlssSRDlaaBox;     // its "Also run when no enlarging is needed (DLAA)", and the note
-	bool bDlssPresetList;    // the DLSS preset, which both use
-	bool bDlaaAfterBox;      // "Apply DLAA after scaling", and its note
-	bool bDlaaAfterNRBox;    // "Run it after DLSS 5 NR"
+	bool bDlssPresetList;    // DLSS Super Resolution's preset, and its label
+	bool bDlaaAfterBox;      // the Detail tab's "Apply DLAA Picture Cleaner"
+	bool bDlaaPlaceList;     // its Before / After scaling
+	bool bDlaaPresetList;    // its own preset, and the label
+	bool bDlaaAfterNRBox;    // its "Run it after DLSS 5 NR"
 	bool bHdrCurveBox;       // "Adjust the light of HDR pictures"
 	bool bHdrCurveValues;    // its preset, strength and values
 	bool bFrameGenList;      // Frame generation, and its label
@@ -127,17 +129,22 @@ inline Greying GreyingFor(const Settings_t& s, bool bWin8, bool bWin10, bool bDo
 	g.bCleaning = s.bUseD3D11 && !(g.bSuperRes && s.iVPSuperRes != SUPERRES_Disable);
 	g.bLogo = s.bUseD3D11;
 
-	// DLSS Super Resolution, or DLSS's DLAA after whoever resized: one session, one or
-	// the other. The DLAA after scaling resizes nothing, so it leaves every list above as
-	// it found it. Ticked together -- a registry, a preset -- DLSS Super Resolution is
-	// the one that runs, and its box stays live so that it can be unticked.
-	const bool bDlaaAfter = s.bUseD3D11 && s.bDlaaAfterScaling;
-	g.bDlssSRBox = s.bUseD3D11 && (!bDlaaAfter || bDlssSR);
+	// DLSS Super Resolution, or DLSS's DLAA as the Picture cleaner on the Detail tab: one
+	// session, one or the other. The cleaner resizes nothing, before the resizing or after
+	// it, so it leaves every list above as it found it: before it, the processor that resizes
+	// does so on a second turn (CDX11VideoProcessor::VPScalePass). Ticked together -- a
+	// registry, a preset -- DLSS Super Resolution is the one that runs, and its box stays live
+	// so that it can be unticked. Each has its own preset.
+	const bool bCleaner = s.bUseD3D11 && s.bDlaaAfterScaling && !bDlssSR;
+	g.bDlssSRBox = s.bUseD3D11 && (!s.bDlaaAfterScaling || bDlssSR);
 	g.bDlssSRDlaaBox = bDlssSR;
-	g.bDlssPresetList = bDlssSR || bDlaaAfter;
+	g.bDlssPresetList = bDlssSR;
 	g.bDlaaAfterBox = s.bUseD3D11 && !bDlssSR;
-	// Where DLSS 5 NR runs before the upscaling, the DLAA is after it whatever the box says.
-	g.bDlaaAfterNRBox = bDlaaAfter && !bDlssSR && s.bDlssNR && s.bDlssNRAfterUpscale;
+	g.bDlaaPlaceList = bCleaner;
+	g.bDlaaPresetList = bCleaner;
+	// Before DLSS 5 NR or after it, where the network runs on the same side of the resizing.
+	const bool bCleanerAfter = s.iDlaaPlace != DLAA_PLACE_Before;
+	g.bDlaaAfterNRBox = bCleaner && s.bDlssNR && s.bDlssNRAfterUpscale == bCleanerAfter;
 
 	// The HDR curve is a Direct3D 11 step on a picture that leaves in HDR, which needs
 	// Windows 10. Whether this film leaves in HDR is not asked: the box is for every film,

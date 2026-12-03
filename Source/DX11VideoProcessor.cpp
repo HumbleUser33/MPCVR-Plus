@@ -518,6 +518,8 @@ CDX11VideoProcessor::CDX11VideoProcessor(CMpcVideoRenderer* pFilter, const Setti
 	m_strDlssSRDllPath     = config.szDlssSRDllPath;
 	m_bDlaaAfterScaling    = config.bDlaaAfterScaling;
 	m_bDlaaAfterNR         = config.bDlaaAfterNR;
+	m_iDlaaPlace           = config.iDlaaPlace;
+	m_iDlaaPreset          = config.iDlaaPreset;
 	m_bHdrCurve            = config.bHdrCurve;
 	m_iHdrCurvePreset      = config.iHdrCurvePreset;
 	m_iHdrCurveStrength    = config.iHdrCurveStrength;
@@ -4806,7 +4808,7 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 				(m_TexConvertOutput.desc.Width != dstRect.Width() || m_TexConvertOutput.desc.Height != dstRect.Height() || m_bFlip
 				|| dstRect.right > m_windowRect.right || dstRect.bottom > m_windowRect.bottom)
 				|| (m_bHdrPassthroughSupport && (m_bHdrPassthrough || m_bHdrLocalToneMapping)) // At least on Nvidia we can sometimes get the "D3D11: Removing Device" error here when HDR Passthrough.
-				|| ((m_bDlssNRActive || m_bDlssSRActive) && bAllowDlss); // the DLSS passes need the intermediate texture
+				|| ((m_bDlssNRActive || m_bDlssSRActive || DlaaBeforeCounted()) && bAllowDlss); // the DLSS passes need the intermediate texture
 			if (!bNeedShaderTransform && !numSteps) {
 				m_bVPScalingUseShaders = false;
 				BeginVPForTiming(CGpuStageTimes::VP);
@@ -4857,7 +4859,26 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 		MeasureMotion(pInputTexture, rSrc, rotation, dstRect);
 	}
 
+	// The DLAA Picture cleaner before the resizing, on the film at its own size, so that
+	// whatever enlarges it enlarges a clean picture. Before DLSS 5 NR when that runs here too,
+	// unless it is asked to come after the network. A picture it cannot run on goes on as it
+	// is, and the processor's second turn below resizes it all the same.
 	const bool bDlssHere = m_bDlssNRActive && bAllowDlss && !m_bDlssNRAfterUpscale;
+	const bool bDlaaHere = DlaaBeforeCounted() && bAllowDlss;
+	const auto DlaaHere = [&]() {
+		m_motionPlaceSR = CMotionStage::Place{};   // the stage's own picture
+		Tex2D_t* pDlaa = nullptr;
+		if (m_bDlaaAfterActive && S_OK == DlaaCleanerPass(pInputTexture, rSrc, &pDlaa) && pDlaa) {
+			pInputTexture = pDlaa;
+			rSrc.SetRect(0, 0, pDlaa->desc.Width, pDlaa->desc.Height);
+			m_bDlaaAfterRan = true;
+		} else {
+			m_bDlaaAfterRan = false;
+		}
+	};
+	if (bDlaaHere && pInputTexture && !(m_bDlaaAfterNR && bDlssHere)) {
+		DlaaHere();
+	}
 	if (bDlssHere && pInputTexture) {
 		m_motionPlaceNR = CMotionStage::Place{};   // the stage's own picture
 		Tex2D_t* pDlssResult = nullptr;
@@ -4865,6 +4886,9 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 			pInputTexture = pDlssResult;
 			rSrc.SetRect(0, 0, pDlssResult->desc.Width, pDlssResult->desc.Height);
 		}
+	}
+	if (bDlaaHere && pInputTexture && m_bDlaaAfterNR && bDlssHere) {
+		DlaaHere();
 	}
 
 	// "Use the video processor for resizing" with DLSS 5 NR before the resizing: the
@@ -4985,7 +5009,7 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 			Tex2D_t* pDlaa = nullptr;
 			m_motionPlaceSR = CMotionStage::Place::Of(m_MotionStage.Width(), m_MotionStage.Height(), dstRect, rect,
 				(UINT)rect.Width(), (UINT)rect.Height(), m_motionRotation, m_bMotionFlip);
-			if (m_bDlaaAfterActive && bAllowDlss && S_OK == DlaaAfterScalingPass(pInputTexture, rect, &pDlaa) && pDlaa) {
+			if (m_bDlaaAfterActive && bAllowDlss && S_OK == DlaaCleanerPass(pInputTexture, rect, &pDlaa) && pDlaa) {
 				const CRect rDlaa(0, 0, pDlaa->desc.Width, pDlaa->desc.Height);
 				hr = TextureCopyRect(*pDlaa, pRT, rDlaa, rect, m_pPS_Simple, nullptr, 0, false);
 				m_bDlaaAfterRan = true;
@@ -5686,15 +5710,23 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 		// DlssSRPass makes a new one on the next picture; only another DLL ends
 		// the session.
 		bool bUpdateSR = false;
-		// The DLAA after scaling is a step of its own after the resizing: when it comes or
-		// goes, the post-scale textures are counted again.
+		// The DLAA Picture cleaner after the resizing is a step of its own after it: when it
+		// comes or goes, the post-scale textures are counted again. Before the resizing it
+		// decides who resizes (VPResizesFirst), and the processor's textures follow.
 		const bool bDlaaStepBefore = DlaaAfterStepCounted();
+		const bool bDlaaHereBefore = DlaaBeforeCounted();
 		if (config.bDlaaAfterScaling != m_bDlaaAfterScaling) {
 			m_bDlaaAfterScaling = config.bDlaaAfterScaling;
 			m_DlssSR.ReleaseFeature();   // its size is the picture's as shown, not DLSS SR's
 			bUpdateSR = true;
 		}
+		if (config.iDlaaPlace != m_iDlaaPlace) {
+			m_iDlaaPlace = config.iDlaaPlace;
+			m_DlssSR.ReleaseFeature();   // the film's size one side, the screen's the other
+			bUpdateSR = true;
+		}
 		m_bDlaaAfterNR = config.bDlaaAfterNR;   // read by the next picture
+		m_iDlaaPreset = config.iDlaaPreset;     // DlaaCleanerPass makes a new feature on the next one
 		if (m_strDlssSRDllPath != config.szDlssSRDllPath) {
 			m_strDlssSRDllPath = config.szDlssSRDllPath;
 			m_DlssSR.Shutdown();
@@ -5703,10 +5735,10 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 		}
 		if (config.bDlssSR != m_bDlssSR) {
 			m_bDlssSR = config.bDlssSR;
-			m_DlssSR.ReleaseFeature();   // the DLAA after scaling's, or DLSS SR's own, goes
+			m_DlssSR.ReleaseFeature();   // the Picture cleaner's, or DLSS SR's own, goes
 			bUpdateSR = true;
 		}
-		if (DlaaAfterStepCounted() != bDlaaStepBefore) {
+		if (DlaaAfterStepCounted() != bDlaaStepBefore || DlaaBeforeCounted() != bDlaaHereBefore) {
 			changeTextures = true;
 		}
 		if (config.bDlssSRDlaa != m_bDlssSRDlaa) {

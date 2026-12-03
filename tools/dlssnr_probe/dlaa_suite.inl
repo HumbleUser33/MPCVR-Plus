@@ -109,14 +109,14 @@ const DlaaRow kDlaaRows[] = {
 	{ "exact, object nearer",   0, NGX_DLSS_PRESET_Default, kDlaaNearer, "xdepth" },
 	{ "zero",                   1, NGX_DLSS_PRESET_Default, 0, "zero" },
 	{ "raw",                    2, NGX_DLSS_PRESET_Default, 0, "raw" },
-	{ "cleaned",                3, NGX_DLSS_PRESET_Default, 0, "now" },
+	{ "Cleaned",                3, NGX_DLSS_PRESET_Default, 0, "now" },
 	{ "global only",            3, NGX_DLSS_PRESET_Default, 1, "global" },
 	{ "global, 8 steps",        3, NGX_DLSS_PRESET_Default, 2, "global8" },
 	{ "global, blurred 1",      3, NGX_DLSS_PRESET_Default, 3, "gb1" },
 	{ "global, blurred 2.5",    3, NGX_DLSS_PRESET_Default, 4, "gb25" },
 	{ "global, blur, camera",   3, NGX_DLSS_PRESET_Default, 5, "gcam" },
-	{ "cleaned, blur, camera",  3, NGX_DLSS_PRESET_Default, 6, "ncam" },
-	{ "blur, camera, proof 2",  3, NGX_DLSS_PRESET_Default, 7, "new" },
+	{ "camera model",           3, NGX_DLSS_PRESET_Default, 6, "ncam" },
+	{ "Picture cleaner's",      3, NGX_DLSS_PRESET_Default, 7, "new" },
 	{ "blur, camera, proof 1.3", 3, NGX_DLSS_PRESET_Default, 8, "new13" },
 	{ "J, exact",               0, NGX_DLSS_PRESET_J,       0, "Jx" },
 	{ "J, cleaned",             3, NGX_DLSS_PRESET_J,       0, "J" },
@@ -128,9 +128,10 @@ const DlaaRow kDlaaRows[] = {
 	{ "M, cleaned",             3, NGX_DLSS_PRESET_M,       0, "M" },
 };
 
-// The stage's settings for a row. 0: the renderer's for the DLAA or DLSS SR on this film,
-// DLSS SR's with the box a pixel wider and 450 lines of flow (MotionFlowFactor). The others
-// change one thing at a time, to see what it is worth.
+// The stage's settings for a row. 0: Cleaned, the list's first (CDlssStabilizer::ForDlssSR),
+// with the box a pixel wider and 450 lines of flow (MotionFlowFactor). The others change one
+// thing at a time, to see what it is worth: 6 is the camera model (ForDlssCamera), 7 the
+// Picture cleaner's (ForDlaaCleaner).
 CMotionStage::FlowSettings DlaaFlow(int variant)
 {
 	CMotionStage::FlowSettings flow = CDlssStabilizer::ForDlssSR();
@@ -191,15 +192,13 @@ struct DlaaScreenRow {
 
 const DlaaScreenRow kDlaaScreenRows[] = {
 	{ "Catmull-Rom alone",        0, false },
-	{ "DLAA before, exact",       1, true  },
-	{ "DLAA before, cleaned",     1, false },
-	{ "DLAA after, exact",        2, true  },
-	{ "DLAA after, cleaned",      2, false },
+	{ "cleaner before, exact",    1, true  },
+	{ "cleaner before",           1, false, 7 },
+	{ "cleaner after, exact",     2, true  },
+	{ "cleaner after",            2, false, 7 },
 	{ "DLSS SR, exact",           3, true  },
-	{ "DLSS SR, cleaned",         3, false },
-	{ "DLAA before, new",         1, false, 7 },
-	{ "DLAA after, new",          2, false, 7 },
-	{ "DLSS SR, new",             3, false, 7 },
+	{ "DLSS SR, Cleaned",         3, false },
+	{ "DLSS SR, camera model",    3, false, 6 },
 };
 
 // Rows of a picture over the machine's threads.

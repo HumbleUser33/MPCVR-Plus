@@ -187,7 +187,8 @@ static int g_frameSeconds = 0;         // --frame N: the page inside a real prop
 static bool g_bThemedHost = false;     // --themed: and a player that paints it
 static bool g_bDlaa = false;           // --dlaa: let DLSS SR run without enlarging
 static bool g_bDlaaAfter = false;      // --dlaaafter: DLSS's DLAA after whoever resized, DLSS SR off
-static bool g_bDlaaAfterNR = false;    // --dlaaafternr: and after DLSS 5 NR where that runs after the upscaling
+static bool g_bDlaaAfterNR = false;    // --dlaaafternr: and after DLSS 5 NR where that runs on its side of the resizing
+static bool g_bDlaaBefore = false;     // --dlaabefore: the same Picture cleaner before the resizing, on the film's size
 static bool g_bAfterNR = false;        // --afternr: who enlarges what DLSS 5 NR leaves, on a real film (--file)
 static bool g_bNRAfter = false;        // --nrafter: DLSS 5 NR applied after the upscaling, the processor's one turn enlarging
 static bool g_bVPTurns = false;        // --vpturns: who enlarges, without DLSS, the desktop read unclipped (--file)
@@ -1853,50 +1854,61 @@ static int ShowGreying()
 		  "logo's hiding stays live with it.");
 	wrong += wrongClean;
 
-	// DLSS's DLAA after scaling against DLSS Super Resolution: one or the other, DLSS SR
-	// winning when the two are found ticked, the preset live for either, the order against
-	// DLSS 5 NR only where the network runs after the upscaling; and the DLAA, which
-	// resizes nothing, leaving every list as it was without it.
-	printf("\nDLAA after scaling, against DLSS Super Resolution\n\n");
-	printf("%-9s %-11s %-9s %-8s %-8s %-7s %-10s %-9s %-6s\n",
-		"DLSS SR", "DLAA after", "NR after", "SR box", "SR DLAA", "preset", "DLAA box", "its order", "lists");
+	// DLSS's DLAA as the Picture cleaner against DLSS Super Resolution: one or the other, DLSS
+	// SR winning when the two are found ticked, each with its own preset; the cleaner's place
+	// and preset with the cleaner; its order against DLSS 5 NR only where the network runs on
+	// the same side of the resizing; and the cleaner, which resizes nothing before the resizing
+	// or after it, leaving every list as it was without it.
+	printf("\nThe DLAA Picture cleaner, against DLSS Super Resolution\n\n");
+	printf("%-8s %-8s %-7s %-7s %-7s %-8s %-9s %-7s %-7s %-7s %-9s %-6s\n",
+		"DLSS SR", "cleaner", "place", "NR", "SR box", "SR DLAA", "SR preset", "box", "place", "preset", "its order", "lists");
 	int wrongDlaa = 0;
 	for (const bool bSR : { false, true }) {
-		for (const bool bDlaa : { false, true }) {
-			for (const bool bNRAfter : { false, true }) {
-				Settings_t sets;
-				sets.bUseD3D11 = true;
-				sets.bVPScaling = true;
-				sets.VPFmts.bNV12 = sets.VPFmts.bP01x = sets.VPFmts.bYUY2 = sets.VPFmts.bOther = true;
-				sets.bDlssNR = true;
-				sets.bDlssNRAfterUpscale = bNRAfter;
-				sets.bDlssSR = bSR;
-				sets.bDlaaAfterScaling = bDlaa;
-				const Greying g = GreyingFor(sets, true, true, false);
-				Settings_t plain = sets;
-				plain.bDlaaAfterScaling = false;
-				const Greying p = GreyingFor(plain, true, true, false);
-				const bool bListsKept = g.bUpscalingList == p.bUpscalingList && g.bDownscalingList == p.bDownscalingList
-					&& g.bSuperRes == p.bSuperRes && g.bVPResizingBox == p.bVPResizingBox && g.bChromaList == p.bChromaList;
-				const bool bWrong = g.bDlssSRBox != (bSR || !bDlaa) || g.bDlssSRDlaaBox != bSR
-					|| g.bDlssPresetList != (bSR || bDlaa) || g.bDlaaAfterBox != !bSR
-					|| g.bDlaaAfterNRBox != (!bSR && bDlaa && bNRAfter) || !bListsKept;
-				wrongDlaa += bWrong;
-				printf("%-9s %-11s %-9s %-8s %-8s %-7s %-10s %-9s %-6s%s\n",
-					bSR ? "ticked" : "off", bDlaa ? "ticked" : "off", bNRAfter ? "yes" : "no",
-					g.bDlssSRBox ? "live" : "GREYED", g.bDlssSRDlaaBox ? "live" : "GREYED",
-					g.bDlssPresetList ? "live" : "GREYED", g.bDlaaAfterBox ? "live" : "GREYED",
-					g.bDlaaAfterNRBox ? "live" : "GREYED", bListsKept ? "kept" : "MOVED",
-					bWrong ? "   <-- WRONG" : "");
+		for (const bool bClean : { false, true }) {
+			for (const int place : { (int)DLAA_PLACE_Before, (int)DLAA_PLACE_After }) {
+				for (const int nr : { 0, 1, 2 }) {   // off, before the resizing, after it
+					Settings_t sets;
+					sets.bUseD3D11 = true;
+					sets.bVPScaling = true;
+					sets.VPFmts.bNV12 = sets.VPFmts.bP01x = sets.VPFmts.bYUY2 = sets.VPFmts.bOther = true;
+					sets.bDlssNR = nr != 0;
+					sets.bDlssNRAfterUpscale = nr == 2;
+					sets.bDlssSR = bSR;
+					sets.bDlaaAfterScaling = bClean;
+					sets.iDlaaPlace = place;
+					const Greying g = GreyingFor(sets, true, true, false);
+					Settings_t plain = sets;
+					plain.bDlaaAfterScaling = false;
+					const Greying p = GreyingFor(plain, true, true, false);
+					const bool bListsKept = g.bUpscalingList == p.bUpscalingList && g.bDownscalingList == p.bDownscalingList
+						&& g.bSuperRes == p.bSuperRes && g.bVPResizingBox == p.bVPResizingBox && g.bChromaList == p.bChromaList;
+					const bool bCleaner = !bSR && bClean;
+					const bool bSameSide = nr != 0 && (nr == 2) == (place == DLAA_PLACE_After);
+					const bool bWrong = g.bDlssSRBox != (bSR || !bClean) || g.bDlssSRDlaaBox != bSR
+						|| g.bDlssPresetList != bSR || g.bDlaaAfterBox != !bSR
+						|| g.bDlaaPlaceList != bCleaner || g.bDlaaPresetList != bCleaner
+						|| g.bDlaaAfterNRBox != (bCleaner && bSameSide) || !bListsKept;
+					wrongDlaa += bWrong;
+					printf("%-8s %-8s %-7s %-7s %-7s %-8s %-9s %-7s %-7s %-7s %-9s %-6s%s\n",
+						bSR ? "ticked" : "off", bClean ? "ticked" : "off", place == DLAA_PLACE_Before ? "before" : "after",
+						nr == 0 ? "off" : nr == 1 ? "before" : "after",
+						g.bDlssSRBox ? "live" : "GREYED", g.bDlssSRDlaaBox ? "live" : "GREYED",
+						g.bDlssPresetList ? "live" : "GREYED", g.bDlaaAfterBox ? "live" : "GREYED",
+						g.bDlaaPlaceList ? "live" : "GREYED", g.bDlaaPresetList ? "live" : "GREYED",
+						g.bDlaaAfterNRBox ? "live" : "GREYED", bListsKept ? "kept" : "MOVED",
+						bWrong ? "   <-- WRONG" : "");
+				}
 			}
 		}
 	}
 	printf("\n%s\n", wrongDlaa
-		? "DLSS SR and the DLAA after scaling have to grey each other, DLSS SR's box staying live\n"
-		  "when both are ticked; the DLAA's order only with DLSS 5 NR after the upscaling; and the\n"
-		  "DLAA has to leave every list as it is without it."
-		: "DLSS SR and the DLAA after scaling grey each other, the preset serves both, and the DLAA\n"
-		  "leaves every list as it is without it.");
+		? "DLSS SR and the Picture cleaner have to grey each other, DLSS SR's box staying live when both\n"
+		  "are ticked, each with its own preset; the cleaner's place and preset with it, its order only\n"
+		  "with DLSS 5 NR on the same side of the resizing; and the cleaner has to leave every list as it\n"
+		  "is without it."
+		: "DLSS SR and the Picture cleaner grey each other, each with its own preset; the cleaner's place\n"
+		  "and preset follow it, its order DLSS 5 NR on the same side; and it leaves every list as it is\n"
+		  "without it.");
 	wrong += wrongDlaa;
 
 	// The HDR curve: its box with Direct3D 11 on Windows 10, its values with the box; and it
@@ -1985,7 +1997,7 @@ static int ShowGreying()
 		"Edge Aegis", "others");
 	int wrongMotion = 0;
 	for (const bool bD3D11 : { false, true }) {
-		for (const int dlss : { 0, 1, 2, 3 }) {   // none, DLSS 5 NR, DLSS SR, the DLAA after scaling
+		for (const int dlss : { 0, 1, 2, 3 }) {   // none, DLSS 5 NR, DLSS SR, the DLAA Picture cleaner
 			for (const bool bAhead : { false, true }) {
 				for (const int fg : { (int)FRAMEGEN_Off, (int)FRAMEGEN_Auto, (int)FRAMEGEN_Vfg, (int)FRAMEGEN_EchoFG }) {
 					for (const int slips : { (int)CADENCE_SLIPS_OnCut, (int)CADENCE_SLIPS_OnCutOrMade }) {
@@ -2146,10 +2158,14 @@ static Result RunConfig(HMODULE hFilter, HWND hwnd, const Config& config, SIZE s
 	// when the window is the size of the source or smaller, after the Downscaling
 	// method then, which are the cases the ordinary runs never produce -- they enlarge.
 	sets.bDlssSRDlaa = g_bDlaa;
-	// --dlaaafter, --dlaaafternr: DLSS's DLAA after the resizing, whoever resizes. Off
-	// without them, whatever the registry holds.
+	// --dlaaafter, --dlaaafternr: DLSS's DLAA Picture cleaner after the resizing, whoever
+	// resizes; --dlaabefore, before it. Off without them, whatever the registry holds.
 	sets.bDlaaAfterScaling = g_bDlaaAfter;
 	sets.bDlaaAfterNR = g_bDlaaAfterNR;
+	sets.iDlaaPlace = g_bDlaaBefore ? DLAA_PLACE_Before : DLAA_PLACE_After;
+	// And its own preset left to DLSS, as it ships: with the registry's, the time measured
+	// would be whatever preset the machine was last set to.
+	sets.iDlaaPreset = DLSSSR_PRESET_DEF;
 	// --hdrcurve N: the HDR curve, preset N at its full strength. Off without it, whatever the
 	// registry holds.
 	sets.bHdrCurve = g_filmHdrCurve > 0;
@@ -3997,6 +4013,9 @@ int wmain(int argc, wchar_t* argv[])
 		} else if (!wcscmp(argv[i], L"--dlaaafternr")) {
 			g_bDlaaAfter = true;
 			g_bDlaaAfterNR = true;
+		} else if (!wcscmp(argv[i], L"--dlaabefore")) {
+			g_bDlaaAfter = true;
+			g_bDlaaBefore = true;
 		} else if (!wcscmp(argv[i], L"--themed")) {
 			g_bThemedHost = true;
 		} else if (!wcscmp(argv[i], L"--apply")) {
@@ -4301,7 +4320,8 @@ int wmain(int argc, wchar_t* argv[])
 	std::map<int, std::wstring> cleanLines;     // and what the statistics said of the cleaning
 	// --dlaaafter, whatever the mode: its own step after the resizing where DLSS SR is off,
 	// none where it is on (it gives way), and with DLSS 5 NR after the upscaling, before the
-	// network or, with --dlaaafternr, after it.
+	// network or, with --dlaaafternr, after it. --dlaabefore: the same before the resizing, and
+	// against DLSS 5 NR before it.
 	const auto CheckDlaaAfter = [&](const Result& r, const Config& config) {
 		if (!g_bDlaaAfter) {
 			return;
@@ -4316,11 +4336,20 @@ int wmain(int argc, wchar_t* argv[])
 			printf("   FAIL: a DLAA step after the resizing with DLSS SR on, which it is to give way to\n");
 			failures++;
 		} else if (!config.bSR && !bRuns) {
-			printf("   FAIL: DLAA after scaling asked for and not running\n");
+			printf("   FAIL: the DLAA Picture cleaner asked for and not running\n");
 			failures++;
 		}
 		const int dlaaAt = StepNumber(r.statsAll, L"DLAA"), nrAt = StepNumber(r.statsAll, L"DLSS 5 NR");
-		if (bRuns && config.bNR && g_bNRAfter && nrAt > 0) {
+		const int scaleAt = StepNumber(r.statsAll, L"Scaling");
+		if (bRuns && scaleAt > 0) {
+			wprintf(L"   Scaling      : step %d, %s\n", scaleAt, StepLine(r.statsAll, L"Scaling").c_str());
+			if ((dlaaAt < scaleAt) != g_bDlaaBefore) {
+				printf("   FAIL: the DLAA %s the Scaling step, where it was asked to come %s it\n",
+					dlaaAt < scaleAt ? "before" : "after", g_bDlaaBefore ? "before" : "after");
+				failures++;
+			}
+		}
+		if (bRuns && config.bNR && g_bNRAfter != g_bDlaaBefore && nrAt > 0) {
 			printf("   order        : DLAA step %d, DLSS 5 NR step %d\n", dlaaAt, nrAt);
 			if ((dlaaAt > nrAt) != g_bDlaaAfterNR) {
 				printf("   FAIL: the DLAA %s DLSS 5 NR, where it was asked to come %s it\n",

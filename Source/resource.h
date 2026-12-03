@@ -425,7 +425,6 @@
 #define IDC_DEBLOCK_LEVEL                  1353
 #define IDC_DEBLOCK_LEVEL_TEXT             1354
 #define IDC_DEBAND                         1355
-#define IDC_STATIC_DEBAND_LEVEL            1356
 #define IDC_DEBAND_LEVEL                   1357
 #define IDC_DEBAND_LEVEL_TEXT              1358
 #define IDC_STATIC_CLEAN_NOTE              1359
@@ -501,6 +500,12 @@
 #define IDC_STATIC_FRAMEGEN_VFG            4030
 #define IDC_FRAMEGEN_VFG                   4031
 #define IDC_MOTION_EDGE_AEGIS_HALF         4032
+// The DLAA Picture cleaner's group on the Detail tab; its box and its order after DLSS 5 NR
+// keep the numbers they had on the Scaling tab (IDC_DLAA_AFTER, IDC_DLAA_AFTER_NR).
+#define IDC_CARD_DLAA                      4033
+#define IDC_DLAA_PLACE                     4034
+#define IDC_STATIC_DLAA_PRESET             4035
+#define IDC_DLAA_PRESET                    4036
 #define IDC_STATIC_SDRTM                1066
 #define IDC_COMBO_SDRTM                 1067
 #define IDC_STATIC_DVTM                 1068

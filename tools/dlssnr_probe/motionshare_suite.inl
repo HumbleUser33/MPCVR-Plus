@@ -15,7 +15,7 @@
 //   DLSS 5 NR at 55 %: its flow on the reduced picture, or on the film's at the same
 //     coarseness, the vectors drawn at its working size.
 //   DLSS 5 NR beside DLSS SR: the flow frame DLSS SR's, its box a pixel wider.
-//   The DLAA after scaling: its flow on the enlarged picture, or on the film's, the
+//   The Picture cleaner after the scaling: its flow on the enlarged picture, or on the film's, the
 //     vectors drawn at the screen's size.
 //   The same turned 90 degrees on the screen: the film's vectors through the stage's view
 //     (Place::Of, ps_motion_view.hlsl) against the truth turned with it.
@@ -35,8 +35,8 @@ const ShareCase kShareCases[] = {
 	{ "DLSS 5 NR at 100 %",               1 },
 	{ "DLSS 5 NR at 55 %",                2 },
 	{ "DLSS 5 NR beside DLSS SR",         3 },
-	{ "DLAA after scaling, 4K",           4 },
-	{ "DLAA after scaling, turned 90",    5 },
+	{ "Picture cleaner after, 4K",        4 },
+	{ "Picture cleaner after, turned 90", 5 },
 };
 
 // A B8G8R8A8 picture turned as the renderer draws it at 90 degrees (FillVertices): the
@@ -131,13 +131,16 @@ static int RunMotionShare(ID3D11Device* dev, ID3D11DeviceContext* ctx)
 		const bool bTurned = c.kind == 5;
 		const int cw = c.kind == 2 ? 1056 : (c.kind >= 4 ? (bTurned ? DH : DW) : SW);
 		const int ch = c.kind == 2 ? 594 : (c.kind >= 4 ? (bTurned ? DW : DH) : SH);
-		// Today: the consumer's own Optical Flow on its own picture.
-		CDlssStabilizer::FlowSettings ownFlow = bNR ? CDlssStabilizer::ForDlssNR(0) : CDlssStabilizer::ForDlssSR();
+		// Today: the consumer's own Optical Flow on its own picture; the Picture cleaner's own
+		// cleaning, as the filter runs it (CDlssStabilizer::ForDlaaCleaner), either way.
+		const bool bCleaner = c.kind >= 4;
+		CDlssStabilizer::FlowSettings ownFlow = bNR ? CDlssStabilizer::ForDlssNR(0)
+			: bCleaner ? CDlssStabilizer::ForDlaaCleaner() : CDlssStabilizer::ForDlssSR();
 		CDlssStabilizer own;
 		HRESULT hr = own.Create(dev, ctx, cw, ch, sp.InputLayout(), sp.VertexShader(), sp.SamplerPoint(), sp.SamplerLinear(), !bNR, ownFlow);
 		// Shared: the film's picture, at the finest any consumer asks for, as MeasureMotion
 		// works it out.
-		CMotionStage::FlowSettings flow = CDlssStabilizer::ForDlssSR();
+		CMotionStage::FlowSettings flow = bCleaner ? CDlssStabilizer::ForDlaaCleaner() : CDlssStabilizer::ForDlssSR();
 		flow.flowBlur = (c.kind == 1 || c.kind == 2) ? 0 : 1;
 		const auto Lines = [](double h) { return h / (h >= 1440 ? 4 : (h >= 720 ? 2 : 1)); };
 		const double lines = c.kind >= 4 ? Lines(DH) : (c.kind == 2 ? Lines(ch) : Lines(SH));

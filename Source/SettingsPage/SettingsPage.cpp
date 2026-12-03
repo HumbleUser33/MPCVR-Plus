@@ -310,21 +310,13 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"Costs a full DLSS pass at the output size, which at 4K needs a high-end card: watch "
 		"'skipped' and the sync offset in the statistics.\n"
 		"Needs 'Use DLSS Super Resolution'." },
-	{ IDC_DLAA_AFTER,
-		L"Runs NVIDIA DLSS in its DLAA mode on the picture once it has been resized, whoever "
-		"resized it: the Upscaling or Downscaling method, an mpv prescaler, or the video processor "
-		"with or without RTX Video Super Resolution. It resizes nothing; it cleans the picture at "
-		"the size it is shown at.\n"
-		"GPU heavy: a full DLSS pass at the output size on every picture, which at 4K needs a "
-		"high-end card. Watch 'skipped' and the sync offset in the statistics.\n"
-		"One or the other with 'Use DLSS Super Resolution', which has its own DLAA. Uses its "
-		"preset and its DLL. Needs an NVIDIA RTX card, the 64-bit filter and Direct3D 11." },
-	{ IDC_DLAA_AFTER_NR,
-		L"Where DLSS 5 NR runs after the upscaling ('Apply after upscaling' on the DLSS 5 NR "
-		"tab), puts the DLAA after the network instead of before it.\n"
-		"Where the network runs before the upscaling, the DLAA comes after it anyway." },
+	{ IDC_STATIC_DLAA_AFTER_NOTE,
+		L"'Apply DLAA after scaling' was here. It is the Picture cleaner now, on the Detail tab, "
+		"before or after the resizing, with a preset of its own." },
 	{ IDC_COMBO15,
-		L"Which DLSS model runs. Automatic lets DLSS choose for the enlargement ratio." },
+		L"Which DLSS model DLSS Super Resolution runs. Automatic lets DLSS choose for the "
+		"enlargement ratio.\n"
+		"The Picture cleaner on the Detail tab has its own." },
 	{ IDC_EDIT9,
 		L"Path to nvngx_dlss.dll, or to its folder (the file must keep this name). Leave empty to "
 		"search next to the filter, then one and two folders up." },
@@ -370,6 +362,30 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 	{ IDC_DEBAND_LEVEL,
 		L"Strength from 1 to 5. Raise it until the bands are gone; too high flattens soft "
 		"shading." },
+	{ IDC_DLAA_AFTER,
+		L"Runs NVIDIA DLSS in its DLAA mode on the picture to clean it: grain, compression noise "
+		"and jagged edges, steadied from one picture to the next by the motion. It resizes nothing.\n"
+		"GPU heavy: a full DLSS pass on every picture, at the size chosen beside it. Watch "
+		"'skipped' and the sync offset in the statistics.\n"
+		"One or the other with 'Use DLSS Super Resolution' (Scaling tab), which cleans as it "
+		"enlarges. Uses its DLL. Needs an NVIDIA RTX card, the 64-bit filter and Direct3D 11." },
+	{ IDC_DLAA_PLACE,
+		L"Where the Picture cleaner runs.\n"
+		"After scaling, recommended: on the picture once it has been resized, whoever resized it "
+		"(the Upscaling or Downscaling method, an mpv prescaler, or the video processor with or "
+		"without RTX Video Super Resolution), at the size it is shown at. It cleaned film grain "
+		"best there; at 4K it needs a high-end card.\n"
+		"Before scaling: on the film at its own size, so that what enlarges it enlarges a clean "
+		"picture. Lighter when the film is smaller than the screen. The video processor, when it "
+		"resizes, does so after it." },
+	{ IDC_DLAA_PRESET,
+		L"Which DLSS model the Picture cleaner runs, apart from DLSS Super Resolution's. "
+		"Automatic lets DLSS choose; the statistics name the model it chose." },
+	{ IDC_DLAA_AFTER_NR,
+		L"Where DLSS 5 NR runs on the same side of the resizing as the Picture cleaner (after it "
+		"with 'Apply after upscaling' on the DLSS 5 NR tab, before it otherwise), puts the cleaner "
+		"after the network instead of before it.\n"
+		"Where they run on different sides, the order is already set." },
 	{ IDC_HIDE_LOGO,
 		L"Hides a TV channel's logo: worked out from under it where it is see-through, filled in "
 		"from round it where it is opaque. Each logo found is kept, and hidden again on the next "
@@ -420,7 +436,7 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 	{ IDC_SLIDER10,
 		L"Resolution at which the motion is measured: by NVIDIA Optical Flow, once a picture, for "
 		"every step that follows it -- DLSS 5 NR (its network and its stabilizer), DLSS Super "
-		"Resolution, the DLAA after scaling and EchoFG; by NVIDIA VFG, its own; and by EchoStorm, on "
+		"Resolution, the DLAA Picture cleaner and EchoFG; by NVIDIA VFG, its own; and by EchoStorm, on "
 		"the two pictures EchoFG makes one between. 1/4, 1/3, 1/2 or 2/3 of the film's picture, or "
 		"Full size.\n"
 		"Auto, the default, gives each what it was tuned with: Optical Flow about 540 lines, half "
@@ -436,22 +452,27 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"On a film EchoFG made 38.18, 38.16 and 38.09 dB at the three at 1080p, for 1.3, 0.8 and 0.5 "
 		"ms a pair; at 4K 38.41, 38.44 and 38.43, for 4.6, 1.8 and 1.3 ms." },
 	{ IDC_MOTION_DLSS,
-		L"The motion vectors DLSS 5 NR's network, DLSS Super Resolution and the DLAA after scaling "
-		"are given.\n"
+		L"The motion vectors DLSS 5 NR's network and DLSS Super Resolution are given.\n"
 		"Cleaned, recommended: each block is drawn to the picture's global motion where it lies "
 		"within its noise, and the moving ones are steadied, so a still background stays still and "
-		"a moving subject does not shimmer. Raw: NVIDIA Optical Flow as it comes; under DLSS Super "
-		"Resolution a still background shimmered half as much again, and a moving subject six "
-		"times as much.\n"
-		"On a change of shot both leave the picture, so that DLSS Super Resolution forgets the "
+		"a moving subject does not shimmer. Cleaned, camera model: the same, the global motion "
+		"found on frames blurred first and as a camera moves -- a translation, a zoom and a "
+		"rotation; under DLSS Super Resolution on grained film the pans 0.5 to 0.8 dB better, a "
+		"still picture under old film grain a little grainier, and DLSS 5 NR the same either way. "
+		"Raw: NVIDIA Optical Flow as it comes; under DLSS Super Resolution a still background "
+		"shimmered half as much again, and a moving subject six times as much.\n"
+		"The DLAA Picture cleaner always takes the camera model's, its kept vectors proved as well; "
+		"while it runs every step given cleaned vectors gets those, the motion being measured once.\n"
+		"On a change of shot all leave the picture, so that DLSS Super Resolution forgets the "
 		"shot before." },
 	{ IDC_MOTION_MADE,
 		L"What the pictures EchoFG makes stand on, for the frame generation and the 60Hz "
 		"hiccups alike. NVIDIA VFG measures its own.\n"
 		"Auto, recommended: NVIDIA Optical Flow as it comes where it runs, EchoStorm elsewhere. "
 		"Against the pictures truly between two on a film, EchoFG made 38.3 dB on Optical Flow, "
-		"38.2 on EchoStorm and 37.4 on Optical Flow cleaned: the cleaning that steadies DLSS "
-		"draws moving things to the motion of the whole, and a picture made half way shows it." },
+		"38.2 on EchoStorm and 37.4 on Optical Flow cleaned, camera model or not: the cleaning "
+		"that steadies DLSS draws moving things to the motion of the whole, and a picture made half "
+		"way shows it." },
 	{ IDC_MOTION_EDGE_AEGIS,
 		L"Veyra's Edge Aegis, on EchoStorm's vectors: each one refined along the edges by matching "
 		"the two pictures again, checked against the vectors EchoStorm measures the other way round, "
@@ -495,7 +516,8 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 	{ IDC_BUTTON3,
 		L"Restores the recommended DLSS settings. Kept as they are: whether DLSS 5 NR and DLSS SR "
 		"are on, the toggle key, the DLL paths and the working size.\n"
-		"Also resets the DLSS SR preset and DLAA (Scaling tab)." },
+		"Also resets the DLSS SR preset and DLAA (Scaling tab), and the Picture cleaner's preset "
+		"and its order with DLSS 5 NR (Detail tab)." },
 
 	// HDR
 	{ IDC_CHECK18,
@@ -985,11 +1007,14 @@ void CVRSettingsPPage::FillCombos()
 		Combo_AddData(Item(IDC_FRAMEGEN_TARGET), std::format(L"{} fps", rate).c_str(), rate);
 	}
 	// The motion vectors: what DLSS is given, what EchoFG's pictures stand on.
+	// Each list in the order of its entries' kinship, the value saved being the item's data.
 	Combo_AddData(Item(IDC_MOTION_DLSS), L"Cleaned",                            MOTION_DLSS_Cleaned);
+	Combo_AddData(Item(IDC_MOTION_DLSS), L"Cleaned, camera model",              MOTION_DLSS_Camera);
 	Combo_AddData(Item(IDC_MOTION_DLSS), L"Raw",                                MOTION_DLSS_Raw);
 	Combo_AddData(Item(IDC_MOTION_MADE), L"Auto (Optical Flow, else EchoStorm)", MOTION_MADE_Auto);
 	Combo_AddData(Item(IDC_MOTION_MADE), L"Optical Flow, raw",                  MOTION_MADE_OpticalFlow);
 	Combo_AddData(Item(IDC_MOTION_MADE), L"Optical Flow, cleaned",              MOTION_MADE_Cleaned);
+	Combo_AddData(Item(IDC_MOTION_MADE), L"Optical Flow, camera model",         MOTION_MADE_Camera);
 	Combo_AddData(Item(IDC_MOTION_MADE), L"EchoStorm",                          MOTION_MADE_EchoStorm);
 
 	// Veyra's presets, and the values as typed.
@@ -1026,6 +1051,15 @@ void CVRSettingsPPage::FillCombos()
 	Combo_AddData(Item(IDC_COMBO15), L"K (DLSS 4)", DLSSSR_PRESET_J + 1);
 	Combo_AddData(Item(IDC_COMBO15), L"L (DLSS 4.5)", DLSSSR_PRESET_J + 2);
 	Combo_AddData(Item(IDC_COMBO15), L"M (DLSS 4.5)", DLSSSR_PRESET_M);
+	// The Picture cleaner's own, the same models.
+	Combo_AddData(Item(IDC_DLAA_PRESET), L"Automatic", DLSSSR_PRESET_DEF);
+	Combo_AddData(Item(IDC_DLAA_PRESET), L"J (DLSS 4)", DLSSSR_PRESET_J);
+	Combo_AddData(Item(IDC_DLAA_PRESET), L"K (DLSS 4)", DLSSSR_PRESET_J + 1);
+	Combo_AddData(Item(IDC_DLAA_PRESET), L"L (DLSS 4.5)", DLSSSR_PRESET_J + 2);
+	Combo_AddData(Item(IDC_DLAA_PRESET), L"M (DLSS 4.5)", DLSSSR_PRESET_M);
+	// In the order the picture meets them.
+	Combo_AddData(Item(IDC_DLAA_PLACE), L"Before scaling", DLAA_PLACE_Before);
+	Combo_AddData(Item(IDC_DLAA_PLACE), L"After scaling", DLAA_PLACE_After);
 
 	// Keys that players rarely bind to anything destructive. The hook swallows
 	// whichever one is chosen, so it must not be something the player needs.
@@ -1212,6 +1246,8 @@ void CVRSettingsPPage::SetControls()
 	Combo_SelectData(Item(IDC_COMBO15), m_SetsPP.iDlssSRPreset);
 	SetText(IDC_EDIT9, m_SetsPP.szDlssSRDllPath);
 	SetCheck(IDC_DLAA_AFTER, m_SetsPP.bDlaaAfterScaling);
+	Combo_SelectData(Item(IDC_DLAA_PLACE), m_SetsPP.iDlaaPlace);
+	Combo_SelectData(Item(IDC_DLAA_PRESET), m_SetsPP.iDlaaPreset);
 	SetCheck(IDC_DLAA_AFTER_NR, m_SetsPP.bDlaaAfterNR);
 }
 
@@ -1293,7 +1329,7 @@ void CVRSettingsPPage::EnableControls()
 	for (const int id : { IDC_STATIC_DEBLOCK_LEVEL, IDC_DEBLOCK_LEVEL, IDC_DEBLOCK_LEVEL_TEXT }) {
 		Enable(id, bDeblockLevel);
 	}
-	for (const int id : { IDC_STATIC_DEBAND_LEVEL, IDC_DEBAND_LEVEL, IDC_DEBAND_LEVEL_TEXT }) {
+	for (const int id : { IDC_DEBAND_LEVEL, IDC_DEBAND_LEVEL_TEXT }) {
 		Enable(id, bDebandLevel);
 	}
 	SetText(IDC_STATIC_CLEAN_NOTE,
@@ -1372,7 +1408,7 @@ void CVRSettingsPPage::EnableControls()
 	}
 
 	// DLSS Super Resolution does not depend on DLSS 5 NR: another DLL, another session.
-	// It and the DLAA after scaling are one or the other (Greying.h), in one box.
+	// It and the DLAA Picture cleaner on the Detail tab are one or the other (Greying.h).
 	for (const int id : { IDC_STATIC35, IDC_STATIC37, IDC_EDIT9, IDC_BUTTON4 }) {
 		Enable(id, bD3D11);
 	}
@@ -1383,8 +1419,13 @@ void CVRSettingsPPage::EnableControls()
 	for (const int id : { IDC_STATIC36, IDC_COMBO15 }) {
 		Enable(id, grey.bDlssPresetList);
 	}
-	Enable(IDC_DLAA_AFTER, grey.bDlaaAfterBox);
-	Enable(IDC_STATIC_DLAA_AFTER_NOTE, grey.bDlaaAfterBox);
+	for (const int id : { IDC_CARD_DLAA, IDC_DLAA_AFTER }) {
+		Enable(id, grey.bDlaaAfterBox);
+	}
+	Enable(IDC_DLAA_PLACE, grey.bDlaaPlaceList);
+	for (const int id : { IDC_STATIC_DLAA_PRESET, IDC_DLAA_PRESET }) {
+		Enable(id, grey.bDlaaPresetList);
+	}
 	Enable(IDC_DLAA_AFTER_NR, grey.bDlaaAfterNRBox);
 
 	// The HDR curve (Greying.h): its box with Direct3D 11 on Windows 10, the rest with the box.
@@ -1735,7 +1776,7 @@ INT_PTR CVRSettingsPPage::OnSectionMessage(HWND hDlg, UINT uMsg, WPARAM wParam, 
 				{ IDC_SDR_PEAK_CUTS, &m_SetsPP.bSdrPeakSceneCuts, false },
 				{ IDC_DLSSNR_ENABLE, &m_SetsPP.bDlssNR,        true  },
 				{ IDC_CHECK21, &m_SetsPP.bDlssNRAutoMask,      false },
-				{ IDC_CHECK23, &m_SetsPP.bDlssNRAfterUpscale,  true  },   // the DLAA's order follows it
+				{ IDC_CHECK23, &m_SetsPP.bDlssNRAfterUpscale,  true  },   // the cleaner's order follows it
 				{ IDC_CHECK25, &m_SetsPP.bDlssSR,              true  },
 				{ IDC_CHECK28, &m_SetsPP.bDlssSRDlaa,          false },
 				{ IDC_DLAA_AFTER, &m_SetsPP.bDlaaAfterScaling, true  },
@@ -1793,6 +1834,7 @@ INT_PTR CVRSettingsPPage::OnSectionMessage(HWND hDlg, UINT uMsg, WPARAM wParam, 
 				wcscpy_s(defaults.szDlssNRDllPath, m_SetsPP.szDlssNRDllPath);
 				defaults.bDlssSR = m_SetsPP.bDlssSR;
 				defaults.bDlaaAfterScaling = m_SetsPP.bDlaaAfterScaling;
+				defaults.iDlaaPlace = m_SetsPP.iDlaaPlace;   // where it runs is not tuning either
 				wcscpy_s(defaults.szDlssSRDllPath, m_SetsPP.szDlssSRDllPath);
 				// Nor is the working size: it is what the card can carry.
 				defaults.iDlssNRWorkingScale = m_SetsPP.iDlssNRWorkingScale;
@@ -1947,6 +1989,8 @@ INT_PTR CVRSettingsPPage::OnSectionMessage(HWND hDlg, UINT uMsg, WPARAM wParam, 
 				{ IDC_COMBO12, &m_SetsPP.iDlssNRPreset,    false },
 				{ IDC_COMBO13, &m_SetsPP.iDlssNRToggleKey, false },
 				{ IDC_COMBO15, &m_SetsPP.iDlssSRPreset,    false },
+				{ IDC_DLAA_PLACE,  &m_SetsPP.iDlaaPlace,              true  },   // the order after DLSS 5 NR follows it
+				{ IDC_DLAA_PRESET, &m_SetsPP.iDlaaPreset,             false },
 				{ IDC_COMBO_DVTM,  &m_SetsPP.iHdrDoviToneMappingType, false },
 				{ IDC_COMBO_SDRTM, &m_SetsPP.iSdrToneMappingType,     true  },
 				{ IDC_DEBLOCK,     &m_SetsPP.iDeblock,                true  },

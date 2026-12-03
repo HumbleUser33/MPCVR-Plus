@@ -175,7 +175,8 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 	const UINT dstW = m_videoRect.Width();
 	const UINT dstH = m_videoRect.Height();
 	const bool bResized = m_srcRectWidth != dstW || m_srcRectHeight != dstH;
-	// The processor resizes on its first turn, or on its second after DLSS 5 NR.
+	// The processor resizes on its first turn, or on its second after DLSS 5 NR or the DLAA
+	// Picture cleaner before the resizing.
 	const bool bVPResizesHere = m_D3D11VP.IsReady() && VPResizesFirst() && !m_bVPScalingUseShaders && !m_bVPScaled;
 	if (m_D3D11VP.IsReady()) {
 		std::wstring text = std::format(L"D3D11 VP to {}", DXGIFormatToString(m_D3D11OutputFmt));
@@ -287,7 +288,40 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 				Ms(CGpuStageTimes::NRStabilize));
 		}
 	};
-	DlssNRSteps(false);
+
+	// The DLAA Picture cleaner where it runs, in the order it runs: before the resizing on the
+	// film at its own size, or after it at the size the picture is shown at; before DLSS 5 NR
+	// on the same side, or after it when asked to. Ticked and not running, the step says why,
+	// as DLSS SR's does.
+	const auto DlaaStep = [&](bool bAfterUpscale) {
+		if (!m_bDlaaAfterScaling || m_bDlssSR || bAfterUpscale != (m_iDlaaPlace != DLAA_PLACE_Before)) {
+			return;
+		}
+		if (m_bDlaaAfterActive && m_bDlaaAfterRan && m_DlssSR.IsFeatureReady()) {
+			// Its mode and preset, the last word of DLSS SR's own line, and the size it runs at.
+			const std::wstring sr = m_DlssSR.GetStatsLine();
+			const size_t space = sr.rfind(L' ');
+			const Tex2D_t* pOut = m_DlssSR.GetOutput();
+			Step(L"DLAA", std::format(L"DLSS SR {} at {}x{}", space == std::wstring::npos ? sr : sr.substr(space + 1),
+				pOut->desc.Width, pOut->desc.Height), Ms(CGpuStageTimes::SR));
+			if (!m_strDlssSRMotion.empty()) {
+				SubStep(L"motion", m_strDlssSRMotion, -1);
+			}
+		} else {
+			Step(L"DLAA", DlssSRSupportedHere() ? m_DlssSR.GetStatsLine() : std::wstring(L"not available on this adapter"), -1);
+		}
+	};
+	const auto DlssSteps = [&](bool bAfterUpscale) {
+		const bool bNRHere = m_bDlssNR && m_bDlssNRAfterUpscale == bAfterUpscale;
+		if (!(m_bDlaaAfterNR && bNRHere)) {
+			DlaaStep(bAfterUpscale);
+		}
+		DlssNRSteps(bAfterUpscale);
+		if (m_bDlaaAfterNR && bNRHere) {
+			DlaaStep(bAfterUpscale);
+		}
+	};
+	DlssSteps(false);
 
 	// The resizing, whoever does it, with all it cost: the resize shader, and before it
 	// the processor's second turn, DLSS SR or an mpv prescaler.
@@ -391,35 +425,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		}
 	}
 
-	// DLAA after the resizing, at the size the picture is shown at, in the order it runs:
-	// before DLSS 5 NR after the upscaling, or after it when asked to. Ticked and not
-	// running, the step says why, as DLSS SR's does.
-	const auto DlaaStep = [&]() {
-		if (!m_bDlaaAfterScaling || m_bDlssSR) {
-			return;
-		}
-		if (m_bDlaaAfterActive && m_bDlaaAfterRan && m_DlssSR.IsFeatureReady()) {
-			// Its mode and preset, the last word of DLSS SR's own line, and the size it runs at.
-			const std::wstring sr = m_DlssSR.GetStatsLine();
-			const size_t space = sr.rfind(L' ');
-			const Tex2D_t* pOut = m_DlssSR.GetOutput();
-			Step(L"DLAA", std::format(L"DLSS SR {} at {}x{}", space == std::wstring::npos ? sr : sr.substr(space + 1),
-				pOut->desc.Width, pOut->desc.Height), Ms(CGpuStageTimes::SR));
-			if (!m_strDlssSRMotion.empty()) {
-				SubStep(L"motion", m_strDlssSRMotion, -1);
-			}
-		} else {
-			Step(L"DLAA", DlssSRSupportedHere() ? m_DlssSR.GetStatsLine() : std::wstring(L"not available on this adapter"), -1);
-		}
-	};
-	const bool bNRAfterUpscale = m_bDlssNR && m_bDlssNRAfterUpscale;
-	if (!(m_bDlaaAfterNR && bNRAfterUpscale)) {
-		DlaaStep();
-	}
-	DlssNRSteps(true);
-	if (m_bDlaaAfterNR && bNRAfterUpscale) {
-		DlaaStep();
-	}
+	DlssSteps(true);
 
 	// Everything after the resize, at the size the picture is shown at.
 	{

@@ -195,9 +195,7 @@ BEGIN
     CONTROL         "Use DLSS Super Resolution for upscaling",IDC_CHECK25,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,242,30,204,10
     CONTROL         "Also run when no enlarging is needed (DLAA)",IDC_CHECK28,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,250,44,196,10
     LTEXT           "Needs a high-end RTX card at native 4K.",IDC_STATIC_DLAA_NOTE,262,56,184,8
-    CONTROL         "Apply DLAA after scaling",IDC_DLAA_AFTER,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,242,72,204,10
-    CONTROL         "Run it after DLSS 5 NR",IDC_DLAA_AFTER_NR,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,250,86,196,10
-    LTEXT           "GPU heavy: a full DLSS pass at the size the picture is shown at.",IDC_STATIC_DLAA_AFTER_NOTE,250,98,196,16
+    LTEXT           "DLAA on a picture that something else resizes, before or after the resizing: the Picture cleaner, on the Detail tab.",IDC_STATIC_DLAA_AFTER_NOTE,242,74,204,24
     LTEXT           "Preset",IDC_STATIC36,242,122,28,8
     COMBOBOX        IDC_COMBO15,274,120,172,110,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     LTEXT           "DLL",IDC_STATIC37,242,140,18,8
@@ -210,37 +208,42 @@ IDD_SECTION_DETAIL DIALOGEX 0, 0, 460, 180
 STYLE DS_SETFONT | DS_CONTROL | WS_CHILD
 FONT 8, "MS Shell Dlg", 400, 0, 0x0
 BEGIN
-    LTEXT           "Cleaning the decoded video, before anything else; finishing touches after resizing.",IDC_STATIC_DESC_DETAIL,7,4,446,8
-    GROUPBOX        "Artifact removal",IDC_CARD_CLEANING,7,16,222,92
+    LTEXT           "Cleaning the decoded video, before anything else, and the picture with DLSS; finishing touches after resizing.",IDC_STATIC_DESC_DETAIL,7,4,446,8
+    GROUPBOX        "Artifact removal",IDC_CARD_CLEANING,7,16,222,78
     LTEXT           "Deblocking",IDC_STATIC_DEBLOCK,14,32,40,8
     COMBOBOX        IDC_DEBLOCK,56,30,166,90,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "Strength",IDC_STATIC_DEBLOCK_LEVEL,22,48,32,8
-    CONTROL         "",IDC_DEBLOCK_LEVEL,"msctls_trackbar32",WS_TABSTOP | 0x400,56,46,148,14
+    LTEXT           "Strength",IDC_STATIC_DEBLOCK_LEVEL,22,48,46,8
+    CONTROL         "",IDC_DEBLOCK_LEVEL,"msctls_trackbar32",WS_TABSTOP | 0x400,70,46,134,14
     LTEXT           "3",IDC_DEBLOCK_LEVEL_TEXT,208,48,14,8
-    CONTROL         "Debanding",IDC_DEBAND,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,64,208,10
-    LTEXT           "Strength",IDC_STATIC_DEBAND_LEVEL,22,80,32,8
-    CONTROL         "",IDC_DEBAND_LEVEL,"msctls_trackbar32",WS_TABSTOP | 0x400,56,78,148,14
-    LTEXT           "3",IDC_DEBAND_LEVEL_TEXT,208,80,14,8
-    LTEXT           "",IDC_STATIC_CLEAN_NOTE,14,96,208,8
-    GROUPBOX        "Sharpening",IDC_CARD_SHARPENING,235,16,218,58
-    LTEXT           "Method",IDC_STATIC_SHARPEN,242,32,38,8
-    COMBOBOX        IDC_SHARPEN,284,30,162,90,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "Intensity",IDC_STATIC_SHARPEN_LEVEL,242,52,38,8
-    CONTROL         "",IDC_SHARPEN_LEVEL,"msctls_trackbar32",WS_TABSTOP | 0x400,284,50,144,14
-    LTEXT           "3",IDC_SHARPEN_LEVEL_TEXT,432,52,14,8
-    GROUPBOX        "Dithering",IDC_STATIC,235,80,218,28
-    CONTROL         "Use dithering",IDC_CHECK10,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,242,92,84,10
-    CONTROL         "A new pattern each picture",IDC_DITHER_MOVING,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,330,92,116,10
-    GROUPBOX        "Channel logo",IDC_CARD_LOGO,7,114,446,62
-    CONTROL         "Hide the channel logo",IDC_HIDE_LOGO,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,128,100,10
-    LTEXT           "Margin",IDC_STATIC_LOGO_MARGIN,120,128,26,8
-    CONTROL         "",IDC_LOGO_MARGIN,"msctls_trackbar32",WS_TABSTOP | 0x400,146,126,104,14
-    LTEXT           "1 px",IDC_LOGO_MARGIN_TEXT,254,128,26,8
-    PUSHBUTTON      "Find the logo",IDC_LOGO_FIND,286,126,76,14
-    PUSHBUTTON      "Forget the logos",IDC_LOGO_FORGET,370,126,76,14
-    LTEXT           "Logo",IDC_STATIC_LOGO_LIST,14,146,22,8
-    COMBOBOX        IDC_LOGO_LIST,38,144,212,100,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "",IDC_LOGO_STATUS,14,162,432,10
+    CONTROL         "Debanding",IDC_DEBAND,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,64,54,10
+    CONTROL         "",IDC_DEBAND_LEVEL,"msctls_trackbar32",WS_TABSTOP | 0x400,70,62,134,14
+    LTEXT           "3",IDC_DEBAND_LEVEL_TEXT,208,64,14,8
+    LTEXT           "",IDC_STATIC_CLEAN_NOTE,14,80,208,8
+    GROUPBOX        "Dithering",IDC_STATIC,7,98,222,26
+    CONTROL         "Use dithering",IDC_CHECK10,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,110,84,10
+    CONTROL         "A new pattern each picture",IDC_DITHER_MOVING,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,102,110,120,10
+    GROUPBOX        "Sharpening",IDC_CARD_SHARPENING,235,16,218,46
+    LTEXT           "Method",IDC_STATIC_SHARPEN,242,30,38,8
+    COMBOBOX        IDC_SHARPEN,284,28,162,90,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Intensity",IDC_STATIC_SHARPEN_LEVEL,242,46,38,8
+    CONTROL         "",IDC_SHARPEN_LEVEL,"msctls_trackbar32",WS_TABSTOP | 0x400,284,44,144,14
+    LTEXT           "3",IDC_SHARPEN_LEVEL_TEXT,432,46,14,8
+    GROUPBOX        "Picture cleaner",IDC_CARD_DLAA,235,66,218,58
+    CONTROL         "Apply DLAA Picture Cleaner",IDC_DLAA_AFTER,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,242,78,118,10
+    COMBOBOX        IDC_DLAA_PLACE,364,76,82,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Preset",IDC_STATIC_DLAA_PRESET,250,96,28,8
+    COMBOBOX        IDC_DLAA_PRESET,282,94,164,110,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    CONTROL         "Run it after DLSS 5 NR",IDC_DLAA_AFTER_NR,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,250,110,196,10
+    GROUPBOX        "Channel logo",IDC_CARD_LOGO,7,128,446,48
+    CONTROL         "Hide the channel logo",IDC_HIDE_LOGO,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,140,100,10
+    LTEXT           "Margin",IDC_STATIC_LOGO_MARGIN,120,140,26,8
+    CONTROL         "",IDC_LOGO_MARGIN,"msctls_trackbar32",WS_TABSTOP | 0x400,146,138,104,14
+    LTEXT           "1 px",IDC_LOGO_MARGIN_TEXT,254,140,26,8
+    PUSHBUTTON      "Find the logo",IDC_LOGO_FIND,286,138,76,14
+    PUSHBUTTON      "Forget the logos",IDC_LOGO_FORGET,370,138,76,14
+    LTEXT           "Logo",IDC_STATIC_LOGO_LIST,14,158,22,8
+    COMBOBOX        IDC_LOGO_LIST,38,156,212,100,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "",IDC_LOGO_STATUS,256,155,190,18
 END
 
 IDD_SECTION_DLSSNR DIALOGEX 0, 0, 460, 180
@@ -376,7 +379,7 @@ BEGIN
     COMBOBOX        IDC_MOTION_MADE,316,80,130,80,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     CONTROL         "Enable Edge Aegis",IDC_MOTION_EDGE_AEGIS,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,250,96,196,10
     CONTROL         "Half resolution on 4K sources",IDC_MOTION_EDGE_AEGIS_HALF,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,258,108,188,10
-    LTEXT           "Measured once a picture, before anything enlarges it, for DLSS 5 NR, DLSS SR, the DLAA after scaling and EchoFG. The stabilizer always takes the raw vectors. NVIDIA VFG and EchoStorm measure their own, at that resolution too; VFG takes the change of shot.",IDC_STATIC_MOTION_NOTE,242,122,204,48
+    LTEXT           "Measured once a picture, before anything enlarges it, for DLSS 5 NR, DLSS SR, the DLAA cleaner and EchoFG. The stabilizer always takes the raw vectors. NVIDIA VFG and EchoStorm measure their own, at that resolution too; VFG takes the change of shot.",IDC_STATIC_MOTION_NOTE,242,122,204,48
 END
 
 IDD_SECTION_PRESENT DIALOGEX 0, 0, 460, 180

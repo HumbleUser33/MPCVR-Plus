@@ -1130,6 +1130,7 @@ std::vector<FgVariant> FgVariantList(int H)
 	s.temporalHints = false;
 	flow("OF raw, no hints", s);
 	const int sr = flow("OF cleaned, SR", CDlssStabilizer::ForDlssSR());
+	flow("OF cleaned, camera", CDlssStabilizer::ForDlssCamera());   // the lists' camera model
 	FgVariant echo;
 	echo.name = "EchoStorm";
 	echo.kind = FgVariant::Echo;

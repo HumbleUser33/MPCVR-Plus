@@ -557,52 +557,6 @@ this machine, with or without DLAA: the sync offset ran out to over five seconds
 that clip, a paused picture with DLAA lies 0.40 of a level from the one the downscaler alone
 leaves, none of its values more than 24 apart: in its place, the right way up.
 
-### DLAA after scaling, whoever scales
-
-**Apply DLAA after scaling**, in DLSS Super Resolution's box on the **Scaling** tab -- under
-*Use DLSS Super Resolution* and its own DLAA, above the preset and the DLL both use -- runs DLSS
-in its DLAA mode on the picture once it has been resized, whoever resized it: the *Upscaling* or
-*Downscaling* method, an mpv prescaler, or the video processor with or without RTX Video Super
-Resolution. It resizes nothing; it is a step after the resizing, at the size the picture is
-shown at, where DLSS 5 NR's *Apply after upscaling* also runs. It uses DLSS Super Resolution's
-session, its preset and its DLL, and so it and *Use DLSS Super Resolution* are one or the
-other: each greys the other's box, and DLSS SR's own DLAA box with it. Found ticked together
-(a registry, a preset), DLSS Super Resolution runs and its box stays live, to be unticked. The
-DLAA leaves every list of the tab as it found it -- `playback_test --greying` checks that it
-moves none.
-
-With DLSS 5 NR after the upscaling, the DLAA comes first, cleaning what the resizing left, and
-the network after it; **Run it after DLSS 5 NR** turns the order round. Where the network runs
-before the upscaling, the DLAA is after it whatever the box says, and the box is grey. The
-statistics give it a step of its own, `DLAA : DLSS SR DLAA/M at 3840x2160` with its time, in
-the order it runs; its vectors are on the *Motion* step. A picture it cannot run on -- a snapshot, a size NGX
-refused, a session that switched itself off -- goes through the step untouched.
-
-It is the most expensive way to use DLSS: a whole pass at the output size on every picture,
-after whatever the resizing already cost, which is what the note under the box says. Measured
-on the RTX 4060 on 21 November 2026 (`playback_test --dlaaafter`), each against the same run
-without it:
-
-| picture | resized by | DLAA | its optical flow | ready in | sync offset, skipped |
-|---|---|---|---|---|---|
-| 800x450 at 1280x720 | the shaders | 2.3 ms | -- | 7.3 ms (3.8) | -0.3 ms, 0 |
-| 1920x1080 at 1280x720 | the shaders, shrinking | 2.1 ms | -- | 7.7 ms | +0.7 ms, 0 |
-| 1920x800 film at 2880x1200 | the shaders / the processor / the processor with Super Resolution | 7.0 / 7.2 / 8.4 ms | -- | -- | -- |
-| 3840x2160 HEVC clip at 2560x1440 | the processor, shrinking | 7.2 ms | 1.3 ms | 17.8 ms | +1.3 ms, 0 |
-| 3840x2160 HEVC clip at 3840x2160 | nobody | 16.6 ms | 2.2 ms | 29.8 ms (10.0) | +1.8 ms, 0 |
-
-At 4K the statistics' total read 21.5 ms of the 41.7 a picture lasts, and nothing was shown
-late: on this card it fits a 23.976 fps film at 4K alone, not with DLSS 5 NR at full size as
-well. A paused 4K picture with it lies 0.32 of a level from the same without it. Whether it
-adds anything after RTX Video Super Resolution or a neural upscaler, which reconstruct the
-picture themselves, is for the eye to judge: no measure here says so.
-
-The order checks (`--afternr --nrafter`, with and without `--dlaaafternr`) put the DLAA one
-step before the network and one after it, as asked, on every run. Of seventeen runs of the
-processor enlarging before DLSS 5 NR with the DLAA after it, one showed neither the network nor
-the DLAA running and read a still far from the others; the next sixteen did not, and it was not
-seen again.
-
 **How it runs.** Unlike the NR snippet, this feature runs on Direct3D 11 through the display
 driver's NGX runtime (`_nvngx.dll`), which loads `nvngx_dlss.dll` itself: no second device,
 no shared textures, no waits (`Source/DLSS/DlssSR.cpp`). Every call into NGX runs in a
@@ -616,11 +570,11 @@ in the same runtime working, and allows a new one.
 
 **Inputs.** Video has no jitter and no depth: the input is the picture at its own size, the
 depth a constant plane, and the motion vectors come from NVIDIA Optical Flow at about 540
-lines, run on the very picture DLSS enlarges — after DLSS 5 NR when that runs — and cleaned up
-as described below. A redraw gets no vectors. The quality mode follows the scale (Quality
-below ×1.6, Balanced below ×1.85, Performance below ×2.5, Ultra Performance above) and DLSS
-picks the model for it unless a preset is set: with 310.9.1, **M** at ×2, **L** at ×3, **K**
-below.
+lines, measured once on the film's picture for every step that wants it (*Optical Flow,
+once*) and cleaned up as described below. A redraw gets no vectors. The quality mode follows the
+scale (Quality below ×1.6, Balanced below ×1.85, Performance below ×2.5, Ultra Performance
+above) and DLSS picks the model for it unless a preset is set: with 310.9.1, **M** at ×2, **L**
+at ×3, **K** below.
 Past ×4 DLSS stops there and the resize shaders do the rest; where the picture does not grow
 on both axes, or no feature can be made for a size, the Upscaling method runs as before.
 
@@ -638,8 +592,13 @@ PASS 3 of `ps_dlss_stabilize.hlsl`, `CDlssStabilizer::ForDlssSR`):
   engine's 1/32 of a pixel, measured on the GPU with nothing waiting for it. The median of all
   blocks is not enough: on heavy grain the flat areas, where only the grain changes, give a
   coherent wrong motion that moved it 0.6 to 4 pixels on four film frames out of six. The
-  median is then refined on the two flow frames themselves, and taken as it is however small
-  (*A film that weaves*, below);
+  median is then refined on the two flow frames themselves, as a translation, and taken as it
+  is however small (*A film that weaves*, below). *Cleaned, camera model*, in the Motion
+  vectors group, refines it on the two frames blurred first, 2.5 flow pixels, which takes the
+  grain out of what it matches, and as a camera moves -- a translation, a zoom and a rotation, a
+  similarity. A zoom, which a translation cannot follow, left the DLAA on grained film 12 to 14
+  dB from exact motion (`--tdlaa`), and the Picture cleaner always takes the camera model (*The
+  DLAA Picture cleaner*, below);
 - **each block** keeps a motion of its own only if it lies more than 0.75 to 1.5 pixels from the
   global motion and the trusted blocks around it share it (see *Moving subjects* below);
   otherwise it takes the global motion. A block pointing out of the picture where the global
@@ -660,15 +619,20 @@ Measured on the RTX 4060, averages over seven film frames:
 | Raw (up to 1.2) | 0.69 | 1.12 | 48.2 | 48.3 | 1.88 | 2.92 | 42.9 | 42.9 |
 | Snapping alone (first version) | 0.76 | 0.95 | 48.3 | 48.6 | 1.68 | 1.97 | 43.2 | 43.5 |
 | The median global motion (until 2.0) | 0.76 | 0.91 | 48.6 | 48.7 | 1.62 | 1.96 | 43.6 | 43.8 |
-| **Now** | **0.73** | **0.89** | **50.9** | **50.7** | **1.62** | **1.97** | **44.8** | **45.2** |
+| **Cleaned (now)** | **0.73** | **0.89** | **50.9** | **50.7** | **1.62** | **1.97** | **44.8** | **45.2** |
+| Cleaned, camera model | 0.68 | 0.85 | 51.6 | 51.5 | 1.66 | 2.05 | 45.3 | 45.8 |
 | Exact (not available in playback) | 0.84 | 0.87 | 52.1 | 52.2 | 1.84 | 1.80 | 45.2 | 46.5 |
 
 The shimmer falls to the level of exact vectors, or under it, and the refined global motion
-gains the pans 1.2 to 2.3 dB over the median. The raw vectors' shimmer was low only where they
-held still in the middle of the picture: along the edges they were off by 8.6 pixels on light
-grain and 18 pixels on old film grain in the outermost 4 pixels, shimmered there 1.7 to 2.2 times as
-much and left 23 to 27 % more grain than exact ones; now 0.5 pixel, and 5 % more grain. With exact
-vectors DLSS keeps a slight edge effect of its
+gains the pans 1.2 to 2.3 dB over the median. The camera model gains them a further 0.5 to 0.8
+dB, and under light grain takes a little off the shimmer of a still picture as well; under old
+film grain a still picture pays a little for it: 2 % more shimmer, 4 % more grain flicker and 1
+% more grain left, for a PSNR 0.06 dB higher. So it is a choice, and *Cleaned* stays the
+default. The raw vectors' shimmer was low only where they held still in the middle of the
+picture: along the edges they were off by 8.6 pixels on light grain and 18 pixels on old film
+grain in the outermost 4 pixels, shimmered there 1.7 to 2.2 times as much and left 23 to 27 %
+more grain than exact ones; now 0.5 pixel, and 5 % more grain (4 % on light grain and 11 % on
+old film grain with the camera model). With exact vectors DLSS keeps a slight edge effect of its
 own: on one film frame, a 32-pixel guard band — the picture mirrored on every side — took a
 further 7 to 10 % off the grain flicker in the outermost band and left the grain as it was; not
 worth 9 % more DLSS time, so there is none. The filter's passes match the same computed on the
@@ -699,14 +663,16 @@ one block at a time:
 | Raw (up to 1.2) | 1.20 | 44.2 | 1.07 | 2.36 | 41.2 | 2.40 |
 | Snapping alone (first version) | 1.20 | 43.7 | 0.91 | 2.52 | 41.2 | 1.59 |
 | The median global motion (until 2.0) | 0.84 | 44.3 | 0.83 | 1.95 | 41.6 | 1.45 |
-| **Now** | **0.84** | **44.3** | **0.31** | **1.94** | **41.6** | **0.86** |
+| **Cleaned (now)** | **0.84** | **44.3** | **0.31** | **1.94** | **41.6** | **0.86** |
+| Cleaned, camera model | 0.84 | 44.3 | 0.26 | 1.95 | 41.6 | 0.81 |
 | Exact (not available in playback) | 0.31 | 43.8 | 0.19 | 0.85 | 41.1 | 0.45 |
 
 *Shimmer* is the same measure taken on what moves, against the frame before at the place it
 came from: the subject inside its outline, the pan away from the edge it enters by. The subject
 shimmers 30 % less on light grain and 23 % less on old film grain than with the first version,
 its PSNR passes that of exact vectors, and its vectors are off by 0.6 and 1.2 pixels; pans,
-whose global motion is refined, shimmer 63 % and 41 % less than with the median. Still pictures
+whose global motion is refined, shimmer 63 % and 41 % less than with the median, and 68 % and
+44 % with the camera model. Still pictures
 lose nothing to any of it: against the snapping alone the grain left and the PSNR are the same
 or better. A few false motions still survive on flat areas of a still picture, where any
 offset matches. What was tried to take them out — weighing each block's say by its texture,
@@ -752,7 +718,12 @@ frames. Preset K is steadier still, and softer: 8 % less detail on the wall of *
 DLSS 5 NR before DLSS SR, as the filter chains them, the wall went from 1.51 to 0.43 times the
 source's shimmer (`--tsrclipnr`); and DLSS SR's vectors computed on the picture before the
 network serve as well as those computed after it, 0.43 either way, which is what one Optical
-Flow shared by the two would see. DLSS SR keeps its own, on the picture it enlarges.
+Flow shared by the two would see, and since 3.3 sees (*Optical Flow, once*).
+
+The camera model changes nothing measurable there. On four passages of *film A* enlarged twice
+-- a still shot, the wall, a pan and a zoom, 48 frames each -- DLSS SR kept 0.26, 0.67, 0.40 and
+0.41 of the source's shimmer with it, 0.27, 0.67, 0.39 and 0.40 with the translation, for 0.11
+ms more a frame at 720p (`--tsrclip`).
 
 **A cut.** DLSS resamples its history along the vectors it is given, and nothing told it that
 the picture before a cut belonged to another shot: where a bright shot followed a darker one,
@@ -816,9 +787,10 @@ go without it.
 Add the vectors, 3.0 ms at 1080p in playback, and up to about 3.6 ms on a zoom, where every
 block moves its own way and is searched again: Optical Flow both ways with the matching cost,
 then the passes described above. The snapping alone took 2.2 ms; up to 1.2 the raw vectors took
-1.3 ms, and nothing when DLSS 5 NR lent its own; DLSS SR now always makes its own. On the RTX
-4060 the vectors take 1.3 ms on a still picture or a pan and 1.8 ms on a zoom (`--tsrport`, a
-1912x1072 source), the snapping alone 1.05 ms.
+1.3 ms, and nothing when DLSS 5 NR lent its own; since 3.3 one measurement serves every step
+(*Optical Flow, once*). On the RTX 4060 the vectors take 1.7 ms on a still picture or a pan and
+2.4 ms on a zoom (`--tsrport`, a 1912x1072 source, 3 December 2026), the snapping alone 1.5 ms;
+with the camera model 1.9, 2.1 and 2.5 ms.
 
 **Quality — read this before turning it on.** `--tsrq` pans windows of six 4K film frames by
 half a source pixel per frame, reduces them to the source, grains or compresses them per
@@ -833,26 +805,117 @@ frame:
 | Catmull-Rom | **54.3** | **54.3** | 45.1 | 45.1 | 2.28 | **45.9** | 45.8 |
 | Lanczos3 | 53.1 | 53.1 | 44.5 | 44.5 | 2.43 | 45.5 | 45.4 |
 | **DLSS SR, the filter's vectors** | 50.5 | 52.8 | **48.7** | **50.7** | **0.61** | 45.5 | **47.7** |
+| DLSS SR, the camera model | 50.5 | 53.2 | 48.8 | 51.6 | 0.62 | 45.5 | 48.1 |
 | DLSS SR, the median global motion (until 2.0) | 50.5 | 51.5 | 48.7 | 48.7 | 0.61 | 45.5 | 46.7 |
 | DLSS SR, raw vectors (up to 1.2) | 50.1 | 51.4 | 48.1 | 48.3 | 1.08 | 45.3 | 46.3 |
 | DLSS SR, no vectors | 50.5 | 48.0 | 48.9 | 44.1 | 0.41 | 45.5 | 44.5 |
 | DLSS SR, exact motion (not available in playback) | 50.5 | 53.6 | 48.9 | 52.2 | 0.41 | 45.5 | 48.6 |
 
-With the vectors a player can compute, DLSS SR stays **less faithful than Catmull-Rom on
-clean film**: 3.8 dB below on still pictures, 1.5 dB below on moving ones, where the refined
-global motion took 1.3 dB back. On compressed film it is level with it on still pictures, 0.4
-dB below, and **1.9 dB above on moving ones**; on grained film it is **3.6 dB above on still
-pictures and 5.7 dB above on moving ones**: where the source carries noise, the reconstruction
-is worth more than the fidelity it costs. It also **takes about 73 % of the film grain out**
-over time, and the grain it leaves flickers 6.3 times less (0.87 against 5.45 between two still
-frames, ×1000). That degraining and denoising is what DLSS 4.5 gives a film beyond the
-enlargement, and on a grainy source it is what you will notice first.
-The cleaned vectors gain 0.2 to 0.6 dB on still pictures and 1.3 to 2.4 dB on moving ones over
-the raw vectors of 1.2, and leave 44 % less grain. Without jitter a still picture gives DLSS
-nothing new, and Optical Flow is not precise enough for it to accumulate as much detail on a
-pan as exact motion does: finer flow — the source size, a vector per pixel, the slowest search —
-measured no better. The option is therefore off by default and marked experimental; your eyes
+With the vectors a player can compute, DLSS SR stays **less faithful than Catmull-Rom on clean
+film**: 3.8 dB below on still pictures, 1.5 dB below on moving ones, where the refined global
+motion took 1.3 dB back and the camera model (*Given to DLSS*) takes 0.4 more. On compressed
+film it is level with it on still pictures, 0.4 dB below, and **1.9 dB above on moving ones**;
+on grained film it is **3.6 dB above on still pictures and 5.7 dB above on moving ones**: where
+the source carries noise, the reconstruction is worth more than the fidelity it costs. It also
+**takes about 73 % of the film grain out** over time, and the grain it leaves flickers 6.3 times
+less (0.87 against 5.45 between two still frames, ×1000). That degraining and denoising is what
+DLSS 4.5 gives a film beyond the enlargement, and on a grainy source it is what you will notice
+first. The cleaned vectors gain 0.2 to 0.6 dB on still pictures and 1.3 to 2.4 dB on moving ones
+over the raw vectors of 1.2, and leave 44 % less grain. Without jitter a still picture gives
+DLSS nothing new, and Optical Flow is not precise enough for it to accumulate as much detail on
+a pan as exact motion does: finer flow — the source size, a vector per pixel, the slowest search
+— measured no better. The option is therefore off by default and marked experimental; your eyes
 decide whether its cleaner look is worth it on your films.
+
+### The DLAA Picture cleaner, before or after the scaling
+
+**Apply DLAA Picture Cleaner**, in the *Picture cleaner* group of the **Detail** tab, runs DLSS
+in its DLAA mode on the picture to clean it: film grain, compression noise, jagged edges. It
+resizes nothing. **After scaling** it runs on the picture once it has been resized, whoever
+resized it -- the *Upscaling* or *Downscaling* method, an mpv prescaler, or the video processor
+with or without RTX Video Super Resolution -- at the size it is shown at, where DLSS 5 NR's
+*Apply after upscaling* also runs. **Before scaling** it runs on the film at its own size, before
+anything resizes it, and what resizes then works on a picture already clean; where the video
+processor resizes, it takes a second turn after the cleaner, as it does after DLSS 5 NR (*Who
+resizes while DLSS runs*). Until December 2026 it was *Apply DLAA after scaling*, in DLSS Super
+Resolution's box on the Scaling tab, and ran after the scaling only; that setting is kept, and a
+registry or a preset that had it ticked has the cleaner on, after the scaling.
+
+It uses DLSS Super Resolution's session and its DLL, with a preset of its own, *Automatic* by
+default, which DLSS 310.9.1 takes as K in its DLAA mode; until December 2026 it took DLSS SR's.
+It and *Use DLSS Super Resolution* are one or the other -- DLSS SR cleans as it enlarges, and
+two passes of DLSS in a row would cost for nothing --: each greys the other's box. Found ticked
+together (a registry, a preset), DLSS Super Resolution runs and its box stays live, to be
+unticked. The cleaner leaves every list of the Scaling tab as it found it -- `playback_test
+--greying` checks that it moves none.
+
+With DLSS 5 NR on the same side of the resizing -- after the upscaling for the cleaner after
+the scaling, before it for the cleaner before -- the cleaner comes first and the network after
+it; **Run it after DLSS 5 NR** turns the order round, and is grey where the network runs on the
+other side. The statistics give the cleaner a step of its own, `DLAA : DLSS SR DLAA/K at
+1920x1080` with its time, before or after the *Scaling* step as it runs; its vectors are on the
+*Motion* step. A picture it cannot run on -- a snapshot, a size NGX refused, a session that
+switched itself off -- goes through the step untouched.
+
+**Before or after.** `--tdlaa` lays grain made as a film's is -- correlated over one to three
+pixels, stronger in the shadows, part of it in the colour, at two strengths -- anew on every
+picture of a camera over a 4K film frame: the film 1600x900, the screen 3200x1800, the motion of
+every pixel known. PSNR in dB against the clean picture at the screen's size, over a still
+picture, a pan and an object crossing a pan, each with its own vectors; and what each costs on
+the RTX 4060 for a 1080p film on a 4K screen:
+
+| | Film grain | Heavy film grain | GPU a picture |
+|---|---|---|---|
+| Catmull-Rom alone | 41.57 | 38.55 | 0.22 ms |
+| The cleaner before the scaling, then Catmull-Rom | 44.78 | **44.23** | 1.25 + 0.22 ms |
+| Catmull-Rom, then the cleaner after the scaling | **46.31** | 44.15 | 0.22 + 4.21 ms |
+| DLSS Super Resolution, Cleaned / camera model | 44.62 / 45.75 | 42.58 / 44.18 | 5.80 ms |
+| The cleaner with exact motion, before / after | 44.83 / 46.37 | 44.41 / 44.44 | |
+
+After the scaling it cleans film grain best, 1.5 dB above before it, and keeps more of the
+detail; on heavy grain the two are level. Before costs what the film's size costs: a quarter of
+the pixels for a 1080p film on a 4K screen, 1.25 ms against 4.21 here. DLSS Super Resolution,
+which cleans as it enlarges, comes 0.6 dB under the cleaner after the scaling on film grain with
+the camera model and level with both on heavy grain, 1.6 to 1.7 dB lower with the vectors it is
+given by default. Whether the cleaner adds anything after RTX Video Super Resolution or a neural
+upscaler, which reconstruct the picture themselves, is for the eye to judge: no measure here
+says so.
+
+In playback (`playback_test --dlaabefore` and `--dlaaafter`, the statistics' *DLAA* step, RTX
+4060, 3 December 2026), with its Automatic preset, K:
+
+| picture, shown at | resized by | before the scaling | after the scaling |
+|---|---|---|---|
+| the bench's 800x450 film at 1280x720 | the shaders | 0.6 ms | 0.8 ms |
+| a 1920x800 film at 2880x1200 | the shaders / the processor / with Super Resolution | 1.1 / 1.1 / 1.1 ms | 2.6 / 2.4 / 2.4 ms |
+| a 1920x1080 HEVC clip at 3840x2160 | the shaders / the processor | 1.3 / 1.3 ms | 4.5 / 4.4 ms |
+
+Until December it took DLSS SR's preset, M on this machine, and cost 16.6 ms a picture at 4K
+(21 November). Before the scaling the processor converts the film at its own size and resizes on
+its second turn after the cleaner, Super Resolution included (`SuperResolution*` on the *Scaling*
+step): the turn took 0.5 to 0.8 ms at 2880x1200 in 4:4:4, and 12.0 to 12.4 ms in 4:2:0 with
+Super Resolution. With DLSS 5 NR on the same side, before or after the resizing, the cleaner came
+one step before the network, and one after it with *Run it after DLSS 5 NR*, on every run
+(`--afternr`, with `--nrafter` and `--dlaaafternr`). Some of those runs compared stills of
+different moments of the film, the build before December's as well: the bench's seek did not
+always take, which says nothing of the picture.
+
+**Its vectors.** The DLAA has nothing to enlarge, so all it does it does with the history its
+vectors bring back, and on grain the vectors DLSS SR is given by default held it back: over
+every scene of `--tdlaa`'s first part -- still, a film's weave, a slow pan, a pan, a 0.25 % zoom,
+an object on a still picture and on a pan, the cleaner alone at the film's size -- 44.8 dB on
+film grain where exact motion gives 49.8, and 43.0 on heavy grain against 48.6: the pans 4.6 to
+9.0 dB short, the zoom 12 to 14. The camera model (*Still backgrounds and the edges*, above),
+which DLSS SR and DLSS 5 NR can be given too, brought it to 49.4 and 47.1. The cleaner's own
+vectors add a proof: a block keeps a motion of its own only where it matches the two flow frames
+at least twice as well as the global motion does (`FlowSettings::vectorProof`); on grain most of
+the blocks that kept one were following the grain, 8.7 % of a still picture under heavy grain,
+0.9 % with the proof. That takes it to 49.6 and 48.1, 0.2 and 0.4 dB from exact motion, and on
+heavy grain compressed 44.5 against 44.7. So the cleaner takes those, whatever *Given to DLSS*
+says, and the steps that take cleaned vectors while it runs take them too, the motion being
+measured once. DLSS SR goes without the proof: enlarging twice, it left still pictures on old
+film grain with a quarter more shimmer (`--tsrstill`), though its vectors were three times
+closer to the truth.
 
 ---
 
@@ -1309,6 +1372,10 @@ measured on film frames halved from 4K, against the same frame through the proce
 it is on the control's side of the choice: with it set to *Disable* the picture goes round in
 4:4:4 and keeps what it had.
 
+The DLAA Picture cleaner before the scaling is a step of the same kind, at the source's size
+beside DLSS 5 NR, and the processor takes its second turn after it in the same way (*The DLAA
+Picture cleaner, before or after the scaling*).
+
 **Super Resolution with nothing to enlarge, as a DLAA.** That it ran on a picture held at its
 own size raised the question the other way round: could it clean a film the screen shows at its
 own size, as DLSS does in its DLAA mode? `vp444_probe --native` asks the driver itself, with the
@@ -1327,7 +1394,8 @@ last level stops at: on a 4K film, scope or full frame, it does nothing at all. 
 sharpens -- a third to a half more detail -- and takes nothing out of what a codec left: the
 coded picture ends further from the clean one with it than without. So there is no Super
 Resolution for a 4K film at its own size to be had from the driver, and none is offered;
-*Apply DLAA after scaling* is the way to clean one (16.6 ms a picture at 4K).
+the Picture cleaner (*Apply DLAA Picture Cleaner*, Detail tab) is the way to clean one (4.4 ms a
+picture at 4K).
 
 Nor does it act when the processor shrinks the picture: 2560x1440 to 1920x1080 or to 1280x720,
 1920x1080 to 1280x720, nothing changed and nothing spent (`--native`'s second table). What the
@@ -3194,30 +3262,45 @@ a change of shot. VFG's medium model took 3.9 ms a picture, and 2.1 with its mot
 
 ### Optical Flow, once
 
-DLSS 5 NR's stabilizer and the network, DLSS SR, the DLAA after scaling and the frame generation
-all want the motion of the picture, and each used to measure it: two Optical Flow sessions on the
-same picture with DLSS 5 NR and DLSS SR together, each with its own global motion, and a third
-scene cut test for the cadence slips. The renderer now measures it once, on the first picture of
-the chain in RGB, before DLSS 5 NR and anything that enlarges it (`CMotionStage`), and each takes
-it at its own size and in its own shape: the raw vectors and their trust for the stabilizer and a
-picture made between two, the cleaned ones for DLSS (sent out of the picture on a cut for DLSS SR,
-not for DLSS 5 NR). `--tmotionshare` sets each against what it measured on its own before, on
-scenes whose motion is known exactly: DLSS SR alone and DLSS 5 NR at 100 % get the very same
-vectors; DLSS 5 NR at 55 % gets cleaned vectors closer to the truth (0.756 px against 0.912) and raw
-ones 4 % further (1.338 against 1.281); beside DLSS SR, 0.217 against 0.228; the DLAA after scaling,
-measured on the film and scaled to 4K, 0.217 against 0.242 measured on the enlarged picture. The
-statistics have a *Motion* step, which says who takes the vectors cleaned and who raw: two
+DLSS 5 NR's stabilizer and the network, DLSS SR, the DLAA Picture cleaner and the frame
+generation all want the motion of the picture, and each used to measure it: two Optical Flow
+sessions on the same picture with DLSS 5 NR and DLSS SR together, each with its own global
+motion, and a third scene cut test for the cadence slips. The renderer now measures it once, on
+the first picture of the chain in RGB, before DLSS 5 NR and anything that enlarges it
+(`CMotionStage`), and each takes it at its own size and in its own shape: the raw vectors and
+their trust for the stabilizer and a picture made between two, the cleaned ones for DLSS (sent
+out of the picture on a cut for DLSS SR, not for DLSS 5 NR). `--tmotionshare` sets each against
+what it measured on its own before, on scenes whose motion is known exactly: DLSS SR alone and
+DLSS 5 NR at 100 % get the very same vectors; DLSS 5 NR at 55 % gets cleaned vectors closer to
+the truth (0.756 px against 0.912) and raw ones 4 % further (1.338 against 1.281); beside DLSS
+SR, 0.217 against 0.228; the Picture cleaner after the scaling, measured on the film and scaled
+to 4K, 0.198 against 0.204 measured on the enlarged picture, with its own vectors either way.
+The statistics have a *Motion* step, which says who takes the vectors cleaned and who raw: two
 drawings of the one measurement, never two measurements. `--tmotionshare` counts them, one a
 picture.
 
 **The Motion vectors group**, on the Frame generation tab, holds what decides that measurement for
 every step at once: *Motion vectors resolution*, which was DLSS 5 NR's own until then and is now a
-fraction of the film's picture; *Given to DLSS*, the vectors DLSS 5 NR's network, DLSS SR and the
-DLAA after scaling take, cleaned or raw (raw ones leave the picture on a cut as the cleaned ones
-do, through `ps_motion_view.hlsl`); and *EchoFG stands on*, the frame generation's and the hiccups'
-made pictures. The stabilizer always takes the raw vectors, and VFG none: it measures its own, at
-*Motion vectors resolution* too. So does EchoStorm, where EchoFG stands on it (*EchoStorm's
-size*, below).
+fraction of the film's picture; *Given to DLSS*, the vectors DLSS 5 NR's network and DLSS SR
+take, cleaned, cleaned with the camera model, or raw (raw ones leave the picture on a cut as the
+cleaned ones do, through `ps_motion_view.hlsl`); and *EchoFG stands on*, the frame generation's
+and the hiccups' made pictures. The stabilizer always takes the raw vectors, and VFG none: it
+measures its own, at *Motion vectors resolution* too. So does EchoStorm, where EchoFG stands on
+it (*EchoStorm's size*, below). The Picture cleaner always takes the camera model's vectors,
+proved (*The DLAA Picture cleaner*); the motion being measured once, while it runs every step
+given cleaned vectors gets those.
+
+**The camera model** (*Cleaned, camera model*, in both lists since December 2026) refines the
+global motion on frames blurred first and as a camera moves, a translation, a zoom and a
+rotation (*Still backgrounds and the edges*). What it gains depends on who takes it. DLSS SR:
+the pans 0.5 to 0.8 dB on grained film, a still picture under old film grain a little grainier.
+The Picture cleaner: 4.6 dB over every scene on film grain, 4.8 with its proof (*Its vectors*).
+DLSS 5 NR: nothing, its stabilizer's shimmer against the source's within 0.01 of the cleaned
+vectors' on every scene of `--tstab`. EchoFG on cleaned vectors (`--tfgmotion`): 37.42 dB on the
+film at 1080p either way, where the raw vectors give 38.33, 34.44 and 34.45 with one picture in
+four played, 37.11 at 4K either way; on the bench's scenes, whose motion is known, its vectors
+are off by 0.194 pixel against 0.183 at 1080p and by 0.227 against 0.244 at 4K; its pair
+measured costs 1.50 ms of GPU at 1080p against 1.32.
 
 What else the motion could be was measured before the list was made (`dlssnr_harness --tfgmotion
 --fgvariants`, RTX 4060, the film of *Frame generation* one picture in two and in four, EchoFG
@@ -3407,10 +3490,11 @@ One thing resizes the picture: DLSS Super Resolution if it is ticked, the video 
 | Downscaling | Hamming | Reduces when the shaders resize. Ordered best first (`--tdownscale`, see *Spline36, and what a downscaler is for*): Lanczos, Bicubic sharp and Spline36 are close |
 | Use DLSS Super Resolution for upscaling | off | Enlarges with DLSS Super Resolution, in place of the video processor and of the Upscaling method, which greys; it cleans grain and compression noise too. Up to 4 times; the Upscaling method finishes a larger enlargement. Works with or without DLSS 5 NR. Experimental (see *DLSS Super Resolution*): moving subjects can still shimmer on grainy film |
 | Also run when no enlarging is needed (DLAA) | off | DLSS runs on a picture already at the screen's size, rebuilding it without enlarging it, and on a larger one once the *Downscaling* method has brought it to the screen's size. A whole pass at the output size: 70 ms a frame at 4K on an RTX 3050, 14 ms at 1080p; 7.7 ms at 2560x1440 after the downscaler on an RTX 4060. Needs *Use DLSS Super Resolution* |
-| Apply DLAA after scaling | off | DLSS's DLAA on the picture once resized, whoever resized it -- the shaders, a prescaler, the video processor with or without RTX Video Super Resolution -- at the size it is shown at. GPU heavy: 16.6 ms a picture at 4K on an RTX 4060. One or the other with *Use DLSS Super Resolution*; uses its preset and its DLL. See *DLAA after scaling, whoever scales* |
-| Run it after DLSS 5 NR | off | With DLSS 5 NR after the upscaling, the DLAA after the network instead of before it. Live only then |
-| Preset | Automatic | The DLSS model: J and K are DLSS 4's, L and M DLSS 4.5's; Automatic lets DLSS choose for the ratio. Applies on the next picture |
-| DLL | empty | `nvngx_dlss.dll` or its folder. Empty means search next to the filter and up |
+| Preset | Automatic | DLSS Super Resolution's model: J and K are DLSS 4's, L and M DLSS 4.5's; Automatic lets DLSS choose for the ratio. Applies on the next picture. The Picture cleaner on the Detail tab has its own |
+| DLL | empty | `nvngx_dlss.dll` or its folder. Empty means search next to the filter and up; the Picture cleaner uses it too |
+
+*Apply DLAA after scaling* and its *Run it after DLSS 5 NR* were in DLSS Super Resolution's box
+until the Picture cleaner took them to the Detail tab; a line in the box says where they went.
 
 ### Detail
 
@@ -3422,6 +3506,10 @@ One thing resizes the picture: DLSS Super Resolution if it is ticked, the video 
 | Strength | 3 | Five levels; see *Deblocking and debanding*. Greyed while Debanding is off |
 | Sharpening: Method | Off | *Adaptive-Sharpen*, *Unsharp + Clamp* or *AMD CAS*, run after the resize, so it also reaches a film already at the screen's size. See *Sharpening* for what each is worth. Needs Direct3D 11 |
 | Intensity | 3 | Five levels, and a level is the same amount of sharpening whichever method is chosen: Adaptive-Sharpen's +4, +8, +13, +20 and +28 per cent of mean gradient, the other two set to give the same, calibrated through the filter. 3 is where the quality measurements settle. Greyed while Sharpening is Off |
+| Apply DLAA Picture Cleaner | off | DLSS's DLAA on the picture, to clean it: grain, compression noise, jagged edges. It resizes nothing. One or the other with *Use DLSS Super Resolution* (Scaling tab), which cleans as it enlarges; uses its DLL. GPU heavy at the screen's size: 4.4 ms a picture at 4K on an RTX 4060 with its Automatic preset, 1.3 ms before the scaling on a 1080p film. Was *Apply DLAA after scaling* on the Scaling tab, and keeps its setting. See *The DLAA Picture cleaner, before or after the scaling*. Needs an NVIDIA RTX card, the 64-bit filter and Direct3D 11 |
+| Before scaling / After scaling | After scaling | Where it runs: on the film at its own size before anything resizes it, or on the picture at the size it is shown at, whoever resized it. After cleaned film grain best (`--tdlaa`); before costs less wherever the film is smaller than the screen, and the video processor then resizes on a second turn after it. Greyed with the box |
+| Preset | Automatic | The cleaner's own DLSS model, apart from DLSS Super Resolution's: J, K, L or M, or Automatic, which lets DLSS choose; the statistics' *DLAA* step names it. Greyed with the box |
+| Run it after DLSS 5 NR | off | Where DLSS 5 NR runs on the same side of the resizing (after it with *Apply after upscaling*, before it otherwise), the cleaner after the network instead of before it. Live only then |
 | Use dithering | on | A very fine noise before output, so that skies and fades to black show no banding. Only where the textures are deeper than the swap chain: with 10-bit integer textures and a 10-bit swap chain nothing dithers (see *Dithering*) |
 | A new pattern each picture | off | The dither's pattern moved every picture instead of held in place: the eye averages several pictures and sees less of the noise, and no fixed pattern. Direct3D 11; greyed while *Use dithering* is off (see *Dithering*) |
 | Hide the channel logo | off | Hides a TV channel's logo, worked out from under it where it is see-through and filled in from round it where it is opaque, before anything else touches the picture. Each logo found is kept, and recognised on the next films of the same size. See *Hiding a channel's logo*. Stays on with RTX Video Super Resolution; needs Direct3D 11 |
@@ -3497,9 +3585,9 @@ See *Frame generation*. Direct3D 11 and render ahead.
 | Pictures made by | Off | *Auto*: NVIDIA VFG where its runtime is installed and the GPU takes it, EchoFG elsewhere. *NVIDIA VFG*: VFG alone, nothing where it cannot run. *EchoFG*: on any card. With any of them on, the Presentation tab's two hiccup boxes are greyed: the hiccups are interpolated. Registry `FrameGen` |
 | VFG model | Medium | *Low*, *Medium*, *High*: NVIDIA VFG's model, with *Auto* or *NVIDIA VFG*; 64-bit only. On the film at 1080p, RTX 4060: 38.44 dB for 1.1 ms of GPU a picture, 38.85 for 4.4 ms, 38.93 for 31.6 ms. When the GPU has no time for it, the renderer takes the one below, then EchoFG, and the statistics say so. Registry `FrameGenVfgQuality` |
 | Target framerate | Screen's own | 24 to 240 fps: the screen is put in that rate as the film starts and back three seconds after it is closed, and every refresh has its picture; a display mode the player asks for meanwhile is given that rate instead. A screen without it: its slowest multiple, or left as it is. *Screen's own* leaves it alone. Registry `FrameGenTarget`, 0 for the screen's own |
-| Motion vectors resolution | Auto | 1/4, 1/3, 1/2, 2/3, Full or Auto: the fraction of the film's picture Optical Flow measures the motion on, once a picture, for DLSS 5 NR, DLSS SR, the DLAA after scaling and EchoFG; that NVIDIA VFG's low and medium models measure their own on; and that EchoStorm takes on the pair EchoFG is given, at the pictures' size, half or a quarter, whichever has at least those lines (*EchoStorm's size*). Auto is as fine as the finest of those that run asks for (*Optical Flow, once*), VFG's 540 lines, and EchoStorm's own rule. Called *Optical Flow resolution* until December 2026. Was DLSS 5 NR's own, on its working picture; the saved value is kept and means the film's picture now. Applies on the next picture. Registry `DlssNRFlowDivider` |
-| Motion vectors: Given to DLSS | Cleaned | *Cleaned*: each block drawn to the picture's global motion within its noise, the moving ones steadied. *Raw*: Optical Flow as it comes, which made DLSS SR shimmer more (*DLSS Super Resolution*). For DLSS 5 NR's network, DLSS SR and the DLAA after scaling; both leave the picture on a cut for DLSS SR. Registry `MotionForDlss` |
-| Motion vectors: EchoFG stands on | Auto | *Auto*: Optical Flow raw where it runs, EchoStorm elsewhere. *Optical Flow, raw*, *Optical Flow, cleaned*, *EchoStorm*. For the frame generation's and the hiccups' made pictures; NVIDIA VFG measures its own. Registry `MotionForMade` |
+| Motion vectors resolution | Auto | 1/4, 1/3, 1/2, 2/3, Full or Auto: the fraction of the film's picture Optical Flow measures the motion on, once a picture, for DLSS 5 NR, DLSS SR, the DLAA Picture cleaner and EchoFG; that NVIDIA VFG's low and medium models measure their own on; and that EchoStorm takes on the pair EchoFG is given, at the pictures' size, half or a quarter, whichever has at least those lines (*EchoStorm's size*). Auto is as fine as the finest of those that run asks for (*Optical Flow, once*), VFG's 540 lines, and EchoStorm's own rule. Called *Optical Flow resolution* until December 2026. Was DLSS 5 NR's own, on its working picture; the saved value is kept and means the film's picture now. Applies on the next picture. Registry `DlssNRFlowDivider` |
+| Motion vectors: Given to DLSS | Cleaned | *Cleaned*: each block drawn to the picture's global motion within its noise, the moving ones steadied. *Cleaned, camera model*: the same, the global motion found on blurred frames as a camera moves; under DLSS SR the pans 0.5 to 0.8 dB better on grained film, a still picture under old film grain a little grainier, DLSS 5 NR the same (*The camera model*). *Raw*: Optical Flow as it comes, which made DLSS SR shimmer more (*DLSS Super Resolution*). For DLSS 5 NR's network and DLSS SR; the Picture cleaner always takes the camera model's, proved. All three leave the picture on a cut for DLSS SR and the cleaner. Registry `MotionForDlss`, 2 for the camera model |
+| Motion vectors: EchoFG stands on | Auto | *Auto*: Optical Flow raw where it runs, EchoStorm elsewhere. *Optical Flow, raw*, *Optical Flow, cleaned*, *Optical Flow, camera model* (the same on the film, 0.2 ms more: *The camera model*), *EchoStorm*. For the frame generation's and the hiccups' made pictures; NVIDIA VFG measures its own. Registry `MotionForMade`, 4 for the camera model |
 | Motion vectors: Enable Edge Aegis | off | Veyra's Edge Aegis on EchoStorm's vectors, live with *EchoFG stands on* at *EchoStorm*, for the frame generation and the hiccups alike: the pair measured the other way round too, the vectors refined along the edges and filled where the two directions disagree. See *Edge Aegis*. Registry `MotionEdgeAegis` |
 | Motion vectors: Half resolution on 4K sources | on | Edge Aegis on a picture more than 2560 wide at half its size, the vectors brought back: better and three times cheaper there (*Edge Aegis*). Registry `MotionEdgeAegisHalf` |
 
@@ -3643,8 +3731,8 @@ steps work in.
 | Convert | The shaders convert the picture instead, with the chroma method named, a chroma prescaler's time included |
 | Motion | All the motion the chain stands on, on this one line: Optical Flow measured once for everything that wants it (*Optical Flow, once*), its size, who takes its vectors cleaned and who raw, and its time; and where the pictures made stand on motion of their own, NVIDIA VFG's and the lines it measures it on, or Optical Flow or EchoStorm measured on the pair EchoFG is given, with their size (and Edge Aegis when it runs). Those on the pair are measured as the first picture of a pair is made, timed apart from it, and their time is here: with the frame generation they are measured once a picture of the film, as the stage is, and counted in the total; for a hiccup's interpolated frame, once in a while, and `not in the total`. VFG's is in its own time, under *Frame gen* |
 | DLSS 5 NR | The network's tuning, or why it is not running. *working* is the reduction and the composition at a working size below the picture's; *stabilizer* the stabilizer, on the motion measured once (*Motion*). The network runs on a Direct3D 12 device of its own and is timed there, by timestamps on its queue |
-| Scaling | From what size to what size, and what does it, with all it costs: the processor's second turn after DLSS 5 NR, DLSS SR, or an mpv prescaler, each with the resize shader that finishes the job; under DLSS SR a *motion* line only when it was given no vectors, and why. `SuperResolution*` when the driver's Super Resolution runs, and `(No Super Resolution when chroma by shaders)` when it was asked for on a 4:4:4 picture. When the processor resized in its own step, a time here is only the resize shader copying the picture to its place -- a film with black bars, or one in a window -- and the line says `placed by the shaders`: 0.5 ms for a 2.39:1 film on a 4K screen, which is not Super Resolution's (that is in the processor's time). With *DLSS SR* ticked and not enlarging, a sub-line says why |
-| DLAA | *Apply DLAA after scaling*: DLSS's DLAA at the size the picture is shown at, its mode and preset; its vectors are on the *Motion* step. Before DLSS 5 NR after the upscaling, or after it with *Run it after DLSS 5 NR*. Asked for and not running, it says why |
+| Scaling | From what size to what size, and what does it, with all it costs: the processor's second turn after DLSS 5 NR or the Picture cleaner, DLSS SR, or an mpv prescaler, each with the resize shader that finishes the job; under DLSS SR a *motion* line only when it was given no vectors, and why. `SuperResolution*` when the driver's Super Resolution runs, and `(No Super Resolution when chroma by shaders)` when it was asked for on a 4:4:4 picture. When the processor resized in its own step, a time here is only the resize shader copying the picture to its place -- a film with black bars, or one in a window -- and the line says `placed by the shaders`: 0.5 ms for a 2.39:1 film on a 4K screen, which is not Super Resolution's (that is in the processor's time). With *DLSS SR* ticked and not enlarging, a sub-line says why |
+| DLAA | *Apply DLAA Picture Cleaner*: DLSS's DLAA, its mode, its preset and the size it runs at; its vectors are on the *Motion* step. Where it runs: before the *Scaling* step at the film's size, or after it at the size the picture is shown at; before DLSS 5 NR on the same side, or after it with *Run it after DLSS 5 NR*. Asked for and not running, it says why |
 | Finish | What runs at the size the picture is shown at: a correction, the tone mapping, the sharpening and its level, the player's shaders, the dither |
 | Cadence | With *Hide the 60Hz hiccup on scene changes*: the picture copied out of the back buffer and measured for a scene change, every picture while a hiccup may come. Under it, *EchoFG* is the interpolated frame (*Otherwise, show an interpolated frame (EchoFG)*): the median of its last five times on the GPU, each brought to the GPU's clock of the moment, and not in the total, since it is made every few seconds and not for every picture. The motion it stands on, where it is measured on the pair, is on the *Motion* step; the two together decide whether one is made |
 | Frame gen | With *Frame generation*: who makes the pictures (VFG and its model, the one left as too slow for this GPU, or EchoFG and why not VFG), the target, *every refresh* without one or *no N Hz mode* on a screen that has none for it, and what one picture made costs the GPU, not in the total; their motion is on the *Motion* step, and EchoFG's time here is the picture alone. Under it, how many were made; how many shown as the drawn picture nearer them, for a cut (`cuts`) and for want of time (`no time`); how many `skipped`, their refresh past already; and *screen*, the display mode the player asked for and was given the target's rate instead of. Where the film is on the screen against its time is *On screen*'s. On a screen no faster than the film, *nothing to make* and the two rates |
@@ -4165,8 +4253,11 @@ playback_test.exe --scalers --size 1920x1038 --window 2496x1349   every upscaler
 playback_test.exe --sharpencal --file <film> --window 3200x1334 --vpscale 0 --calup 5   each sharpener's gain in detail against its strength, and its levels read back
 playback_test.exe --scalers --size 3836x2160 --window 3840x2160 --small 5   the stand-in under 5 %
 playback_test.exe --dlaa --size 1920x1080 --window 1920x1080   DLSS SR with nothing to enlarge
-playback_test.exe --dlaaafter [--dlaaafternr]   DLAA after whoever resized, DLSS SR off; checks its step
-                                  is there, gives way to DLSS SR, and keeps its order with DLSS 5 NR
+playback_test.exe --dlaaafter [--dlaaafternr]   the Picture cleaner after whoever resized, DLSS SR off; checks
+                                  its step is there, after the Scaling step, gives way to DLSS SR,
+                                  and keeps its order with DLSS 5 NR
+playback_test.exe --dlaabefore [--dlaaafternr]  the same before the resizing: its step before the Scaling step,
+                                  and its order with DLSS 5 NR before the resizing
 playback_test.exe --mainpage 10 --hover 1042   the tip that comes up on a control, greyed or not
 playback_test.exe --mainpage 10   the settings page for 10 s, --click <id> clicks one control
 playback_test.exe --mainpage 10 --section 4   on one of the seven tabs; --apply presses Apply

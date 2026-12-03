@@ -147,7 +147,7 @@ std::wstring CFrameMaker::MotionText() const
 {
 	switch (m_shownMotion) {
 	case Motion::OpticalFlow: return std::format(L"{} on the pair, {}, for EchoFG", m_PairFlow.GetStatusLine(),
-		m_source == Source::Cleaned ? L"cleaned" : L"raw");
+		m_source != Source::Cleaned ? L"raw" : m_pairFlow.globalModel > 0 ? L"cleaned, camera model" : L"cleaned");
 	case Motion::EchoStorm:   return std::format(L"EchoStorm {}x{} on the pair{}, for EchoFG",
 		m_EchoFlow.AnalysisWidth(), m_EchoFlow.AnalysisHeight(),
 		!m_bPairAegis ? L"" : m_bEdgeAegisHalf && Width() > 2560 ? L" and Edge Aegis at half resolution" : L" and Edge Aegis");

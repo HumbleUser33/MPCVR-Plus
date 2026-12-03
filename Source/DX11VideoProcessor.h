@@ -380,11 +380,13 @@ private:
 	bool m_bDlssSRActive = false;
 	bool m_bDlssSRDlaa = false;   // run it at the picture's own size as well, and after the downscalers
 	bool m_bDlssSRDownscaled = false;   // the picture at hand shrinks, and DLSS's DLAA follows the downscalers
-	// DLAA after the resizing, whoever resizes, with DLSS Super Resolution off: the
-	// settings, and whether its session is up.
-	bool m_bDlaaAfterScaling = false;
+	// The DLAA Picture cleaner, after the resizing whoever resizes or before it, with DLSS
+	// Super Resolution off: the settings, and whether its session is up.
+	bool m_bDlaaAfterScaling = false;   // the cleaner asked for, wherever it runs (its first name)
 	bool m_bDlaaAfterNR = false;
-	bool m_bDlaaAfterActive = false;
+	int  m_iDlaaPlace = DLAA_PLACE_After;
+	int  m_iDlaaPreset = DLSSSR_PRESET_DEF;
+	bool m_bDlaaAfterActive = false;    // its session is up, wherever it runs
 	bool m_bDlaaAfterRan = false;   // the last picture went through it (a snapshot leaves it as it was)
 
 	// The HDR curve (Source/HdrCurve.h), the last change to the light of every picture that
@@ -427,7 +429,7 @@ private:
 
 	// The motion of every picture, measured once on the first picture of the chain in RGB,
 	// before DLSS 5 NR and anything that enlarges it, for all that want it: DLSS 5 NR and
-	// its stabilizer, DLSS SR, the DLAA after scaling (Source/Motion/MotionStage.h). Each
+	// its stabilizer, DLSS SR, the DLAA Picture cleaner (Source/Motion/MotionStage.h). Each
 	// takes it in a slot of its own, at its own size.
 	CMotionStage m_MotionStage;
 	enum MotionSlot { kMotionNRRaw = 0, kMotionNRVectors = 1, kMotionSR = 2, kMotionMade = 3 };
@@ -439,7 +441,7 @@ private:
 	int  m_motionRotation = 0;          // what still turns and flips the stage's picture on the way to the screen
 	bool m_bMotionFlip = false;
 	// Where the consumer about to read the motion lies in the stage's picture: DLSS 5 NR
-	// after the resizing and the DLAA after scaling are on the screen's side of it.
+	// after the resizing and the Picture cleaner after it are on the screen's side of it.
 	CMotionStage::Place m_motionPlaceNR;
 	CMotionStage::Place m_motionPlaceSR;
 	Tex2D_t m_TexMotionPicture;         // the picture copied out, when it is a part of a larger texture
@@ -529,10 +531,12 @@ private:
 	// size. On its first and only one in the ordinary way, as it converts. With DLSS 5 NR
 	// before the resizing, the network needs the picture at the source's size, so the
 	// first turn only converts and the processor is given the network's picture to
-	// enlarge in a second (VPScalePass). DLSS Super Resolution enlarges by itself and
-	// takes the resizing from both.
-	bool VPResizesFirst() const { return m_bVPScaling && !m_bDlssSRActive && !(m_bDlssNRActive && !m_bDlssNRAfterUpscale); }
-	bool VPResizesAfterNR() const { return m_bVPScaling && !m_bDlssSRActive && m_bDlssNRActive && !m_bDlssNRAfterUpscale; }
+	// enlarge in a second (VPScalePass). The DLAA Picture cleaner before the resizing is
+	// given the same: DLSS cleans the film at its own size, and the processor enlarges what
+	// it leaves. DLSS Super Resolution enlarges by itself and takes the resizing from both.
+	bool SourceSizeSteps() const { return (m_bDlssNRActive && !m_bDlssNRAfterUpscale) || DlaaBeforeCounted(); }
+	bool VPResizesFirst() const { return m_bVPScaling && !m_bDlssSRActive && !SourceSizeSteps(); }
+	bool VPResizesAfterNR() const { return m_bVPScaling && !m_bDlssSRActive && SourceSizeSteps(); }
 	bool VPSuperResAllowed(const int depth) const;
 	void UpdateVPSuperRes(const int depth);
 	bool VPSuperResOutputsEightBits(const int depth);   // not const: SourceIsHDR is not
@@ -937,11 +941,15 @@ private:
 	// both axes, or no feature can be made for these sizes -- and the resize shaders
 	// then do the whole job.
 	HRESULT DlssSRPass(Tex2D_t* pInputTexture, const CRect& rSrc, const CRect& dstRect, const int rotation, Tex2D_t** ppResult);
-	// DLAA on rect of a post-scale texture, the picture at the size it is shown at.
-	// S_FALSE where no feature can be made for its size: the step copies it through.
-	HRESULT DlaaAfterScalingPass(Tex2D_t* pInputTexture, const CRect& rect, Tex2D_t** ppResult);
+	// The DLAA Picture cleaner on rect of pInputTexture: the picture at the size it is shown
+	// at, in a post-scale texture, or the film at its own size before the resizing.
+	// S_FALSE where no feature can be made for its size: the picture goes on as it is.
+	HRESULT DlaaCleanerPass(Tex2D_t* pInputTexture, const CRect& rect, Tex2D_t** ppResult);
 	HRESULT DlssSRRun(UINT featW, UINT featH, Tex2D_t** ppResult);
+	// The cleaner as a step after the resizing, or before it, wherever it is asked for and can
+	// run: counted from the settings, not from whether a picture got through.
 	bool DlaaAfterStepCounted() const;
+	bool DlaaBeforeCounted() const;
 	// The HDR curve: whether the picture leaves in HDR, whether the curve is a step of the
 	// post-scale chain, the constants worked out again from the settings, and the HDR10
 	// metadata as it is to be sent, its peaks no higher than the curve's cap.

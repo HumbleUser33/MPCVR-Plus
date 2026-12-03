@@ -579,6 +579,7 @@ static int RunSRClip(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wchar_t*
 		};
 		const std::vector<ClipRow> srRows = {
 			{ "filter now",                 L"now",    1, CDlssStabilizer::ForDlssSR() },
+			{ "camera model",               L"cam",    1, CDlssStabilizer::ForDlssCamera() },
 			{ "raw",                        L"raw",    1, ClipRaw() },
 			{ "median (until 2.0)",         L"med",    1, ClipGlobal(0.4f, 0, 0.0f) },
 			{ "median, dead zone 0",        L"dz0",    1, ClipGlobal(0.0f, 0, 0.0f) },

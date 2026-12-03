@@ -362,8 +362,10 @@ static int RunSRStill(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wchar_t
 
 		// Exact motion, the raw vectors of 1.2, the snapping to the global motion alone
 		// (the first version of this work), the median global motion with its 0.4-pixel
-		// dead zone (until 2.0), and what the filter runs: the median refined on the flow
-		// frames, which --tsrclip found a film's weave needs. Then finer flow.
+		// dead zone (until 2.0), and the filter's: Cleaned, the median refined on the flow
+		// frames as a translation, which --tsrclip found a film's weave needs; the camera model,
+		// the same refined on blurred frames as a similarity, which --tdlaa found best; and the
+		// Picture cleaner's, whose kept vectors are proved on the frames. Then finer flow.
 		auto median = []() {
 			CDlssStabilizer::FlowSettings flow = CDlssStabilizer::ForDlssSR();
 			flow.globalRefine = 0;
@@ -376,24 +378,15 @@ static int RunSRStill(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wchar_t
 			flow.flowBlur = 2;
 			return flow;
 		};
-		// What --tdlaa found best for the DLAA: the global motion refined on blurred frames as a
-		// similarity, and kept vectors proved on the frames (proof 0: not).
-		auto camera = [](float proof) {
-			CDlssStabilizer::FlowSettings flow = CDlssStabilizer::ForDlssSR();
-			flow.globalBlur = 2.5f;
-			flow.globalModel = 1;
-			flow.vectorProof = proof;
-			return flow;
-		};
 		const std::vector<StillRow> rows = {
 			{ "exact motion",               0 },
 			{ "raw vectors (1.2)",          1, StillFlow() },
 			{ "snapped only",               1, StillFlow(true, 1.0f, 2.0f, 2, true, true, 0, 0.4f) },
 			{ "median (until 2.0)",         1, median() },
-			{ "filter now",                 1, CDlssStabilizer::ForDlssSR() },
+			{ "Cleaned",                    1, CDlssStabilizer::ForDlssSR() },
+			{ "Cleaned, camera model",      1, CDlssStabilizer::ForDlssCamera() },
+			{ "Picture cleaner's",          1, CDlssStabilizer::ForDlaaCleaner() },
 			{ "flow /1, blur 2",            1, finer() },
-			{ "blur, camera",               1, camera(0.0f) },
-			{ "blur, camera, proof 2",      1, camera(2.0f) },
 		};
 
 		// Grained anew on every frame; the last also compressed after, so that its blocks
@@ -1097,45 +1090,99 @@ int LowerMedian(std::vector<int> v)
 	return v[k];
 }
 
-// cs_dlss_global_refine.hlsl on the CPU, from the same flow frames (R8) and forward
-// flow (1/32 flow pixel): Gauss-Newton steps from g, flow pixels, each over the pixels
-// whose block vector lies within `near` of the estimate, the 16 x 16 groups whose mean
-// squared difference passes `robust` times the median group's left out. The sums are in
-// double where the GPU's are in float, so the two agree to a little more than float
-// precision, and a group that sits on the limit may fall on either side of it.
-void RefineGlobalCpu(const BYTE* now, const BYTE* last, int w, int h, const int16_t* fwd, int fw, int fh, int grid,
-                     int steps, float near_, float robust, float g[2])
+// PASS 3 of cs_dlss_global_refine.hlsl on the CPU: a flow frame (R8) blurred by a Gaussian of
+// sigma flow pixels, across then down, the edges clamped, in float as the GPU's R32F.
+std::vector<float> BlurFlowFrameCpu(const BYTE* frame, int w, int h, float sigma)
+{
+	const int r = std::clamp((int)std::ceil(3.0f * sigma), 1, 12);
+	std::vector<float> across((size_t)w * h), down((size_t)w * h);
+	for (int pass = 0; pass < 2; pass++) {
+		for (int y = 0; y < h; y++) {
+			for (int x = 0; x < w; x++) {
+				float sum = 0.0f, weights = 0.0f;
+				for (int i = -r; i <= r; i++) {
+					const float k = std::exp(-0.5f * (float)(i * i) / (sigma * sigma));
+					const float value = pass == 0 ? frame[(size_t)y * w + std::clamp(x + i, 0, w - 1)] / 255.0f
+						: across[(size_t)std::clamp(y + i, 0, h - 1) * w + x];
+					sum += k * value;
+					weights += k;
+				}
+				(pass == 0 ? across : down)[(size_t)y * w + x] = sum / weights;
+			}
+		}
+	}
+	return down;
+}
+
+// The global motion at a place in the flow frame, as MotionAt in the shaders: the translation
+// t at the centre, and about it the zoom and rotation z, in flow pixels at half its height.
+void GlobalMotionAt(const float t[2], const float z[2], float px, float py, int w, int h, float out[2])
+{
+	const float dx = (px - 0.5f * w) / (0.5f * h), dy = (py - 0.5f * h) / (0.5f * h);
+	out[0] = t[0] + z[0] * dx - z[1] * dy;
+	out[1] = t[1] + z[0] * dy + z[1] * dx;
+}
+
+// cs_dlss_global_refine.hlsl on the CPU, from the same flow frames (as the shader reads them:
+// the R8 frames as floats, or blurred) and forward flow (1/32 flow pixel): Gauss-Newton steps
+// from g, flow pixels, each over the pixels whose block vector lies within `near` of the
+// estimate, the 16 x 16 groups whose mean squared difference passes `robust` times the median
+// group's left out. With model, the steps solve for a zoom and a rotation z as well, from
+// where z stands. The sums are in double where the GPU's are in float, so the two agree to a
+// little more than float precision, and a group that sits on the limit may fall on either
+// side of it.
+void RefineGlobalCpu(const float* now, const float* last, int w, int h, const int16_t* fwd, int fw, int fh, int grid,
+                     int steps, float near_, float robust, bool model, float g[2], float z[2])
 {
 	const int gw = (w + 15) / 16, gh = (h + 15) / 16;
 	auto lastAt = [&](float x, float y) {
 		const float fx = x - 0.5f, fy = y - 0.5f;
 		const int ix = (int)std::floor(fx), iy = (int)std::floor(fy);
 		const float tx = fx - ix, ty = fy - iy;
-		auto at = [&](int xx, int yy) { return last[(size_t)std::clamp(yy, 0, h - 1) * w + std::clamp(xx, 0, w - 1)] / 255.0f; };
+		auto at = [&](int xx, int yy) { return last[(size_t)std::clamp(yy, 0, h - 1) * w + std::clamp(xx, 0, w - 1)]; };
 		const float top = at(ix, iy) + (at(ix + 1, iy) - at(ix, iy)) * tx;
 		const float bottom = at(ix, iy + 1) + (at(ix + 1, iy + 1) - at(ix, iy + 1)) * tx;
 		return top + (bottom - top) * ty;
 	};
 	for (int step = 0; step < steps; step++) {
-		std::vector<double> A(4 * (size_t)gw * gh, 0.0), B(3 * (size_t)gw * gh, 0.0);
+		// Per group: A gx gx, gx gy, gy gy, count; B gx e, gy e, e e, z e; with model C gx z,
+		// gy z, z z, r e and D gx r, gy r, z r, r r, z and r the gradient along the zoom and the
+		// rotation at the pixel.
+		std::vector<double> A(4 * (size_t)gw * gh, 0.0), B(4 * (size_t)gw * gh, 0.0);
+		std::vector<double> C(model ? 4 * (size_t)gw * gh : 0, 0.0), D(model ? 4 * (size_t)gw * gh : 0, 0.0);
 		for (int y = 2; y <= h - 3; y++) {
 			for (int x = 2; x <= w - 3; x++) {
 				const int bx = std::min(x / grid, fw - 1), by = std::min(y / grid, fh - 1);
 				const float ox = fwd[2 * ((size_t)by * fw + bx)] / 32.0f, oy = fwd[2 * ((size_t)by * fw + bx) + 1] / 32.0f;
-				const float qx = x + 0.5f + g[0], qy = y + 0.5f + g[1];
-				if (std::hypot(ox - g[0], oy - g[1]) > near_ || qx < 2.0f || qy < 2.0f || qx > w - 2.0f || qy > h - 2.0f) {
+				float at[2];
+				GlobalMotionAt(g, z, x + 0.5f, y + 0.5f, w, h, at);
+				const float qx = x + 0.5f + at[0], qy = y + 0.5f + at[1];
+				if (std::hypot(ox - at[0], oy - at[1]) > near_ || qx < 2.0f || qy < 2.0f || qx > w - 2.0f || qy > h - 2.0f) {
 					continue;
 				}
 				const double gx = (lastAt(qx + 1, qy) - lastAt(qx - 1, qy)) * 0.5, gy = (lastAt(qx, qy + 1) - lastAt(qx, qy - 1)) * 0.5;
-				const double e = now[(size_t)y * w + x] / 255.0f - lastAt(qx, qy);
+				const double e = now[(size_t)y * w + x] - lastAt(qx, qy);
 				const size_t k = (size_t)(y / 16) * gw + x / 16;
 				A[4 * k] += gx * gx;
 				A[4 * k + 1] += gx * gy;
 				A[4 * k + 2] += gy * gy;
 				A[4 * k + 3] += 1.0;
-				B[3 * k] += gx * e;
-				B[3 * k + 1] += gy * e;
-				B[3 * k + 2] += e * e;
+				B[4 * k] += gx * e;
+				B[4 * k + 1] += gy * e;
+				B[4 * k + 2] += e * e;
+				if (model) {
+					const double dx = (x + 0.5 - 0.5 * w) / (0.5 * h), dy = (y + 0.5 - 0.5 * h) / (0.5 * h);
+					const double zz = gx * dx + gy * dy, rr = -gx * dy + gy * dx;
+					B[4 * k + 3] += zz * e;
+					C[4 * k] += gx * zz;
+					C[4 * k + 1] += gy * zz;
+					C[4 * k + 2] += zz * zz;
+					C[4 * k + 3] += rr * e;
+					D[4 * k] += gx * rr;
+					D[4 * k + 1] += gy * rr;
+					D[4 * k + 2] += zz * rr;
+					D[4 * k + 3] += rr * rr;
+				}
 			}
 		}
 		// The median group, by the shader's histogram: 6.4 bins an octave from 2^-40.
@@ -1145,7 +1192,7 @@ void RefineGlobalCpu(const BYTE* now, const BYTE* last, int w, int h, const int1
 			int counted = 0;
 			for (size_t k = 0; k < (size_t)gw * gh; k++) {
 				if (A[4 * k + 3] >= 64.0 && A[4 * k] + A[4 * k + 2] > 1e-6 * A[4 * k + 3]) {
-					const double r = B[3 * k + 2] / A[4 * k + 3];
+					const double r = B[4 * k + 2] / A[4 * k + 3];
 					hist[std::clamp((int)((std::log2(std::max(r, 1e-12)) + 40.0) * 6.4), 0, 255)]++;
 					counted++;
 				}
@@ -1160,14 +1207,17 @@ void RefineGlobalCpu(const BYTE* now, const BYTE* last, int w, int h, const int1
 				limit = robust * std::exp2((bin + 0.5) / 6.4 - 40.0);
 			}
 		}
-		double a[4] = {}, b[2] = {};
+		double a[4] = {}, b[4] = {}, c[4] = {}, d[4] = {};
 		for (size_t k = 0; k < (size_t)gw * gh; k++) {
-			if (A[4 * k + 3] > 0.0 && B[3 * k + 2] < limit * A[4 * k + 3]) {
+			if (A[4 * k + 3] > 0.0 && B[4 * k + 2] < limit * A[4 * k + 3]) {
 				for (int i = 0; i < 4; i++) {
 					a[i] += A[4 * k + i];
+					b[i] += B[4 * k + i];
+					if (model) {
+						c[i] += C[4 * k + i];
+						d[i] += D[4 * k + i];
+					}
 				}
-				b[0] += B[3 * k];
-				b[1] += B[3 * k + 1];
 			}
 		}
 		const double det = a[0] * a[2] - a[1] * a[1];
@@ -1175,6 +1225,46 @@ void RefineGlobalCpu(const BYTE* now, const BYTE* last, int w, int h, const int1
 		const double minEigen = 0.5 * (tr - std::sqrt(std::max(tr * tr - 4.0 * det, 0.0)));
 		if (a[3] >= 2000.0 && minEigen > 1e-6 * a[3]) {
 			double sx = (a[2] * b[0] - a[1] * b[1]) / det, sy = (a[0] * b[1] - a[1] * b[0]) / det;
+			if (model) {
+				// The 4 x 4 system as the shader solves it, Gaussian elimination, the same
+				// prior on the zoom's and rotation's diagonal and the same smallest pivot.
+				const double prior = 1e-6 * a[3], tiny = 1e-9 * a[3];
+				double m[4][4] = { { a[0], a[1], c[0], d[0] }, { a[1], a[2], c[1], d[1] },
+				                   { c[0], c[1], c[2] + prior, d[2] }, { d[0], d[1], d[2], d[3] + prior } };
+				double v[4] = { b[0], b[1], b[3], c[3] };
+				bool ok = true;
+				for (int k = 0; k < 4; k++) {
+					ok = ok && m[k][k] > tiny;
+					const double pivot = std::max(m[k][k], tiny);
+					for (int i = k + 1; i < 4; i++) {
+						const double f = m[i][k] / pivot;
+						for (int j = k; j < 4; j++) {
+							m[i][j] -= f * m[k][j];
+						}
+						v[i] -= f * v[k];
+					}
+				}
+				double s[4] = {};
+				for (int k = 3; k >= 0; k--) {
+					double t = v[k];
+					for (int j = k + 1; j < 4; j++) {
+						t -= m[k][j] * s[j];
+					}
+					s[k] = t / std::max(m[k][k], tiny);
+				}
+				if (ok) {
+					sx = s[0];
+					sy = s[1];
+					double turn[2] = { s[2], s[3] };
+					const double turnLen = std::hypot(turn[0], turn[1]);
+					if (turnLen > 0.5) {
+						turn[0] *= 0.5 / turnLen;
+						turn[1] *= 0.5 / turnLen;
+					}
+					z[0] += (float)turn[0];
+					z[1] += (float)turn[1];
+				}
+			}
 			const double len = std::hypot(sx, sy);
 			if (len > 0.5) {
 				sx *= 0.5 / len;
@@ -1318,10 +1408,11 @@ static int RunSRPort(ID3D11Device* dev, ID3D11DeviceContext* ctx, int maxRefs)
 		}
 		std::sort(files.begin(), files.end());
 
-		// What the filter runs, and the same with both smoothings on, so that PASS 4 is
-		// checked whatever the settings. The second keeps the median as it comes out, and
-		// the dead zone the filter had until 2.0, so that the median is checked exactly
-		// and a global motion taken to zero is checked too.
+		// What the filter runs for DLSS SR and for the DLAA Picture cleaner, which proves the
+		// kept vectors, and the same with both smoothings on, so that PASS 4 is checked
+		// whatever the settings. The last keeps the median as it comes out, and the dead zone
+		// the filter had until 2.0, so that the median is checked exactly and a global motion
+		// taken to zero is checked too.
 		CDlssStabilizer::FlowSettings smoothed = CDlssStabilizer::ForDlssSR();
 		smoothed.vectorRadius = 2;
 		smoothed.vectorSigma = 0.75f;
@@ -1329,8 +1420,11 @@ static int RunSRPort(ID3D11Device* dev, ID3D11DeviceContext* ctx, int maxRefs)
 		smoothed.vectorShift = 0;
 		smoothed.vectorRefine = 0;
 		smoothed.globalRefine = 0;
+		smoothed.globalBlur = 0.0f;
+		smoothed.globalModel = 0;
 		smoothed.snapDeadZone = 0.4f;
-		const CDlssStabilizer::FlowSettings settingsList[] = { CDlssStabilizer::ForDlssSR(), smoothed };
+		const CDlssStabilizer::FlowSettings settingsList[] = { CDlssStabilizer::ForDlssSR(), CDlssStabilizer::ForDlssCamera(),
+			CDlssStabilizer::ForDlaaCleaner(), smoothed };
 		int refsDone = 0;
 		for (size_t fi = 0; !rc && fi < files.size() && refsDone < (maxRefs > 0 ? maxRefs : 2); fi++) {
 			UpscaleRef ref;
@@ -1343,9 +1437,10 @@ static int RunSRPort(ID3D11Device* dev, ID3D11DeviceContext* ctx, int maxRefs)
 			printf("  %S, %dx%d\n", files[fi].substr(files[fi].find_last_of(L'\\') + 1).c_str(), sw, sh);
 
 			for (const CDlssStabilizer::FlowSettings& settings : settingsList) {
-			printf("   settings: radius %d, sigma %.2f, temporal %.2f, shift %d, refine %d; global motion refined %d, robust %.1f,"
-			       " dead zone %.1f\n", settings.vectorRadius, settings.vectorSigma, settings.vectorTemporal, settings.vectorShift,
-			       settings.vectorRefine, settings.globalRefine, settings.globalRobust, settings.snapDeadZone);
+			printf("   settings: radius %d, sigma %.2f, temporal %.2f, shift %d, refine %d, proof %.1f; global motion refined %d, robust %.1f,"
+			       " blur %.1f, %s, dead zone %.1f\n", settings.vectorRadius, settings.vectorSigma, settings.vectorTemporal, settings.vectorShift,
+			       settings.vectorRefine, settings.vectorProof, settings.globalRefine, settings.globalRobust, settings.globalBlur,
+			       settings.globalModel ? "camera" : "translation", settings.snapDeadZone);
 			Tex2D_t input;
 			CDlssStabilizer flow;
 			const bool made = SUCCEEDED(input.Create(dev, DXGI_FORMAT_R16G16B16A16_FLOAT, sw, sh, Tex2D_DefaultShaderRTarget))
@@ -1396,6 +1491,7 @@ static int RunSRPort(ID3D11Device* dev, ID3D11DeviceContext* ctx, int maxRefs)
 				flow.Reset();
 				std::vector<float> lastField;   // the GPU's PASS 4 for the frame before
 				float lastResid = -1.0f;        // the CPU's residual for it, the cut detection's history
+				float zoomBefore[2] = {};       // the GPU's zoom and rotation for it, where the refinement starts from
 				for (int t = 0; t < 3; t++) {
 					frame(c.dx * t, c.dy * t, std::pow(c.zoom, (float)t), 0x90470001u + (uint32_t)t);
 					if (t == 0) {
@@ -1422,8 +1518,9 @@ static int RunSRPort(ID3D11Device* dev, ID3D11DeviceContext* ctx, int maxRefs)
 					const int16_t* fwd = (const int16_t*)fwdRaw.data();
 					const int16_t* bwd = (const int16_t*)bwdRaw.data();
 					const float* gpuField = (const float*)fieldRaw.data();
-					float gpu[4] = {};
-					memcpy(gpu, gmRaw.data(), sizeof(gpu));
+					// [0] the translation, [1] the zoom and rotation (2 x 1).
+					float gpu[8] = {};
+					memcpy(gpu, gmRaw.data(), std::min(sizeof(gpu), gmRaw.size()));
 
 					// The global motion: the lower median of each component over the trusted
 					// blocks, then of their distances to it; none with too few of them.
@@ -1476,14 +1573,32 @@ static int RunSRPort(ID3D11Device* dev, ID3D11DeviceContext* ctx, int maxRefs)
 					if (settings.globalRefine > 0) {
 						// Then refined (cs_dlss_global_refine.hlsl): to float precision, the median's
 						// spread and count exactly, which the refinement leaves alone.
+						// The frames as the shader reads them: blurred first, if asked (PASS 3 there).
 						const float median[2] = { g[0], g[1] };
-						RefineGlobalCpu(nowRaw.data(), lastRaw.data(), pw, ph, fwd, fw, fh, (int)grid, settings.globalRefine,
-						                settings.globalNear, settings.globalRobust, g);
+						std::vector<float> nowFrame, lastFrame;
+						if (settings.globalBlur > 0.0f) {
+							nowFrame = BlurFlowFrameCpu(nowRaw.data(), pw, ph, settings.globalBlur);
+							lastFrame = BlurFlowFrameCpu(lastRaw.data(), qw, qh, settings.globalBlur);
+						} else {
+							nowFrame.assign(nowRaw.size(), 0.0f);
+							lastFrame.assign(lastRaw.size(), 0.0f);
+							std::transform(nowRaw.begin(), nowRaw.end(), nowFrame.begin(), [](BYTE v) { return v / 255.0f; });
+							std::transform(lastRaw.begin(), lastRaw.end(), lastFrame.begin(), [](BYTE v) { return v / 255.0f; });
+						}
+						float z[2] = { zoomBefore[0], zoomBefore[1] };
+						RefineGlobalCpu(nowFrame.data(), lastFrame.data(), pw, ph, fwd, fw, fh, (int)grid, settings.globalRefine,
+						                settings.globalNear, settings.globalRobust, settings.globalModel > 0, g, z);
 						const float apart = std::hypot(gpu[0] - g[0], gpu[1] - g[1]);
+						const float zoomApart = std::hypot(gpu[4] - z[0], gpu[5] - z[1]);
 						printf("    %-16s frame %d: global motion GPU (%+.5f, %+.5f) spread %.5f of %.0f trusted, CPU median (%+.5f, %+.5f)"
 						       " refined (%+.5f, %+.5f) spread %.5f of %zu, %.6f flow px apart\n",
 						       c.name, t, gpu[0], gpu[1], gpu[2], gpu[3], median[0], median[1], g[0], g[1], spreadCpu, n, apart);
+						if (settings.globalModel > 0) {
+							printf("    %-16s frame %d: zoom and rotation GPU (%+.6f, %+.6f), CPU (%+.6f, %+.6f), %.6f flow px apart\n",
+							       c.name, t, gpu[4], gpu[5], z[0], z[1], zoomApart);
+						}
 						Check(apart <= 1e-3f && gpu[2] == spreadCpu && gpu[3] == (float)n, "the global motion, refined, to float precision");
+						Check(zoomApart <= 1e-3f, "the zoom and rotation, to float precision");
 						g[0] = gpu[0];   // PASS 4 from the GPU's own, so that a rare decision taken
 						g[1] = gpu[1];   // on the other side of a threshold stays local
 					} else {
@@ -1533,17 +1648,23 @@ static int RunSRPort(ID3D11Device* dev, ID3D11DeviceContext* ctx, int maxRefs)
 						lastResid = residCpu;
 					}
 
-					// PASS 4: each block's own vector, cleaned, and how much of it it keeps.
-					float gs[2] = { g[0], g[1] };
-					if (std::hypot(gs[0] * scale[0], gs[1] * scale[1]) < settings.snapDeadZone) {
-						gs[0] = gs[1] = 0.0f;
-					}
+					// PASS 4: each block's own vector, cleaned, and how much of it it keeps. The
+					// global motion where the block lies (MotionAt), from the GPU's own zoom.
+					const float gz[2] = { gpu[4], gpu[5] };
+					auto globalAt = [&](float px, float py, float out[2]) {
+						GlobalMotionAt(g, gz, px, py, (int)flowSize[0], (int)flowSize[1], out);
+						if (std::hypot(out[0] * scale[0], out[1] * scale[1]) < settings.snapDeadZone) {
+							out[0] = out[1] = 0.0f;
+						}
+					};
 					std::vector<float> field(4 * (size_t)fw * fh);
 					for (int by = 0; by < fh; by++) {
 						for (int bx = 0; bx < fw; bx++) {
 							float vx = 0, vy = 0;
 							vectorAt(bx, by, vx, vy);
 							const float cx = (bx + 0.5f) * grid, cy = (by + 0.5f) * grid;
+							float gs[2];
+							globalAt(cx, cy, gs);
 							float keep = 0.0f;
 							if (!(outside(cx + vx, cy + vy) && !outside(cx + gs[0], cy + gs[1]))) {
 								keep = SmoothstepF(settings.snapLow, settings.snapHigh, std::hypot((vx - gs[0]) * scale[0], (vy - gs[1]) * scale[1]))
@@ -1628,6 +1749,7 @@ static int RunSRPort(ID3D11Device* dev, ID3D11DeviceContext* ctx, int maxRefs)
 									}
 									const float count = (float)(size * size);
 									mean /= count;
+									float ownCost = -1.0f;
 									if (std::sqrt(std::max(square / count - mean * mean, 0.0f)) >= settings.vectorTexture) {
 										float bestX = ox, bestY = oy;
 										float bestCost = mismatch(bestX, bestY);
@@ -1652,6 +1774,16 @@ static int RunSRPort(ID3D11Device* dev, ID3D11DeviceContext* ctx, int maxRefs)
 										}
 										ox = bestX;
 										oy = bestY;
+										ownCost = bestCost;
+									}
+									// Proved: the global motion must match the window that many
+									// times worse than the kept vector for it to stay kept whole.
+									if (settings.vectorProof > 0.0f) {
+										if (ownCost < 0.0f) {
+											ownCost = mismatch(ox, oy);
+										}
+										const float globalCost = mismatch(gs[0], gs[1]);
+										keep *= SmoothstepF(1.0f, settings.vectorProof, globalCost / std::max(ownCost, 1e-8f));
 									}
 								}
 								if (keep > 0.0f && !lastField.empty() && settings.vectorTemporal < 1.0f) {
@@ -1733,6 +1865,8 @@ static int RunSRPort(ID3D11Device* dev, ID3D11DeviceContext* ctx, int maxRefs)
 							const float bfx = qx / grid - 0.5f, bfy = qy / grid - 0.5f;
 							const int b0x = (int)std::floor(bfx), b0y = (int)std::floor(bfy);
 							const float tx = bfx - b0x, ty = bfy - b0y;
+							float gs[2];
+							globalAt(qx, qy, gs);
 							float f[2] = {};
 							for (int j = 0; j < 2; j++) {
 								for (int i = 0; i < 2; i++) {
@@ -1756,6 +1890,8 @@ static int RunSRPort(ID3D11Device* dev, ID3D11DeviceContext* ctx, int maxRefs)
 					       c.name, t, worst, beyond, 2 * (size_t)mw * mh);
 					Check(beyond <= (2 * (size_t)mw * mh) / 10000, "the vectors, to the texture's precision");
 					lastField.assign(gpuField, gpuField + 4 * (size_t)fw * fh);   // the GPU's own history, as PASS 4 reads it
+					zoomBefore[0] = gpu[4];   // and its zoom, where the next picture's refinement starts
+					zoomBefore[1] = gpu[5];
 				}
 			}
 			}
@@ -1801,7 +1937,9 @@ static int RunSRPort(ID3D11Device* dev, ID3D11DeviceContext* ctx, int maxRefs)
 				const struct { const char* name; CDlssStabilizer::FlowSettings settings; } variants[] = {
 					{ "snapping only", tested },
 					{ "no search", unsearched },
-					{ "filter now", CDlssStabilizer::ForDlssSR() },
+					{ "Cleaned", CDlssStabilizer::ForDlssSR() },
+					{ "camera model", CDlssStabilizer::ForDlssCamera() },
+					{ "Picture cleaner's", CDlssStabilizer::ForDlaaCleaner() },
 				};
 				const struct { const char* name; float zoom; int dx, dy; } motions[] = {
 					{ "still, grained", 1.0f,  0, 0 },

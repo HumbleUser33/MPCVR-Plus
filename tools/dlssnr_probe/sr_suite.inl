@@ -390,6 +390,7 @@ static int RunSRQuality(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wchar
 			}
 			rows.push_back({ "DLSS SR, exact motion",   -1, NGX_DLSS_PRESET_Default, 0 });
 			rows.push_back({ "DLSS SR, filter's vectors", -1, NGX_DLSS_PRESET_Default, 1, CDlssStabilizer::ForDlssSR() });
+			rows.push_back({ "DLSS SR, camera model",  -1, NGX_DLSS_PRESET_Default, 1, CDlssStabilizer::ForDlssCamera() });
 			{
 				// The same until 2.0: the median global motion, none under 0.4 pixel.
 				CDlssStabilizer::FlowSettings median = CDlssStabilizer::ForDlssSR();

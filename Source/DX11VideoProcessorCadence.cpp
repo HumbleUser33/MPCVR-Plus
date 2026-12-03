@@ -276,9 +276,11 @@ void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 	// lines of the pair, EchoStorm the pair's size up to 2560 wide and half of it above.
 	// This is the cadence slips' interpolated frame's as much as the frame generation's.
 	{
-		const CFrameMaker::Source source = m_iMotionMade == MOTION_MADE_Cleaned ? CFrameMaker::Source::Cleaned
+		const bool bCamera = m_iMotionMade == MOTION_MADE_Camera;
+		const CFrameMaker::Source source = (m_iMotionMade == MOTION_MADE_Cleaned || bCamera) ? CFrameMaker::Source::Cleaned
 			: m_iMotionMade == MOTION_MADE_EchoStorm ? CFrameMaker::Source::EchoStorm : CFrameMaker::Source::OpticalFlow;
-		CMotionStage::FlowSettings flow = source == CFrameMaker::Source::Cleaned ? CDlssStabilizer::ForDlssSR() : CMotionStage::FlowSettings();
+		CMotionStage::FlowSettings flow = source != CFrameMaker::Source::Cleaned ? CMotionStage::FlowSettings()
+			: bCamera ? CDlssStabilizer::ForDlssCamera() : CDlssStabilizer::ForDlssSR();
 		const float divider = MotionDivider();
 		const int filmH = m_srcRect.Height();
 		UINT echoScale = 0;

@@ -59,6 +59,29 @@ CDlssStabilizer::FlowSettings CDlssStabilizer::ForDlssSR()
 	return flow;
 }
 
+CDlssStabilizer::FlowSettings CDlssStabilizer::ForDlssCamera()
+{
+	FlowSettings flow = ForDlssSR();
+	// Refined on blurred frames, and as a camera: a translation, a zoom and a rotation. The
+	// refinement read the last frame between its pixels, and on grain and fine detail the
+	// match came out 0.04 source pixel nearer a half pixel on every picture of a slow pan,
+	// which DLSS's history piled up; and a translation is right at the centre of a zoom
+	// only. With both, the DLAA on grained film over every scene of --tdlaa: 44.8 -> 49.4 dB
+	// against 49.8 with the exact motion (a slow pan 40.5 -> 49.2, a zoom 36.4 -> 48.5),
+	// DLSS SR enlarging twice up to 1.3 dB better on pans (--tsrstill), the real grained
+	// passages of --tsrclip within 0.04 of the wobble left before, for 0.12 ms more at 720p.
+	flow.globalBlur        = 2.5f;
+	flow.globalModel       = 1;
+	return flow;
+}
+
+CDlssStabilizer::FlowSettings CDlssStabilizer::ForDlaaCleaner()
+{
+	FlowSettings flow = ForDlssCamera();
+	flow.vectorProof = 2.0f;
+	return flow;
+}
+
 CDlssStabilizer::FlowSettings CDlssStabilizer::ForDlssNR(float factor)
 {
 	FlowSettings flow = ForDlssSR();
