@@ -33,7 +33,8 @@
 // zero, finer flow, the engine's finer grid and slower search, and DLSS's presets. --tsrclipwhich
 // now,film,... runs only the rows of those tags. With --tsrcrops the crop of the most
 // textured still area is saved for a few rows, every measured frame, beside the folder
-// (<folder>_crops\<tag>\), to be looked at and played. Then what the refinement and the
+// (<folder>_crops\<tag>\), to be looked at and played: 16-bit PNG, the frames' own values,
+// which for an HDR film are PQ and want mapping to a screen's range before they are judged. Then what the refinement and the
 // cut detection cost, the filter's motion timed in turns with the median's and with 2.1's,
 // which had no cut detection (the tag "cost" runs that alone).
 //
@@ -581,7 +582,7 @@ static int RunSRClip(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wchar_t*
 		}
 		// The rows to run, by tag; and those whose crops are worth saving.
 		const std::wstring wanted = which && *which ? std::wstring(L",") + which + L"," : std::wstring();
-		static const wchar_t* const cropped[] = { L"now", L"med", L"film", L"zero", L"K", L"Kmed" };
+		static const wchar_t* const cropped[] = { L"now", L"med", L"film", L"zero", L"K", L"Kmed", L"J", L"M", L"raw" };
 
 		for (const ClipRow& row : rows) {
 			if (rc) {
@@ -649,7 +650,7 @@ static int RunSRClip(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wchar_t*
 				}
 				steady.Add(out.data(), scale * W, scale * H, scale, filmDx[t], filmDy[t], still, sbw);
 				if (!cropDir.empty()) {
-					SavePng(factory, std::format(L"{}\\f{:04}.png", cropDir, t).c_str(), out, scale * W, crop, 1.0f);
+					SavePng(factory, std::format(L"{}\\f{:04}.png", cropDir, t).c_str(), out, scale * W, crop, 1.0f, true);
 				}
 
 				// What DLSS was told about the still blocks, against the film's own motion.

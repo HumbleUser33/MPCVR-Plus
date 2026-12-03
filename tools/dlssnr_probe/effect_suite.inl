@@ -80,15 +80,25 @@ static bool LoadPicture(IWICImagingFactory* factory, const wchar_t* path, int W,
 	return true;
 }
 
-// A rectangle of an RGBA float picture, times gain, as an 8-bit PNG.
+// A rectangle of an RGBA float picture, times gain, as an 8-bit PNG; or a 16-bit one, which
+// an HDR film's PQ values need to be looked at once mapped to a screen's range.
 static bool SavePng(IWICImagingFactory* factory, const wchar_t* path, const std::vector<float>& rgba, int W,
-                    const Rect& r, float gain)
+                    const Rect& r, float gain, bool b16 = false)
 {
 	const int cw = r.x1 - r.x0, ch = r.y1 - r.y0;
-	std::vector<BYTE> bgra(4 * (size_t)cw * ch);
+	const int bytes = b16 ? 8 : 4;
+	std::vector<BYTE> bgra((size_t)bytes * cw * ch);
 	for (int y = 0; y < ch; y++) {
 		for (int x = 0; x < cw; x++) {
 			const float* p = &rgba[4 * ((size_t)(r.y0 + y) * W + r.x0 + x)];
+			if (b16) {
+				USHORT* o = (USHORT*)&bgra[8 * ((size_t)y * cw + x)];
+				for (int c = 0; c < 3; c++) {
+					o[c] = (USHORT)std::lround(std::clamp(p[c] * gain, 0.0f, 1.0f) * 65535);
+				}
+				o[3] = 65535;
+				continue;
+			}
 			BYTE* o = &bgra[4 * ((size_t)y * cw + x)];
 			o[0] = (BYTE)std::lround(std::clamp(p[2] * gain, 0.0f, 1.0f) * 255);
 			o[1] = (BYTE)std::lround(std::clamp(p[1] * gain, 0.0f, 1.0f) * 255);
@@ -101,7 +111,8 @@ static bool SavePng(IWICImagingFactory* factory, const wchar_t* path, const std:
 	CComPtr<IWICBitmapEncoder> encoder;
 	CComPtr<IWICBitmapFrameEncode> frame;
 	CComPtr<IPropertyBag2> props;
-	WICPixelFormatGUID format = GUID_WICPixelFormat32bppBGRA;
+	const WICPixelFormatGUID wanted = b16 ? GUID_WICPixelFormat64bppRGBA : GUID_WICPixelFormat32bppBGRA;
+	WICPixelFormatGUID format = wanted;
 	HRESULT hr = factory->CreateStream(&stream);
 	if (SUCCEEDED(hr)) {
 		hr = stream->InitializeFromFilename(path, GENERIC_WRITE);
@@ -124,11 +135,11 @@ static bool SavePng(IWICImagingFactory* factory, const wchar_t* path, const std:
 	if (SUCCEEDED(hr)) {
 		hr = frame->SetPixelFormat(&format);
 	}
-	if (SUCCEEDED(hr) && format != GUID_WICPixelFormat32bppBGRA) {
+	if (SUCCEEDED(hr) && format != wanted) {
 		hr = E_FAIL;
 	}
 	if (SUCCEEDED(hr)) {
-		hr = frame->WritePixels((UINT)ch, 4 * (UINT)cw, (UINT)bgra.size(), bgra.data());
+		hr = frame->WritePixels((UINT)ch, (UINT)bytes * cw, (UINT)bgra.size(), bgra.data());
 	}
 	if (SUCCEEDED(hr)) {
 		hr = frame->Commit();
