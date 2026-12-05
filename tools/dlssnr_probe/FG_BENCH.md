@@ -118,6 +118,51 @@ EchoFG on the film, PSNR of the whole picture; endpoint error over the synthetic
 - The blur DLSS SR's flow frame takes moves a picture made by 0.02 dB at most: the measurement
   shared with DLSS SR keeps it.
 
+### The camera model's vectors, and Edge Aegis on them (`--tfgmotion --fgcamera`, 5 December 2026)
+
+The DLAA Picture cleaner's vectors (December 2026): Optical Flow cleaned with the global motion
+found on blurred frames as a camera moves -- a translation, a zoom and a rotation -- the lists'
+*camera model*, and with each kept vector proved against it besides, which the cleaner runs on.
+Against them, the proved field through Edge Aegis's passes (R/F, its backward field measured the
+other way), and given back the raw vectors or EchoStorm's a pixel at a time where they match the
+picture before better (the Combine pass, the proved field first). EchoFG on the film in the
+filter's cells, PSNR of the whole picture; then the film grained as the DLAA bench grains its own
+(`AddFilmGrain`, a new grain each picture: deviation 0.012 at 0.8 px, heavy 0.018 at 1.1 px), the
+sources and EchoFG given the grained pictures, what EchoFG makes measured against the picture
+truly between before the grain:
+
+| Source | 1080p x2 | 1080p x4, at 2/4 | 4K x2 | grain, 1080p x2 | heavy grain, 1080p x2 | heavy grain, 4K x2 |
+|---|---|---|---|---|---|---|
+| OF raw | **38.33** | **33.77** | **38.63** | **36.19** | **34.57** | **34.82** |
+| OF raw + R/F | 38.19 | 33.66 | 38.56 | 36.13 | **34.57** | **34.82** |
+| OF cleaned (SR) | 37.42 | 33.07 | 37.13 | 35.50 | 34.06 | 33.92 |
+| OF cleaned, camera model | 37.42 | 33.07 | 37.13 | 35.49 | 34.06 | 33.91 |
+| OF camera model, proved | 37.38 | 33.05 | 37.11 | 35.46 | 34.03 | 33.90 |
+| proved + R/F | 37.58 | 33.15 | 37.20 | 35.59 | 34.13 | 33.95 |
+| proved, raw where it matches better | 38.13 | 33.61 | 38.34 | 36.01 | 34.45 | 34.63 |
+| the same + R/F | 38.16 | 33.63 | 38.45 | 36.10 | **34.57** | 34.74 |
+| proved, EchoStorm where it matches better | 38.19 | 33.56 | 38.41 | 36.05 | 34.46 | 34.64 |
+| EchoStorm on the pair | 38.18 | 33.40 | 38.44 | 36.00 | 34.43 | 34.62 |
+| EchoStorm on the pair + Edge Aegis | 38.12 | 33.35 | 38.28 | 35.94 | 34.37 | 34.45 |
+| plain blend | 33.52 | 29.55 | 33.75 | 32.04 | 31.10 | 31.22 |
+
+- **The camera model changes nothing to a picture made** (0.01 dB against the translation), and
+  proving the kept vectors costs it 0.01 to 0.04 more: both draw a subject that moves on its own to
+  the motion of the whole, which is what DLSS needs to stay calm and not what a picture half way
+  needs. The grain does not change that: under heavy grain the cleaning still costs 0.5 dB at 1080p
+  and 0.9 at 4K.
+- **Edge Aegis gives back 0.05 to 0.2 dB of it.** Its passes choose among the vectors of the block
+  and its neighbours, and the proved field has lost the subject's own motion before they run.
+- **Given the raw measure back where it matches better**, the proved field comes within 0.1 to 0.3
+  dB of Optical Flow raw on the clean film, and with Edge Aegis level with it under heavy grain at
+  1080p (34.57), 0.08 below at 4K. Along the picture's edges under heavy grain it is the best of
+  all, 34.24 and 34.47 dB against raw's 33.80 and 34.30, in the band a pan brings new content
+  into; over the whole picture it never passes raw.
+- **EchoFG keeps Optical Flow raw**, which nothing beats on the whole picture, clean or grained;
+  nothing of this went into the filter. What the DLAA cleaner gains from the camera model it gains
+  through its history: a vector 0.15 to 0.26 px off on a slow pan (`--tdlaa`), picture after
+  picture, blurs what it keeps, where a picture made between two uses each vector once.
+
 ## 2. The generators
 
 ### x2, the film at 1080p and at 4K, Optical Flow raw for those that take vectors

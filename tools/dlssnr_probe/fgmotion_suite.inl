@@ -17,6 +17,9 @@
 //   must give to the bit on the same fields;
 // - EchoStorm as the frame maker measures it, from nothing on each pair (CFrameMaker::MeasurePair),
 //   and the same with Edge Aegis as the filter runs it (CEdgeAegis);
+// - Optical Flow cleaned as a camera moves, and with its kept vectors proved as the DLAA
+//   Picture cleaner has them, then the proved field through R/F, and given the raw vectors or
+//   EchoStorm's a pixel at a time (FgSource says how);
 // - none: zero vectors, the floor, and what a plain blend of two pictures stands on.
 // The passes that are not the filter's are in fg_motion_passes.hlsl, compiled here.
 //
@@ -174,11 +177,19 @@ bool ReadField(ID3D11Device* dev, ID3D11DeviceContext* ctx, ID3D11Texture2D* tex
 	return true;
 }
 
+// The camera model's (December 2026): Optical Flow cleaned with the global motion found on
+// blurred frames as a camera moves (ForDlssCamera, the lists' "camera model"), and with each
+// kept vector proved against it besides (ForDlaaCleaner, what the DLAA Picture cleaner runs
+// on); the proved field through Edge Aegis's passes, its backward field from a session of its
+// own as R/F's are; and the proved field given the raw vectors or EchoStorm's a pixel at a
+// time where they match the picture before better (the Combine pass, the proved field first):
+// the camera for the background, the raw measure where something moves on its own.
 enum FgSource { SrcRaw, SrcSR, SrcNR, SrcEcho, SrcCombined, SrcRawRF, SrcSRRF, SrcEchoRF, SrcEchoPair, SrcEchoPairEA, SrcEchoPairEAHalf,
-	SrcEchoS1, SrcEchoS2, SrcEchoS4, SrcZero, SrcCount };
+	SrcEchoS1, SrcEchoS2, SrcEchoS4, SrcCam, SrcProof, SrcProofRF, SrcProofRaw, SrcProofRawRF, SrcProofEcho, SrcZero, SrcCount };
 const char* const kFgSourceNames[SrcCount] = {
 	"OF raw", "OF cleaned, SR", "OF cleaned, NR 2/3", "EchoStorm", "Combined", "OF raw + R/F", "OF SR + R/F", "EchoStorm + R/F",
 	"EchoStorm, the pair", "EchoStorm pair + EA", "pair + EA at half", "pair, EchoStorm 1/1", "pair, EchoStorm 1/2", "pair, EchoStorm 1/4",
+	"OF cleaned, camera", "OF camera, proved", "OF proved + R/F", "proved | raw", "proved | raw + R/F", "proved | EchoStorm",
 	"zero",
 };
 constexpr UINT kFgEchoScales[3] = { 1, 2, 4 };   // SrcEchoS1, S2, S4: the analysis scales the slider gives EchoStorm
@@ -190,13 +201,15 @@ constexpr UINT kFgEchoScales[3] = { 1, 2, 4 };   // SrcEchoS1, S2, S4: the analy
 // filter.
 struct CFgSources {
 	CDlssStabilizer raw, sr, nr, rawBack, srBack;
+	CDlssStabilizer cam, proof, proofBack;   // the camera model's, and proved
 	CEchoFlow echo, echoBack;
 	CEchoFlow pairForward, pairBack;   // as the frame maker measures the pair
 	CEchoFlow pairScale[3];            // and forward at each of kFgEchoScales
 	CEdgeAegis aegis, aegisSame;       // the filter's Edge Aegis on those; and on the R/F rows' own fields
 	CEdgeAegis aegisHalf;              // and at half resolution
 	int aegisChecked = 0, aegisDiffering = 0;
-	FgField combined, refined, rf[3], zero, lumaCur, lumaPrev;
+	FgField combined, refined, rf[5], zero, lumaCur, lumaPrev;
+	FgField proofRaw, proofEcho;       // the proved field with the raw one, with EchoStorm's
 	UINT W = 0, H = 0, encoding = 0;
 	bool bFlow = false;
 	std::map<ID3D11Texture2D*, CComPtr<ID3D11ShaderResourceView>> views;
@@ -211,7 +224,9 @@ struct CFgSources {
 		};
 		const CDlssStabilizer::FlowSettings plain;
 		if (!make(raw, plain) || !make(sr, CDlssStabilizer::ForDlssSR()) || !make(nr, CDlssStabilizer::ForDlssNR(1.5f))
-				|| !make(rawBack, plain) || !make(srBack, CDlssStabilizer::ForDlssSR())) {
+				|| !make(rawBack, plain) || !make(srBack, CDlssStabilizer::ForDlssSR())
+				|| !make(cam, CDlssStabilizer::ForDlssCamera()) || !make(proof, CDlssStabilizer::ForDlaaCleaner())
+				|| !make(proofBack, CDlssStabilizer::ForDlaaCleaner())) {
 			error = "the Optical Flow sessions";
 			return false;
 		}
@@ -235,7 +250,8 @@ struct CFgSources {
 		}
 		bool ok = combined.Create(dev, W, H, DXGI_FORMAT_R16G16_FLOAT) && refined.Create(dev, W, H, DXGI_FORMAT_R16G16B16A16_FLOAT)
 			&& zero.Create(dev, W, H, DXGI_FORMAT_R16G16_FLOAT) && lumaCur.Create(dev, W, H, DXGI_FORMAT_R32_FLOAT)
-			&& lumaPrev.Create(dev, W, H, DXGI_FORMAT_R32_FLOAT);
+			&& lumaPrev.Create(dev, W, H, DXGI_FORMAT_R32_FLOAT) && proofRaw.Create(dev, W, H, DXGI_FORMAT_R16G16_FLOAT)
+			&& proofEcho.Create(dev, W, H, DXGI_FORMAT_R16G16_FLOAT);
 		for (FgField& f : rf) {
 			ok = ok && f.Create(dev, W, H, DXGI_FORMAT_R16G16_FLOAT);
 		}
@@ -253,6 +269,8 @@ struct CFgSources {
 		raw.Reset();
 		sr.Reset();
 		nr.Reset();
+		cam.Reset();
+		proof.Reset();
 		echo.Forget();
 	}
 
@@ -283,6 +301,12 @@ struct CFgSources {
 		case SrcEchoPairEA: return aegis.Motion();
 		case SrcEchoPairEAHalf: return aegisHalf.Motion();
 		case SrcEchoS1: case SrcEchoS2: case SrcEchoS4: return pairScale[s - SrcEchoS1].Motion();
+		case SrcCam: return bFlow ? cam.GetMotionVectors() : nullptr;
+		case SrcProof: return bFlow ? proof.GetMotionVectors() : nullptr;
+		case SrcProofRF: return bFlow ? rf[3].tex.p : nullptr;
+		case SrcProofRaw: return bFlow ? proofRaw.tex.p : nullptr;
+		case SrcProofRawRF: return bFlow ? rf[4].tex.p : nullptr;
+		case SrcProofEcho: return bFlow ? proofEcho.tex.p : nullptr;
 		default: return zero.tex;
 		}
 	}
@@ -302,6 +326,14 @@ struct CFgSources {
 		fp.Run(ctx, CFgPasses::Combine, { cur, prev, View(dev, sr.GetMotionVectors()), echo.MotionView() }, combined.uav, 0, Constants());
 	}
 
+	// The proved field, the raw one or EchoStorm's taken a pixel at a time where it matches better.
+	void CombineProof(ID3D11Device* dev, ID3D11DeviceContext* ctx, CFgPasses& fp, ID3D11ShaderResourceView* cur, ID3D11ShaderResourceView* prev)
+	{
+		ID3D11ShaderResourceView* proved = View(dev, proof.GetMotionVectors());
+		fp.Run(ctx, CFgPasses::Combine, { cur, prev, proved, View(dev, raw.GetMotionVectors()) }, proofRaw.uav, 0, Constants());
+		fp.Run(ctx, CFgPasses::Combine, { cur, prev, proved, echo.MotionView() }, proofEcho.uav, 0, Constants());
+	}
+
 	void RefineFill(ID3D11DeviceContext* ctx, CFgPasses& fp, ID3D11ShaderResourceView* cur, ID3D11ShaderResourceView* prev,
 		ID3D11ShaderResourceView* forward, ID3D11ShaderResourceView* backward, FgField& out)
 	{
@@ -319,6 +351,8 @@ struct CFgSources {
 			raw.PrepareMotion(ctx, cur);
 			sr.PrepareMotion(ctx, cur);
 			nr.PrepareMotion(ctx, cur);
+			cam.PrepareMotion(ctx, cur);
+			proof.PrepareMotion(ctx, cur);
 		}
 		echo.Measure(ctx, cur, prev, encoding, 203.0f);
 		if (!prev) {
@@ -326,13 +360,16 @@ struct CFgSources {
 		}
 		if (bFlow) {
 			Combine(dev, ctx, fp, cur, prev);
-			for (CDlssStabilizer* back : { &rawBack, &srBack }) {
+			CombineProof(dev, ctx, fp, cur, prev);
+			for (CDlssStabilizer* back : { &rawBack, &srBack, &proofBack }) {
 				back->Reset();
 				back->PrepareMotion(ctx, cur);
 				back->PrepareMotion(ctx, prev);
 			}
 			RefineFill(ctx, fp, cur, prev, View(dev, raw.GetMotionVectors()), View(dev, rawBack.GetMotionVectors()), rf[0]);
 			RefineFill(ctx, fp, cur, prev, View(dev, sr.GetMotionVectors()), View(dev, srBack.GetMotionVectors()), rf[1]);
+			RefineFill(ctx, fp, cur, prev, View(dev, proof.GetMotionVectors()), View(dev, proofBack.GetMotionVectors()), rf[3]);
+			RefineFill(ctx, fp, cur, prev, proofRaw.srv, View(dev, rawBack.GetMotionVectors()), rf[4]);
 		}
 		// The pair the other way round, from nothing: the picture now's pyramid first, which the
 		// picture before is compared with. Measured without it until 2 December 2026, the backward
@@ -736,6 +773,15 @@ bool RunFgScenes(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFactory
 					src.RefineFill(ctx, fp, pic[turn], pic[1 - turn], src.View(dev, src.sr.GetMotionVectors()), src.View(dev, src.srBack.GetMotionVectors()), src.rf[1]);
 				});
 				sum.ms[SrcRawRF] = sum.ms[SrcSRRF];
+				sum.ms[SrcCam] = GpuMs(dev, ctx, 20, [&] { src.cam.PrepareMotion(ctx, pic[turn ^= 1]); });
+				sum.ms[SrcProof] = GpuMs(dev, ctx, 20, [&] { src.proof.PrepareMotion(ctx, pic[turn ^= 1]); });
+				sum.ms[SrcProofRaw] = GpuMs(dev, ctx, 20, [&] {
+					turn ^= 1;
+					fp.Run(ctx, CFgPasses::Combine, { pic[turn], pic[1 - turn], src.View(dev, src.proof.GetMotionVectors()),
+						src.View(dev, src.raw.GetMotionVectors()) }, src.proofRaw.uav, 0, src.Constants());
+				});
+				sum.ms[SrcProofEcho] = sum.ms[SrcProofRaw];
+				sum.ms[SrcProofRF] = sum.ms[SrcProofRawRF] = sum.ms[SrcSRRF];
 			}
 			sum.ms[SrcEcho] = GpuMs(dev, ctx, 20, [&] { turn ^= 1; src.echo.Measure(ctx, pic[turn], pic[1 - turn], cfg.encoding, 203.0f); });
 			sum.ms[SrcEchoRF] = sum.ms[SrcSRRF];
@@ -774,7 +820,11 @@ void FgSummaryLines(const FgConfig& cfg, const FgSummary& sum)
 		Out("  %-20s %8.3f %8.3f %8.3f   ", kFgSourceNames[k], sum.mean[k] / sum.n[k], sum.detail[k] / sum.n[k], sum.edge[k] / sum.n[k]);
 		switch (k) {
 		case SrcCombined: Out("+%.2f ms (OF cleaned and EchoStorm, then this pass)\n", sum.ms[k]); break;
-		case SrcRawRF: case SrcSRRF: Out("+%.2f ms (the two passes; the backward field comes with the flow)\n", sum.ms[k]); break;
+		case SrcProofRaw: Out("+%.2f ms (OF proved and raw, then this pass)\n", sum.ms[k]); break;
+		case SrcProofEcho: Out("+%.2f ms (OF proved and EchoStorm, then this pass)\n", sum.ms[k]); break;
+		case SrcRawRF: case SrcSRRF: case SrcProofRF: case SrcProofRawRF:
+			Out("+%.2f ms (the two passes; the backward field comes with the flow)\n", sum.ms[k]);
+			break;
 		case SrcEchoRF: Out("+%.2f ms (the two passes) + EchoStorm once more, backward\n", sum.ms[k]); break;
 		case SrcEchoPair: case SrcEchoS1: case SrcEchoS2: case SrcEchoS4: Out("%.2f ms (from nothing on each pair)\n", sum.ms[k]); break;
 		case SrcEchoPairEA: Out("+%.2f ms (Edge Aegis alone; EchoStorm backward besides)\n", sum.ms[k]); break;
@@ -830,11 +880,20 @@ struct FgFilmScore {
 	int cuts = 0;
 };
 
+// A film grain added to every picture the sources and EchoFG are given, a new one each (AddFilmGrain,
+// as the DLAA bench has it, read off four grained films); what EchoFG makes is then measured
+// against the picture truly between as it was before the grain, the structure a generator can get
+// right, the grain no generator can foresee.
+struct FgGrain {
+	const char* name = nullptr;
+	float sigma = 0, size = 0;
+};
+
 // The film at W x H, one picture in `step` given to the sources, EchoFG making the ones
 // between from each source's vectors; with bFilterCells, in the cells the filter's frame maker
 // gives it, 4 pixels on a picture more than 2560 wide (2 otherwise, as always here).
 bool RunFgFilm(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFactory* factory, CStabilizerPasses& sp, CFgPasses& fp,
-	int W, int H, int step, const std::vector<FgSource>& which, bool bFilterCells = false)
+	int W, int H, int step, const std::vector<FgSource>& which, bool bFilterCells = false, const FgGrain& grain = {})
 {
 	const wchar_t* const root = L"upscale_refs\\fg_truth";
 	std::vector<std::wstring> segments;
@@ -881,9 +940,11 @@ bool RunFgFilm(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFactory* 
 	const int band = 64 * W / 1920;
 	FgFilmScore score[SrcCount], blend;
 	int pairs = 0, cutPairs = 0;
-	for (const std::wstring& dir : segments) {
-		// The pictures, and where a cut lies: a step of the mean luma difference past 20.
-		std::vector<std::vector<uint8_t>> pics;
+	for (size_t seg = 0; seg < segments.size(); seg++) {
+		const std::wstring& dir = segments[seg];
+		// The pictures, and where a cut lies: a step of the mean luma difference past 20. With a
+		// grain, pics are the grained ones and clean the truth.
+		std::vector<std::vector<uint8_t>> pics, clean;
 		for (int i = 1;; i++) {
 			const std::wstring path = std::format(L"{}\\f{:03}.png", dir, i);
 			if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
@@ -894,15 +955,20 @@ bool RunFgFilm(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFactory* 
 				Check(false, ("a film picture: " + error).c_str());
 				return false;
 			}
+			if (grain.sigma > 0) {
+				clean.push_back(ToBgra(rgba));
+				AddFilmGrain(rgba, W, H, grain.sigma, grain.size, 0x46470000u + 7919u * (uint32_t)seg + 97u * (uint32_t)i);
+			}
 			pics.push_back(ToBgra(rgba));
 		}
+		const std::vector<std::vector<uint8_t>>& truthPics = grain.sigma > 0 ? clean : pics;
 		std::vector<bool> cutAfter(pics.size(), false);
 		for (size_t i = 0; i + 1 < pics.size(); i++) {
 			double d = 0;
-			for (size_t p = 0; p < pics[i].size(); p += 16) {
-				d += std::abs((int)pics[i][p + 1] - (int)pics[i + 1][p + 1]);
+			for (size_t p = 0; p < truthPics[i].size(); p += 16) {
+				d += std::abs((int)truthPics[i][p + 1] - (int)truthPics[i + 1][p + 1]);
 			}
-			cutAfter[i] = d / (pics[i].size() / 16) > 20.0;
+			cutAfter[i] = d / (truthPics[i].size() / 16) > 20.0;
 		}
 		src.Reset();
 		for (size_t i = 0, n = 0; i < pics.size(); i += step, n++) {
@@ -920,7 +986,7 @@ bool RunFgFilm(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFactory* 
 			(bCut ? cutPairs : pairs)++;
 			for (int m = 1; m <= truths; m++) {
 				const float t = (float)m / step;
-				const std::vector<uint8_t>& truth = pics[a + m];
+				const std::vector<uint8_t>& truth = truthPics[a + m];
 				// The plain blend, weighted by where the picture lies between the two.
 				std::vector<uint8_t> mix(truth.size());
 				for (size_t p = 0; p < mix.size(); p++) {
@@ -969,9 +1035,11 @@ bool RunFgFilm(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFactory* 
 			}
 		}
 	}
-	Out("\n  The film at %dx%d, one picture in %d played: %zu stretches, %d pairs (and %d a cut lies between, apart);\n"
-		"  luma and colour PSNR of the picture EchoFG makes from each source's vectors against the one truly there,\n"
-		"  over the whole picture, along its edges (%d px) and inside them%s\n", W, H, step, segments.size(), pairs, cutPairs, band,
+	Out("\n  The film at %dx%d, one picture in %d played%s: %zu stretches, %d pairs (and %d a cut lies between, apart);\n"
+		"  luma and colour PSNR of the picture EchoFG makes from each source's vectors against the one truly there%s,\n"
+		"  over the whole picture, along its edges (%d px) and inside them%s\n", W, H, step,
+		grain.sigma > 0 ? std::format(", {} added (deviation {:.3f}, {:.1f} px)", grain.name, grain.sigma, grain.size).c_str() : "",
+		segments.size(), pairs, cutPairs, grain.sigma > 0 ? " before the grain" : "", band,
 		step == 2 ? "; then the two pictures met half way along the vectors alone" : "");
 	Out("  %-20s", "");
 	for (int m = 1; m <= truths; m++) {
@@ -1004,7 +1072,7 @@ bool RunFgFilm(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFactory* 
 } // namespace
 
 static int RunFgMotion(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool bFilmOnly, bool bScenesOnly, bool bEdgeAegisOnly,
-	bool bEchoScaleOnly)
+	bool bEchoScaleOnly, bool bCameraOnly, bool bGrainOnly)
 {
 	Head("The motion frame generation is given: every source against the truth, and where it is measured");
 	g_report = _wfopen(L"temporal_results_fgmotion.txt", L"w");
@@ -1032,7 +1100,20 @@ static int RunFgMotion(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool bFilmOn
 			FgSummaryLines(configs[c], sums[c]);
 		}
 	}
-	if (!rc && bEchoScaleOnly) {
+	if (!rc && bCameraOnly) {
+		// --fgcamera: the camera model's vectors, proved or not, through Edge Aegis and given the raw
+		// measure where something moves, against what EchoFG stands on today; in the filter's cells.
+		const std::vector<FgSource> cams = { SrcRaw, SrcSR, SrcCam, SrcProof, SrcRawRF, SrcProofRF, SrcProofRaw, SrcProofRawRF,
+			SrcProofEcho, SrcEchoPair, SrcEchoPairEA, SrcZero };
+		// Then grained as the DLAA bench grains its film: what the cleaning is for.
+		const FgGrain grainFilm = { "film grain", 0.012f, 0.8f }, grainHeavy = { "heavy film grain", 0.018f, 1.1f };
+		const bool bClean = bGrainOnly
+			|| (RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 2, cams, true) && RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 4, cams, true)
+				&& RunFgFilm(dev, ctx, factory, sp, fp, 3840, 2160, 2, cams, true));
+		rc = (bClean && RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 2, cams, true, grainFilm)
+			&& RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 2, cams, true, grainHeavy)
+			&& RunFgFilm(dev, ctx, factory, sp, fp, 3840, 2160, 2, cams, true, grainHeavy)) ? 0 : 1;
+	} else if (!rc && bEchoScaleOnly) {
 		// --fgechoscale: EchoStorm on the pair at each analysis scale the slider can give it, EchoFG
 		// in the filter's cells, on the film at 1080p and at 4K.
 		const std::vector<FgSource> scales = { SrcEchoS1, SrcEchoS2, SrcEchoS4 };
