@@ -56,6 +56,14 @@ public:
 	void Run(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pCur, ID3D11ShaderResourceView* pPrev,
 		ID3D11ShaderResourceView* pForward, ID3D11ShaderResourceView* pBackward, UINT encoding, float whiteNits,
 		bool bHalf = false);
+	// The same on a field taken first from two, a pixel at a time (Merge): pFirst's vector, unless
+	// none or pSecond's makes the 3x3 luma around the pixel match pPrev better by 0.004. pFirst the
+	// camera model's cleaned field and pSecond Optical Flow's raw one, EchoFG's Camera + raw
+	// (Settings_t::iMotionMade): the camera for the background and the raw measure where something
+	// moves on its own. The merge at the pictures' size, with bHalf too.
+	void RunMerged(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pCur, ID3D11ShaderResourceView* pPrev,
+		ID3D11ShaderResourceView* pFirst, ID3D11ShaderResourceView* pSecond, ID3D11ShaderResourceView* pBackward,
+		UINT encoding, float whiteNits, bool bHalf = false);
 
 	// RG16F at the pictures' size, pixels, current -> previous.
 	ID3D11Texture2D* Motion() const { return m_out.pTex; }
@@ -79,7 +87,7 @@ private:
 		UINT slot, ID3D11UnorderedAccessView* pOut, ID3D11UnorderedAccessView* pOut2, UINT w, UINT h, UINT srcW, UINT srcH,
 		UINT encoding, float whiteNits, UINT mode);
 
-	CComPtr<ID3D11ComputeShader> m_pLuma, m_pRefine, m_pFill, m_pDown, m_pVecDown, m_pUp;
+	CComPtr<ID3D11ComputeShader> m_pLuma, m_pRefine, m_pFill, m_pDown, m_pVecDown, m_pUp, m_pMerge;
 	CComPtr<ID3D11Buffer> m_pConstants;
 	CComPtr<ID3D11SamplerState> m_pLinear;
 	CComPtr<ID3D11Device> m_pDevice;
@@ -87,6 +95,7 @@ private:
 	Tex m_lumaCur, m_lumaPrev;   // R32F: the two pictures' luma, as Refine compares them
 	Tex m_refined;   // RGBA16F: the vector chosen, how well it matches, how far it flows back
 	Tex m_out;       // RG16F
+	Tex m_merged;    // RG16F: Merge's, RunMerged
 	// At half resolution: the picture now and both lumas, the two fields, Refine's and Fill's.
 	UINT m_halfW = 0, m_halfH = 0;
 	Tex m_halfPicture, m_halfLumaCur, m_halfLumaPrev, m_halfForward, m_halfBackward, m_halfRefined, m_halfOut;

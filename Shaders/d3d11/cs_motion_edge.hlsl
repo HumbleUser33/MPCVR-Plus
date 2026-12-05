@@ -14,7 +14,8 @@
 //   with the backward field (mode 1), how far the point it lands on flows back from the pixel;
 // - Fill: a pixel that still matches badly (cost over 0.06) or does not flow back (over 2
 //   pixels) takes the vector of the nearest confident pixel of most alike colour, on a star of 8
-//   directions out to 64 pixels.
+//   directions out to 64 pixels;
+// - Merge, before them where it is asked for: two fields made one, a pixel at a time (below).
 //
 // Vectors are in pixels, from a pixel of the picture now to where it was in the one before.
 
@@ -118,6 +119,42 @@ void Fill(uint3 id : SV_DispatchThreadID)
 		}
 	}
 	uVec[id.xy] = v;
+}
+
+// Merge (CEdgeAegis::RunMerged): a field taken from two, a pixel at a time, before Refine and Fill.
+// Of the first field's vector, none, and the second's, the one under which the 3x3 luma around the
+// pixel matches the picture before best, the first kept unless another matches better by bias:
+// the harness's Combine (tools/dlssnr_probe/fg_motion_passes.hlsl), the frame generation branch's
+// CMotionCombine, as --tfgmotion --fgcamera measured it. Given the camera model's cleaned field
+// first and Optical Flow's raw one, the camera for the background and the raw measure where
+// something moves on its own.
+float EdgeLuma601(float3 c) { return dot(ToSdr(c, encoding, white), float3(0.299, 0.587, 0.114)); }
+
+[numthreads(16, 16, 1)]
+void Merge(uint3 id : SV_DispatchThreadID)
+{
+	if (id.x >= size.x || id.y >= size.y) return;
+	const int2 p = int2(id.xy), last = int2(size) - 1;
+	const float2 inv = 1.0 / float2(size);
+	float c[9];
+	[unroll] for (int k = 0; k < 9; ++k) c[k] = EdgeLuma601(tCur.Load(int3(clamp(p + int2(k % 3 - 1, k / 3 - 1), int2(0, 0), last), 0)).rgb);
+
+	float2 cand[3];
+	cand[0] = tA.Load(int3(p, 0));
+	cand[1] = float2(0, 0);
+	cand[2] = tB.Load(int3(p, 0));
+	float2 best = cand[0];
+	float bestCost = 1e30;
+	[unroll] for (int n = 0; n < 3; ++n) {
+		if (n > 0 && all(abs(cand[n] - cand[0]) < 0.05)) continue;   // the same as the first field's
+		float s = n == 0 ? 0.0 : bias;
+		[unroll] for (int k2 = 0; k2 < 9; ++k2) {
+			const float2 at = (float2(p + int2(k2 % 3 - 1, k2 / 3 - 1)) + 0.5 + cand[n]) * inv;
+			s += abs(c[k2] - EdgeLuma601(tPrev.SampleLevel(sLinear, at, 0).rgb)) * (1.0 / 9.0);
+		}
+		if (s < bestCost) { bestCost = s; best = cand[n]; }
+	}
+	uVec[id.xy] = best;
 }
 
 // At half resolution (CEdgeAegis, bHalf): Refine and Fill on the pictures and the fields brought to

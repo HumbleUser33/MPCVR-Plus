@@ -1176,7 +1176,7 @@ int wmain(int argc, wchar_t** argv)
 	const bool temporalCadence = hasArg(L"--tcadence");         // the cadence slips' schedule, simulated
 	const bool temporalCadenceMade = hasArg(L"--tcadencemade"); // the picture made for a forced slip
 	const bool temporalEchoPerf = hasArg(L"--techoperf");       // EchoFG's cost, pass by pass, against EchoStorm's own
-	const bool temporalFgMotion = hasArg(L"--tfgmotion");       // every source of motion for frame generation, against the truth; --fgvariants: Optical Flow run otherwise; --fgfilmonly, --fgscenesonly: half of it; --fgea: Edge Aegis on the 4K film; --fgechoscale: EchoStorm's analysis scales on the film; --fgcamera: the camera model's vectors on the film, clean then grained (--fggrainonly: grained only)
+	const bool temporalFgMotion = hasArg(L"--tfgmotion");       // every source of motion for frame generation, against the truth; --fgvariants: Optical Flow run otherwise; --fgfilmonly, --fgscenesonly: half of it; --fgea: Edge Aegis on the 4K film; --fgechoscale: EchoStorm's analysis scales on the film; --fgcamera: the camera model's vectors on the film, clean then grained (--fggrainonly: grained only); --fgcombine: the proved or camera field given the raw vectors, through Edge Aegis with and without a backward field
 	const bool temporalFgGen = hasArg(L"--tfggen");             // every frame generator on a film, against the truth
 	const bool temporalMotionShare = hasArg(L"--tmotionshare"); // the motion measured once for everyone, against each one's own
 	const bool temporalFgPort = hasArg(L"--tfgport");           // the filter's NVIDIA VFG against the bench's
@@ -1302,7 +1302,7 @@ int wmain(int argc, wchar_t** argv)
 			: temporalEchoPerf ? temporal::RunEchoPerf(dev, ctx, temporalImage.c_str(), echoRuns, echoTriplet.c_str(), hasArg(L"--hdr"))
 			: temporalFgMotion ? (hasArg(L"--fgvariants") ? temporal::RunFgVariants(dev, ctx, hasArg(L"--fgfilmonly"))
 				: temporal::RunFgMotion(dev, ctx, hasArg(L"--fgfilmonly"), hasArg(L"--fgscenesonly"), hasArg(L"--fgea"), hasArg(L"--fgechoscale"),
-					hasArg(L"--fgcamera"), hasArg(L"--fggrainonly")))
+					hasArg(L"--fgcamera"), hasArg(L"--fggrainonly"), hasArg(L"--fgcombine")))
 			: temporalMotionShare ? temporal::RunMotionShare(dev, ctx)
 			: temporalFgPort ? temporal::RunFgPort(dev, ctx)
 			: temporalDlaa ? temporal::RunDlaa(dev, ctx, srDllPath.c_str(), srRefs, dlaaPart, dlaaRows.c_str(), dlaaScenes.c_str(), dlaaGrains.c_str())

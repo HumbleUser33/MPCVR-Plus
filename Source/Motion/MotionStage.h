@@ -113,7 +113,11 @@ public:
 		bool bCut = false;
 	};
 
-	enum class Kind { Raw, Cleaned };
+	// RawBack: the raw vectors the other way, from a pixel of the picture before to where it is
+	// now, out of the same measurement (PASS 1 on the engine's backward flow, which needs
+	// FlowSettings::bidirectional), with the trust in them; never sent out of the picture. What
+	// Edge Aegis checks EchoFG's Camera + raw against.
+	enum class Kind { Raw, Cleaned, RawBack };
 
 	// Where a consumer's picture lies in the stage's: its pixel (x, y), from the corner, is
 	// the stage's (m[0] x + m[1] y + m[2], m[3] x + m[4] y + m[5]). Not mapped: the stage's
@@ -139,7 +143,7 @@ public:
 		Place place;
 		bool operator==(const Output&) const = default;
 	};
-	static constexpr int kSlots = 4;   // consumers at once, each in a slot of its own
+	static constexpr int kSlots = 6;   // consumers at once, each in a slot of its own
 
 	~CMotionStage() { Release(); m_CutOnly.Release(); }
 
@@ -225,7 +229,7 @@ private:
 		Output output;
 		Tex2D_t tex;                                   // RG16F
 		CComPtr<ID3D11RenderTargetView> pTarget;
-		Target confidence;                             // R8, Kind::Raw
+		Target confidence;                             // R8, Kind::Raw and RawBack
 		uint64_t drawnFor = 0;                         // the picture they were drawn for; 0: none yet
 	};
 
@@ -233,7 +237,8 @@ private:
 	HRESULT EnsureSlot(Slot& slot, const Output& output);
 	HRESULT EnsureBase(Kind kind, bool bCut);
 	void MeasureGlobalMotion(ID3D11DeviceContext* pContext, bool bCut);
-	void DrawRaw(ID3D11DeviceContext* pContext, ID3D11RenderTargetView* pMotion, ID3D11RenderTargetView* pConfidence, UINT w, UINT h);
+	void DrawRaw(ID3D11DeviceContext* pContext, ID3D11RenderTargetView* pMotion, ID3D11RenderTargetView* pConfidence, UINT w, UINT h,
+		bool bBackward = false);
 	void DrawCleaned(ID3D11DeviceContext* pContext, ID3D11RenderTargetView* pMotion, UINT w, UINT h, bool bCut);
 	void DrawView(ID3D11DeviceContext* pContext, Slot& slot);
 	void Draw(ID3D11DeviceContext* pContext, ID3D11PixelShader* pShader,
@@ -284,7 +289,8 @@ private:
 	// What a mapped consumer's view is drawn from: the stage's own size.
 	Target  m_BaseRaw, m_BaseRawConfidence;   // RG16F, R8
 	Target  m_BaseCleaned[2];                 // RG16F: not sent out on a cut, sent out
-	uint64_t m_baseDrawnFor[3] = {};          // raw, cleaned, cleaned with the cut
+	Target  m_BaseRawBack, m_BaseRawBackConfidence;   // RG16F, R8
+	uint64_t m_baseDrawnFor[4] = {};          // raw, cleaned, cleaned with the cut, raw backward
 
 	CDlssOpticalFlow m_Flow;
 

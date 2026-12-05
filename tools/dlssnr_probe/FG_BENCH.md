@@ -158,10 +158,65 @@ truly between before the grain:
   1080p (34.57), 0.08 below at 4K. Along the picture's edges under heavy grain it is the best of
   all, 34.24 and 34.47 dB against raw's 33.80 and 34.30, in the band a pan brings new content
   into; over the whole picture it never passes raw.
-- **EchoFG keeps Optical Flow raw**, which nothing beats on the whole picture, clean or grained;
-  nothing of this went into the filter. What the DLAA cleaner gains from the camera model it gains
-  through its history: a vector 0.15 to 0.26 px off on a slow pan (`--tdlaa`), picture after
-  picture, blurs what it keeps, where a picture made between two uses each vector once.
+- **EchoFG's Auto keeps Optical Flow raw**, which nothing beats on the whole picture, clean or
+  grained. What the DLAA cleaner gains from the camera model it gains through its history: a
+  vector 0.15 to 0.26 px off on a slow pan (`--tdlaa`), picture after picture, blurs what it keeps,
+  where a picture made between two uses each vector once. The raw vectors given back and Edge Aegis
+  went into the filter as a choice of their own, on the camera field: next section.
+
+### Camera + raw, Edge Aegis, and the filter's (`--tfgmotion --fgcombine`, 5 December 2026)
+
+The rows above that gave the proved field the raw vectors back, given the camera model's field in
+its place, and the filter's own: its motion stage measuring Optical Flow once, both ways, with the
+camera model's settings and the flow frame unblurred, as the renderer measures for EchoFG alone;
+the three fields it draws from that (camera, raw, raw backward); and `CEdgeAegis::RunMerged` on
+them, the Merge pass then Edge Aegis, at the picture's size and at half of it. The filter's merge
+and Edge Aegis are checked against this file's Combine and R/F passes on the same three fields:
+the same to the bit on every picture, 96 of 96 at each size. EchoFG on the film one picture in two,
+PSNR of the whole picture and of the band along its edges (64 px at 1080p, 128 at 4K):
+
+| Source | 1080p | edges | heavy grain, 1080p | edges | heavy grain, 4K | edges |
+|---|---|---|---|---|---|---|
+| OF raw | **38.33** | **38.91** | 34.57 | 33.80 | **34.82** | 34.30 |
+| OF cleaned, camera model | 37.42 | 38.37 | 34.06 | 33.84 | 33.91 | 33.90 |
+| OF camera model, proved | 37.38 | 38.34 | 34.03 | 33.83 | 33.90 | 33.89 |
+| proved, raw where it matches better | 38.13 | 38.81 | 34.45 | 34.15 | 34.63 | 34.41 |
+| the same + R/F | 38.16 | 38.83 | 34.57 | 34.24 | 34.74 | 34.47 |
+| the same + R/F, no backward field | 38.17 | 38.86 | 34.46 | 34.15 | 34.63 | 34.40 |
+| camera model, raw where it matches better | 38.15 | 38.83 | 34.46 | 34.16 | 34.63 | 34.42 |
+| the same + R/F | 38.16 | 38.83 | **34.58** | 34.24 | 34.74 | **34.48** |
+| the filter's Camera + raw, Edge Aegis | 38.15 | 38.84 | 34.57 | 34.21 | 34.74 | 34.47 |
+| the same, Edge Aegis at half resolution | 38.12 | 38.82 | 34.54 | **34.25** | 34.74 | 34.47 |
+| zero | 33.27 | 34.53 | 30.94 | 31.01 | 31.06 | 31.13 |
+| plain blend | 33.52 | 34.75 | 31.10 | 31.15 | 31.22 | 31.27 |
+
+GPU a picture of the film, the filter's Camera + raw (Optical Flow both ways, the camera field,
+the three fields drawn, the merge and Edge Aegis), against Optical Flow raw alone:
+
+| | 1080p | heavy grain, 1080p | heavy grain, 4K |
+|---|---|---|---|
+| Camera + raw, Edge Aegis | 3.05 ms | 3.63 ms | 9.86 ms |
+| of which the merge and Edge Aegis | 1.57 ms | 1.76 ms | 7.23 ms |
+| Camera + raw, Edge Aegis at half resolution | 2.63 ms | 2.69 ms | 6.46 ms |
+| of which the merge and Edge Aegis | 0.80 ms | 0.85 ms | 3.46 ms |
+| OF raw alone | 0.93 ms | 0.91 ms | 1.18 ms |
+
+- **Proved or camera, it is the same once the raw vectors are given back**: 38.16, 34.57 and
+  34.74 against 38.16, 34.58 and 34.74. The proof only takes from a block what the raw measure
+  then gives back, so the filter's mode stands on the camera field, cleaned once, and DLSS SR,
+  when it runs beside it, keeps its own vectors.
+- **The backward field is worth 0.11 dB under heavy grain** (34.57 against 34.46 at 1080p, 34.74
+  against 34.63 at 4K) and nothing on clean film; the filter's mode measures Optical Flow both ways
+  for it.
+- **The filter's row is within 0.03 dB of the bench's** on the whole picture: its fields come from
+  its own stage, one Optical Flow both ways, where the bench's come from separate stabilizers.
+  Across a cut it does better (17.15 against 16.81 at 1080p), the stage leaving the picture there.
+- **Against Optical Flow raw**: level over the whole picture under heavy grain at 1080p, 0.08 dB
+  below at 4K, 0.18 below on the clean film; along the edges under heavy grain better by 0.41 and
+  0.17 dB. It is offered as *Camera + raw, Edge Aegis*, for grained film; *Auto* keeps raw.
+- **Edge Aegis at half resolution at 4K** makes the same picture for half the time of its passes
+  (3.46 against 7.23 ms), which the filter does by default above 2560 pixels; at 1080p the filter
+  keeps the picture's size.
 
 ## 2. The generators
 

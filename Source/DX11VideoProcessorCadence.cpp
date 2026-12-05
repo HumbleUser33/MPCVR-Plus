@@ -165,6 +165,8 @@ void CDX11VideoProcessor::CadenceRelease()
 	CadenceReset();
 	m_MotionStage.ReleaseCutOnly();
 	m_MotionStage.ReleaseSlot(kMotionMade);
+	m_MotionStage.ReleaseSlot(kMotionMadeRaw);
+	m_MotionStage.ReleaseSlot(kMotionMadeBack);
 	m_FrameMaker.Release();
 	m_bMadeGeneratorSet = false;
 	m_TexCadenceKeep.Release();
@@ -198,10 +200,13 @@ void CDX11VideoProcessor::CadenceReadTiming()
 bool CDX11VideoProcessor::CadenceMake(const float t, const int index, const bool bTime)
 {
 	ID3D11ShaderResourceView* pMotion = nullptr;
+	ID3D11ShaderResourceView* pRaw = nullptr;
+	ID3D11ShaderResourceView* pBack = nullptr;
 	const CFrameMaker::Source source = m_FrameMaker.MotionSource();
 	if (source != CFrameMaker::Source::EchoStorm && m_bMotionMeasured && m_MotionStage.HasFlow() && m_MotionStage.HaveMotion()) {
+		const bool bMerged = source == CFrameMaker::Source::Merged;
 		CMotionStage::Output o;
-		o.kind = source == CFrameMaker::Source::Cleaned ? CMotionStage::Kind::Cleaned : CMotionStage::Kind::Raw;
+		o.kind = (bMerged || source == CFrameMaker::Source::Cleaned) ? CMotionStage::Kind::Cleaned : CMotionStage::Kind::Raw;
 		o.width = m_FrameMaker.Width();
 		o.height = m_FrameMaker.Height();
 		o.bShared = false;
@@ -210,8 +215,19 @@ bool CDX11VideoProcessor::CadenceMake(const float t, const int index, const bool
 		if (m_MotionStage.Vectors(m_pDeviceContext, kMotionMade, o)) {
 			pMotion = m_MotionStage.VectorsView(kMotionMade);
 		}
+		// Camera + raw: the raw vectors as well, the frame maker making the two one, and
+		// the raw ones the other way for Edge Aegis to check that against.
+		CMotionStage::Output raw = o;
+		raw.kind = CMotionStage::Kind::Raw;
+		if (bMerged && pMotion && m_MotionStage.Vectors(m_pDeviceContext, kMotionMadeRaw, raw)) {
+			pRaw = m_MotionStage.VectorsView(kMotionMadeRaw);
+			raw.kind = CMotionStage::Kind::RawBack;
+			if (m_MotionStage.Settings().bidirectional && m_MotionStage.Vectors(m_pDeviceContext, kMotionMadeBack, raw)) {
+				pBack = m_MotionStage.VectorsView(kMotionMadeBack);
+			}
+		}
 	}
-	return m_FrameMaker.Make(m_pDeviceContext, t, index, pMotion, CadenceEncoding(), bTime);
+	return m_FrameMaker.Make(m_pDeviceContext, t, index, pMotion, CadenceEncoding(), bTime, pRaw, pBack);
 }
 
 void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
@@ -243,6 +259,8 @@ void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 		m_bCadenceMeasured = false;
 		m_MotionStage.ResetCutOnly();
 		m_MotionStage.ReleaseSlot(kMotionMade);
+		m_MotionStage.ReleaseSlot(kMotionMadeRaw);
+		m_MotionStage.ReleaseSlot(kMotionMadeBack);
 	}
 	// Whether it opens a shot: the shared motion stage said so already when it measured this
 	// picture for DLSS (MeasureMotion), with the global motion; otherwise the same test is
@@ -277,10 +295,12 @@ void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 	// This is the cadence slips' interpolated frame's as much as the frame generation's.
 	{
 		const bool bCamera = m_iMotionMade == MOTION_MADE_Camera;
-		const CFrameMaker::Source source = (m_iMotionMade == MOTION_MADE_Cleaned || bCamera) ? CFrameMaker::Source::Cleaned
+		const bool bMerged = m_iMotionMade == MOTION_MADE_Merged;
+		const CFrameMaker::Source source = bMerged ? CFrameMaker::Source::Merged
+			: (m_iMotionMade == MOTION_MADE_Cleaned || bCamera) ? CFrameMaker::Source::Cleaned
 			: m_iMotionMade == MOTION_MADE_EchoStorm ? CFrameMaker::Source::EchoStorm : CFrameMaker::Source::OpticalFlow;
-		CMotionStage::FlowSettings flow = source != CFrameMaker::Source::Cleaned ? CMotionStage::FlowSettings()
-			: bCamera ? CDlssStabilizer::ForDlssCamera() : CDlssStabilizer::ForDlssSR();
+		CMotionStage::FlowSettings flow = (bMerged || bCamera) ? CDlssStabilizer::ForDlssCamera()
+			: source != CFrameMaker::Source::Cleaned ? CMotionStage::FlowSettings() : CDlssStabilizer::ForDlssSR();
 		const float divider = MotionDivider();
 		const int filmH = m_srcRect.Height();
 		UINT echoScale = 0;

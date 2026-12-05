@@ -72,12 +72,13 @@ public:
 	static FlowSettings ForDlssSR();
 
 	// The same with the global motion refined on the flow frames blurred, and as a camera
-	// that zooms and turns as well: Cleaned, camera model (MOTION_DLSS_Camera,
+	// that zooms and turns as well: the lists' Camera (MOTION_DLSS_Camera,
 	// MOTION_MADE_Camera).
 	static FlowSettings ForDlssCamera();
 
 	// What the DLAA Picture cleaner runs with, whatever the list says: the camera model's,
-	// and a kept vector proved on the frames (FlowSettings::vectorProof). Grain made 5 to 9 %
+	// and a kept vector proved on the frames (FlowSettings::vectorProof), "camera, strict" in
+	// the statistics. Grain made 5 to 9 %
 	// of a background that only follows the camera keep a motion of its own, 2 pixels off,
 	// and cost the cleaning 0.3 to 1.2 dB; proved, 0.3 to 0.6 % do (--tdlaa). Not the list's:
 	// under heavy white grain the proof changes its mind from picture to picture, and DLSS

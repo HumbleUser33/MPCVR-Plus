@@ -58,12 +58,15 @@ class CFrameMaker
 public:
 	static constexpr int kMaxMade = 10;      // pictures made between two drawn ones, at most: 24 fps on 240Hz, and a hiccup's
 	static constexpr float kWhiteNits = 203.0f;   // the SDR white an HDR picture is compared and made under
-	enum class Motion { None, Stage, OpticalFlow, EchoStorm, Vfg };
+	// StageMerged: the stage's two fields made one here, and Edge Aegis on it.
+	enum class Motion { None, Stage, OpticalFlow, EchoStorm, Vfg, StageMerged };
 	enum class Generator { EchoFG, Vfg };
 	// What EchoFG's pictures stand on (Settings_t::iMotionMade): Optical Flow as it comes, where
-	// it runs, EchoStorm's estimate where not; Optical Flow cleaned as DLSS SR has it; or
-	// EchoStorm's estimate always.
-	enum class Source { OpticalFlow, Cleaned, EchoStorm };
+	// it runs, EchoStorm's estimate where not; Optical Flow cleaned as DLSS SR has it; EchoStorm's
+	// estimate always; or Merged, Optical Flow cleaned with the camera model and given its raw vector
+	// a pixel at a time where that matches the picture before better, then Edge Aegis on it
+	// (CEdgeAegis::RunMerged).
+	enum class Source { OpticalFlow, Cleaned, EchoStorm, Merged };
 
 	~CFrameMaker() { Release(); }
 
@@ -75,7 +78,8 @@ public:
 	Source MotionSource() const { return m_source; }
 	// Edge Aegis (CEdgeAegis) on EchoStorm's vectors, where EchoStorm is the source asked for: the
 	// pair measured backward as well, and the forward vectors refined and filled against it; with
-	// bHalf, at half resolution on pictures more than 2560 wide.
+	// bHalf, at half resolution on pictures more than 2560 wide, there and on Source::Merged's
+	// field, which always has it.
 	void SetEdgeAegis(bool bOn, bool bHalf);
 	// What the last picture made stood on, for the statistics' Motion step, where it is not the
 	// renderer's stage: VFG's own, or what was measured on the pair. Empty for the stage's.
@@ -140,7 +144,11 @@ public:
 	// from Last to Before at the pictures' size (RG16F, pixels, current -> previous) when the
 	// caller has it; null, it is measured here on the pair, once. encoding: 0 SDR, 2 PQ.
 	// bTime: the GPU time of it measured, when no measurement is waiting to be read.
-	bool Make(ID3D11DeviceContext* pContext, float t, int index, ID3D11ShaderResourceView* pMotion, UINT encoding, bool bTime);
+	// With Source::Merged, pMotion is the camera field and pRaw the raw one, made one here once
+	// a pair, pBackward (Last's pixels from Before's) checking it where given; without pRaw,
+	// pMotion is taken as it is.
+	bool Make(ID3D11DeviceContext* pContext, float t, int index, ID3D11ShaderResourceView* pMotion, UINT encoding, bool bTime,
+		ID3D11ShaderResourceView* pRaw = nullptr, ID3D11ShaderResourceView* pBackward = nullptr);
 	Tex2D_t& Made(int index) { return m_madeByVfg[index] ? m_vfgOut[index] : m_made[index]; }
 	Motion LastMotion() const { return m_motion; }
 
@@ -208,6 +216,7 @@ private:
 	bool m_bEdgeAegis = false;   // asked for
 	bool m_bEdgeAegisHalf = true;
 	bool m_bPairAegis = false;   // and run on the pair measured here
+	uint64_t m_mergedPair = 0;   // the pair the stage's two fields were made one for (Source::Merged)
 	Source m_source = Source::OpticalFlow;
 	CMotionStage::FlowSettings m_pairFlow;
 	UINT m_echoScale = 0;

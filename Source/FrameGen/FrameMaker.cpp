@@ -139,18 +139,22 @@ void CFrameMaker::SetMotion(const Source source, const CMotionStage::FlowSetting
 	// Measured again at the next pair, by what is asked for now; Optical Flow made anew there
 	// when its settings changed.
 	m_measuredPair = 0;
+	m_mergedPair = 0;
 	m_pairMotion = Motion::None;
 	ForgetMotionTimes();
 }
 
 std::wstring CFrameMaker::MotionText() const
 {
+	const wchar_t* const aegis = m_bEdgeAegisHalf && Width() > 2560 ? L"Edge Aegis at half resolution" : L"Edge Aegis";
 	switch (m_shownMotion) {
 	case Motion::OpticalFlow: return std::format(L"{} on the pair, {}, for EchoFG", m_PairFlow.GetStatusLine(),
-		m_source != Source::Cleaned ? L"raw" : m_pairFlow.globalModel > 0 ? L"cleaned, camera model" : L"cleaned");
+		m_source == Source::Merged ? std::format(L"camera and raw, merged with {}", aegis)
+		: m_source != Source::Cleaned ? L"raw" : m_pairFlow.globalModel > 0 ? L"camera" : L"cleaned");
+	case Motion::StageMerged: return std::format(L"merged with {} for EchoFG", aegis);
 	case Motion::EchoStorm:   return std::format(L"EchoStorm {}x{} on the pair{}, for EchoFG",
 		m_EchoFlow.AnalysisWidth(), m_EchoFlow.AnalysisHeight(),
-		!m_bPairAegis ? L"" : m_bEdgeAegisHalf && Width() > 2560 ? L" and Edge Aegis at half resolution" : L" and Edge Aegis");
+		!m_bPairAegis ? std::wstring() : std::wstring(L" and ") + aegis);
 	case Motion::Vfg:         return m_vfgMode < CVfgGenerator::High ? std::format(L"NVIDIA VFG's own, on {} lines", VfgMotionLines())
 		: std::wstring(L"NVIDIA VFG's own");
 	default:                  return {};   // the stage's, which says so itself
@@ -309,6 +313,7 @@ void CFrameMaker::Reset()
 	m_bHaveLast = false;
 	m_bHaveBefore = false;
 	m_measuredPair = 0;
+	m_mergedPair = 0;
 	m_EchoFlow.Forget();
 	m_EchoBack.Forget();
 	m_PairFlow.Reset();
@@ -434,11 +439,13 @@ bool CFrameMaker::MeasurePair(ID3D11DeviceContext* pContext, const UINT encoding
 	if (!EnsurePairMotion(pContext)) {
 		return false;
 	}
+	m_bPairAegis = false;
 	if (m_source != Source::EchoStorm && m_PairFlow.HasFlow()) {
 		// From nothing: the picture before, then this one, and the vectors between them, raw
-		// or cleaned as asked.
+		// or cleaned as asked; merged, both, made one and through Edge Aegis.
 		m_PairFlow.Reset();
-		const bool bCleaned = m_source == Source::Cleaned;
+		const bool bMerged = m_source == Source::Merged;
+		const bool bCleaned = m_source == Source::Cleaned || bMerged;
 		CMotionStage::Work work;
 		work.bClean = bCleaned;
 		m_PairFlow.Measure(pContext, Before(), work);
@@ -450,6 +457,20 @@ bool CFrameMaker::MeasurePair(ID3D11DeviceContext* pContext, const UINT encoding
 		o.bShared = false;
 		if (m_PairFlow.Vectors(pContext, 0, o) && m_PairFlow.HaveMotion()) {
 			m_pairMotion = Motion::OpticalFlow;
+			if (bMerged && m_Aegis.Init(m_pDevice) && m_Aegis.Ensure(m_pDevice, Width(), Height())) {
+				CMotionStage::Output raw = o;
+				raw.kind = CMotionStage::Kind::Raw;
+				if (m_PairFlow.Vectors(pContext, 1, raw)) {
+					// And the raw ones the other way, the same measurement's, to check against.
+					CMotionStage::Output back = o;
+					back.kind = CMotionStage::Kind::RawBack;
+					ID3D11ShaderResourceView* pBack = m_pairFlow.bidirectional && m_PairFlow.Vectors(pContext, 2, back)
+						? m_PairFlow.VectorsView(2) : nullptr;
+					m_Aegis.RunMerged(pContext, Last(), Before(), m_PairFlow.VectorsView(0), m_PairFlow.VectorsView(1), pBack,
+						encoding, kWhiteNits, m_bEdgeAegisHalf && Width() > 2560);
+					m_bPairAegis = true;
+				}
+			}
 			return true;
 		}
 	}
@@ -462,7 +483,6 @@ bool CFrameMaker::MeasurePair(ID3D11DeviceContext* pContext, const UINT encoding
 		// Edge Aegis, where EchoStorm is the source asked for: the pair the other way round for the
 		// vectors to be checked against, then the two passes. Where it cannot be had, the vectors
 		// as they are.
-		m_bPairAegis = false;
 		if (m_bEdgeAegis && m_source == Source::EchoStorm
 				&& m_EchoBack.Init(m_pDevice) && m_EchoBack.Ensure(m_pDevice, Width(), Height())
 				&& m_Aegis.Init(m_pDevice) && m_Aegis.Ensure(m_pDevice, Width(), Height())) {
@@ -478,7 +498,7 @@ bool CFrameMaker::MeasurePair(ID3D11DeviceContext* pContext, const UINT encoding
 }
 
 bool CFrameMaker::Make(ID3D11DeviceContext* pContext, const float t, const int index, ID3D11ShaderResourceView* pMotion,
-	const UINT encoding, bool bTime)
+	const UINT encoding, bool bTime, ID3D11ShaderResourceView* pRaw, ID3D11ShaderResourceView* pBackward)
 {
 	if (!m_bReady || !HavePair() || index < 0 || index >= kMaxMade) {
 		return false;
@@ -509,7 +529,17 @@ bool CFrameMaker::Make(ID3D11DeviceContext* pContext, const float t, const int i
 	}
 	ID3D11ShaderResourceView* motion = pMotion;
 	bool bMeasured = false;
-	if (motion) {
+	if (motion && pRaw && m_source == Source::Merged && m_Aegis.Init(m_pDevice) && m_Aegis.Ensure(m_pDevice, Width(), Height())) {
+		// The stage's two fields made one, once a pair: every picture made of it stands on that.
+		if (m_mergedPair != m_pair) {
+			m_Aegis.RunMerged(pContext, Last(), Before(), pMotion, pRaw, pBackward, encoding, kWhiteNits,
+				m_bEdgeAegisHalf && Width() > 2560);
+			m_mergedPair = m_pair;
+			bMeasured = true;
+		}
+		m_motion = Motion::StageMerged;
+		motion = m_Aegis.MotionView();
+	} else if (motion) {
 		m_motion = Motion::Stage;
 	} else {
 		if (m_measuredPair != m_pair) {
@@ -517,7 +547,7 @@ bool CFrameMaker::Make(ID3D11DeviceContext* pContext, const float t, const int i
 			bMeasured = true;
 		}
 		m_motion = m_pairMotion;
-		motion = m_motion == Motion::OpticalFlow ? m_PairFlow.VectorsView(0)
+		motion = m_motion == Motion::OpticalFlow ? (m_bPairAegis ? m_Aegis.MotionView() : m_PairFlow.VectorsView(0))
 			: m_motion == Motion::EchoStorm ? (m_bPairAegis ? m_Aegis.MotionView() : m_EchoFlow.MotionView()) : nullptr;
 	}
 	// The motion measured on the pair and the picture made from it, timed apart: the statistics
@@ -532,7 +562,7 @@ bool CFrameMaker::Make(ID3D11DeviceContext* pContext, const float t, const int i
 		pContext->End(m_pTiming[2]);
 		pContext->End(m_pTiming[0]);
 		m_bTimingPending = true;
-		m_bTimedPair = bMeasured && (m_motion == Motion::OpticalFlow || m_motion == Motion::EchoStorm);
+		m_bTimedPair = bMeasured && (m_motion == Motion::OpticalFlow || m_motion == Motion::EchoStorm || m_motion == Motion::StageMerged);
 	}
 	return bMade;
 }
@@ -566,7 +596,8 @@ double CFrameMaker::MadeMs() const
 // not exactly the whole's, which is a median of sums.
 double CFrameMaker::PairMotionMs() const
 {
-	return m_shownMotion == Motion::OpticalFlow || m_shownMotion == Motion::EchoStorm ? Median(Part::Motion) : -1.0;
+	return m_shownMotion == Motion::OpticalFlow || m_shownMotion == Motion::EchoStorm || m_shownMotion == Motion::StageMerged
+		? Median(Part::Motion) : -1.0;
 }
 
 double CFrameMaker::SynthMs() const

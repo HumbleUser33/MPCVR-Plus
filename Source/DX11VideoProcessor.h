@@ -429,10 +429,10 @@ private:
 
 	// The motion of every picture, measured once on the first picture of the chain in RGB,
 	// before DLSS 5 NR and anything that enlarges it, for all that want it: DLSS 5 NR and
-	// its stabilizer, DLSS SR, the DLAA Picture cleaner (Source/Motion/MotionStage.h). Each
-	// takes it in a slot of its own, at its own size.
+	// its stabilizer, DLSS SR, the DLAA Picture cleaner, EchoFG (Source/Motion/MotionStage.h). Each
+	// takes it in a slot of its own, at its own size; EchoFG's Camera + raw in three.
 	CMotionStage m_MotionStage;
-	enum MotionSlot { kMotionNRRaw = 0, kMotionNRVectors = 1, kMotionSR = 2, kMotionMade = 3 };
+	enum MotionSlot { kMotionNRRaw = 0, kMotionNRVectors = 1, kMotionSR = 2, kMotionMade = 3, kMotionMadeRaw = 4, kMotionMadeBack = 5 };
 	bool m_bMotionNewPicture = false;   // the next Process sees a new picture, not a redraw
 	bool m_bMotionMeasured = false;     // the stage measured the picture at hand
 	bool m_bMotionCutTraced = false;    // and its cut went to the trace

@@ -278,8 +278,9 @@ enum : int {
 // (Settings_t::iMotionDlss): NVIDIA Optical Flow cleaned (each block drawn to the picture's
 // global motion within its noise, the moving ones steadied), or as it comes, or cleaned with
 // the global motion found on blurred frames as a camera moves -- a translation, a zoom and a
-// rotation (CDlssStabilizer::ForDlssCamera). The DLAA Picture cleaner takes the last always,
-// its kept vectors proved as well (ForDlaaCleaner). Appended only.
+// rotation (CDlssStabilizer::ForDlssCamera), the list's Camera. The DLAA Picture cleaner takes
+// the last always, its kept vectors proved as well (ForDlaaCleaner): "camera, strict" in the
+// statistics. Appended only.
 enum : int {
     MOTION_DLSS_Cleaned = 0,
     MOTION_DLSS_Raw,
@@ -290,13 +291,16 @@ enum : int {
 // (Settings_t::iMotionMade). Auto: Optical Flow as it comes where it runs, EchoStorm's own
 // estimate elsewhere -- the best measured on a film at every size (harness --tfgmotion
 // --fgvariants). NVIDIA VFG measures its own and takes none of these. Camera: Optical Flow
-// cleaned as MOTION_DLSS_Camera has it. Appended only.
+// cleaned as MOTION_DLSS_Camera has it. Merged, the list's Camera + raw: that, given Optical
+// Flow's raw vector a pixel at a time where it matches the picture before better, then Edge
+// Aegis checking it against the raw vectors backward (CEdgeAegis::RunMerged). Appended only.
 enum : int {
     MOTION_MADE_Auto = 0,
     MOTION_MADE_OpticalFlow,
     MOTION_MADE_Cleaned,
     MOTION_MADE_EchoStorm,
     MOTION_MADE_Camera,
+    MOTION_MADE_Merged,
     MOTION_MADE_COUNT
 };
 
@@ -501,8 +505,8 @@ struct Settings_t {
 	int  iFrameGenVfgQuality;
 
 	// Edge Aegis, Veyra's refinement of the vectors along the edges, on EchoStorm's vectors when
-	// EchoFG is told to stand on them (MOTION_MADE_EchoStorm); at half resolution on a picture more
-	// than 2560 wide with bMotionEdgeAegisHalf.
+	// EchoFG is told to stand on them (MOTION_MADE_EchoStorm), and always on MOTION_MADE_Merged's;
+	// at half resolution on a picture more than 2560 wide with bMotionEdgeAegisHalf, on either.
 	bool bMotionEdgeAegis;
 	bool bMotionEdgeAegisHalf;
 

@@ -232,6 +232,7 @@
 #define IDF_CS_11_EDGE_DOWN             2127
 #define IDF_CS_11_EDGE_VECDOWN          2128
 #define IDF_CS_11_EDGE_UP               2129
+#define IDF_CS_11_EDGE_MERGE            2130
 #define IDC_EDIT1                       1001
 #define IDC_EDIT2                       1002
 #define IDC_EDIT_DISPLAYMAX             1003

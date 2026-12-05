@@ -467,13 +467,15 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 	// cleaner always cleaned. EchoStorm is measured by the frame maker on its pair, not here.
 	const bool bMadeStage = bFG || (CadenceSlips() == CADENCE_SLIPS_OnCutOrMade && CadenceActive() && m_iMotionMade != MOTION_MADE_EchoStorm);
 	const bool bMadeCleaned = bMadeStage && (m_iMotionMade == MOTION_MADE_Cleaned || m_iMotionMade == MOTION_MADE_Camera);
+	// Camera + raw: the camera model's cleaned vectors, the raw ones and the raw ones backward (CadenceMake).
+	const bool bMadeMerged = bMadeStage && m_iMotionMade == MOTION_MADE_Merged;
 	const bool bDlssCleaned = m_iMotionDlss != MOTION_DLSS_Raw;
 	// The cleaned vectors' global motion refined on blurred frames as a camera moves: for the
 	// Picture cleaner always, and wherever a step that takes the cleaned vectors asks for it.
 	// The stage measures once for everyone, so every cleaned vector has it then, as with the
 	// cleaner every one has its proof (CDlssStabilizer::ForDlaaCleaner).
 	const bool bCamera = bDlaa || (bDlssCleaned && (bNR || bSR) && m_iMotionDlss == MOTION_DLSS_Camera)
-		|| (bMadeCleaned && m_iMotionMade == MOTION_MADE_Camera);
+		|| (bMadeCleaned && m_iMotionMade == MOTION_MADE_Camera) || bMadeMerged;
 
 	const UINT w = (UINT)rect.Width(), h = (UINT)rect.Height();
 	// DLSS SR's flow frame, its box reaching a pixel past its own, when DLSS SR or the
@@ -510,15 +512,18 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 		if (bDlaa) {
 			add(cleaned, L"the DLAA cleaner");
 		}
-		if (bMadeStage) {
+		if (bMadeStage && !bMadeMerged) {
 			add(bMadeCleaned ? cleaned : raw, L"EchoFG");
 		}
 		std::wstring text = m_MotionStage.GetStatusLine();
 		if (!cleaned.empty()) {
-			text += (bDlaa ? L": cleaned, camera model, proved, for " : bCamera ? L": cleaned, camera model, for " : L": cleaned for ") + cleaned;
+			text += (bDlaa ? L": camera, strict, for " : bCamera ? L": camera for " : L": cleaned for ") + cleaned;
 		}
 		if (!raw.empty()) {
 			text += (cleaned.empty() ? L": raw for " : L"; raw for ") + raw;
+		}
+		if (bMadeMerged) {
+			text += (cleaned.empty() && raw.empty() ? L": " : L"; ") + std::wstring(L"camera and raw for EchoFG");
 		}
 		if (text != m_strMotion) {
 			m_strMotion = text;
@@ -540,7 +545,7 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 	}
 
 	CMotionStage::Work work;
-	work.bClean = (bDlssCleaned && (bNR || bSR)) || bDlaa || bMadeCleaned;   // the global motion and the blocks, for whoever takes them
+	work.bClean = (bDlssCleaned && (bNR || bSR)) || bDlaa || bMadeCleaned || bMadeMerged;   // the global motion and the blocks, for whoever takes them
 	work.bCut = bSR || bDlaa || FgEvery() > 0 || CadenceActive();
 	m_DlssStageTimes.Begin(m_pDeviceContext, CGpuStageTimes::Motion);
 	m_MotionStage.Measure(m_pDeviceContext, pView, work, ++m_cutCounter);

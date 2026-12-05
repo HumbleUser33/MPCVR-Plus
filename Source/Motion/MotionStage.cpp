@@ -379,6 +379,8 @@ void CMotionStage::Release()
 	m_BaseRawConfidence = Target{};
 	m_BaseCleaned[0] = Target{};
 	m_BaseCleaned[1] = Target{};
+	m_BaseRawBack = Target{};
+	m_BaseRawBackConfidence = Target{};
 	std::fill(std::begin(m_baseDrawnFor), std::end(m_baseDrawnFor), 0);
 	m_pDevice.Release();
 	m_pInputLayout   = nullptr;
@@ -666,7 +668,7 @@ HRESULT CMotionStage::EnsureSlot(Slot& slot, const Output& output)
 	if (SUCCEEDED(hr)) {
 		hr = m_pDevice->CreateRenderTargetView(slot.tex.pTexture, nullptr, &slot.pTarget);
 	}
-	if (SUCCEEDED(hr) && output.kind == Kind::Raw) {
+	if (SUCCEEDED(hr) && (output.kind == Kind::Raw || output.kind == Kind::RawBack)) {
 		hr = CPassTarget::Create(m_pDevice, output.width, output.height, DXGI_FORMAT_R8_UNORM, slot.confidence);
 	}
 	if (FAILED(hr)) {
@@ -698,6 +700,13 @@ HRESULT CMotionStage::EnsureBase(const Kind kind, const bool bCut)
 				hr = CPassTarget::Create(m_pDevice, m_width, m_height, DXGI_FORMAT_R8_UNORM, m_BaseRawConfidence);
 			}
 		}
+	} else if (kind == Kind::RawBack) {
+		if (!m_BaseRawBack.pTexture) {
+			hr = CPassTarget::Create(m_pDevice, m_width, m_height, DXGI_FORMAT_R16G16_FLOAT, m_BaseRawBack);
+			if (SUCCEEDED(hr)) {
+				hr = CPassTarget::Create(m_pDevice, m_width, m_height, DXGI_FORMAT_R8_UNORM, m_BaseRawBackConfidence);
+			}
+		}
 	} else if (!m_BaseCleaned[bCut ? 1 : 0].pTexture) {
 		hr = CPassTarget::Create(m_pDevice, m_width, m_height, DXGI_FORMAT_R16G16_FLOAT, m_BaseCleaned[bCut ? 1 : 0]);
 	}
@@ -708,16 +717,22 @@ HRESULT CMotionStage::EnsureBase(const Kind kind, const bool bCut)
 }
 
 void CMotionStage::DrawRaw(ID3D11DeviceContext* pContext, ID3D11RenderTargetView* pMotion, ID3D11RenderTargetView* pConfidence,
-	const UINT w, const UINT h)
+	const UINT w, const UINT h, const bool bBackward)
 {
-	// The raw motion and the trust in it (PASS 1).
+	// The raw motion and the trust in it (PASS 1); backward, the same pass on the engine's two
+	// flows the other way round, each checked against the other as before.
 	const float motionConstants[12] = {
 		(float)w / m_Flow.Width(), (float)h / m_Flow.Height(), (float)m_Flow.GridSize(), kConsistency,
 		(float)m_Flow.Width(), (float)m_Flow.Height(), kCostLow, kCostHigh,
 		m_Flow.Bidirectional() ? 1.0f : 0.0f, m_Flow.HasCost() ? 1.0f : 0.0f, 0, 0
 	};
-	Draw(pContext, m_pPSFlowMotion, { pMotion, pConfidence }, w, h,
-		{ m_Flow.ForwardFlow(), m_Flow.BackwardFlow(), m_Flow.ForwardCost() }, motionConstants, std::size(motionConstants));
+	if (bBackward) {
+		Draw(pContext, m_pPSFlowMotion, { pMotion, pConfidence }, w, h,
+			{ m_Flow.BackwardFlow(), m_Flow.ForwardFlow(), m_Flow.BackwardCost() }, motionConstants, std::size(motionConstants));
+	} else {
+		Draw(pContext, m_pPSFlowMotion, { pMotion, pConfidence }, w, h,
+			{ m_Flow.ForwardFlow(), m_Flow.BackwardFlow(), m_Flow.ForwardCost() }, motionConstants, std::size(motionConstants));
+	}
 }
 
 void CMotionStage::DrawCleaned(ID3D11DeviceContext* pContext, ID3D11RenderTargetView* pMotion, const UINT w, const UINT h, const bool bCut)
@@ -735,15 +750,18 @@ void CMotionStage::DrawCleaned(ID3D11DeviceContext* pContext, ID3D11RenderTarget
 void CMotionStage::DrawView(ID3D11DeviceContext* pContext, Slot& slot)
 {
 	const Output& o = slot.output;
-	const bool bRaw = o.kind == Kind::Raw;
-	const int base = bRaw ? 0 : (o.bCut ? 2 : 1);
+	const bool bBack = o.kind == Kind::RawBack;
+	const bool bRaw = o.kind == Kind::Raw || bBack;
+	const int base = bBack ? 3 : bRaw ? 0 : (o.bCut ? 2 : 1);
 	if (FAILED(EnsureBase(o.kind, o.bCut))) {
 		return;
 	}
+	Target& raw = bBack ? m_BaseRawBack : m_BaseRaw;
+	Target& rawConfidence = bBack ? m_BaseRawBackConfidence : m_BaseRawConfidence;
 	// The stage's own size first, once a picture whoever asks for it.
 	if (m_baseDrawnFor[base] != m_pictures) {
 		if (bRaw) {
-			DrawRaw(pContext, m_BaseRaw.pRenderTarget, m_BaseRawConfidence.pRenderTarget, m_width, m_height);
+			DrawRaw(pContext, raw.pRenderTarget, rawConfidence.pRenderTarget, m_width, m_height, bBack);
 		} else {
 			DrawCleaned(pContext, m_BaseCleaned[o.bCut ? 1 : 0].pRenderTarget, m_width, m_height, o.bCut);
 		}
@@ -763,7 +781,7 @@ void CMotionStage::DrawView(ID3D11DeviceContext* pContext, Slot& slot)
 		return;
 	}
 	// On a cut, out of the picture, twice its size away, wherever a pixel is.
-	const bool bCut = o.bCut && m_pCutStateView;
+	const bool bCut = o.bCut && !bBack && m_pCutStateView;
 	const float constants[16] = {
 		m[0], m[1], m[2], 0,
 		m[3], m[4], m[5], bRaw ? 1.0f : 0.0f,
@@ -773,7 +791,7 @@ void CMotionStage::DrawView(ID3D11DeviceContext* pContext, Slot& slot)
 	ID3D11ShaderResourceView* pCut = bCut ? m_pCutStateView.p : nullptr;
 	if (bRaw) {
 		Draw(pContext, m_pPSView, { slot.pTarget, slot.confidence.pRenderTarget }, o.width, o.height,
-			{ m_BaseRaw.pShaderResource, m_BaseRawConfidence.pShaderResource, pCut }, constants, std::size(constants));
+			{ raw.pShaderResource, rawConfidence.pShaderResource, pCut }, constants, std::size(constants));
 	} else {
 		Draw(pContext, m_pPSView, { slot.pTarget }, o.width, o.height,
 			{ m_BaseCleaned[o.bCut ? 1 : 0].pShaderResource, nullptr, pCut }, constants, std::size(constants));
@@ -797,12 +815,13 @@ ID3D11Texture2D* CMotionStage::Vectors(ID3D11DeviceContext* pContext, const int 
 		return nullptr;
 	}
 	if (s.drawnFor != m_pictures && m_pictures) {
-		const bool bCleanable = m_bCleaned || output.kind == Kind::Raw;
+		const bool bBack = output.kind == Kind::RawBack;
+		const bool bCleanable = output.kind == Kind::Raw ? true : bBack ? m_Flow.Bidirectional() : m_bCleaned;
 		if (m_bHaveMotion && bCleanable) {
 			if (output.place.bMapped || (output.kind == Kind::Raw && output.bCut)) {
 				DrawView(pContext, s);
-			} else if (output.kind == Kind::Raw) {
-				DrawRaw(pContext, s.pTarget, s.confidence.pRenderTarget, output.width, output.height);
+			} else if (output.kind == Kind::Raw || bBack) {
+				DrawRaw(pContext, s.pTarget, s.confidence.pRenderTarget, output.width, output.height, bBack);
 			} else {
 				DrawCleaned(pContext, s.pTarget, output.width, output.height, output.bCut);
 			}

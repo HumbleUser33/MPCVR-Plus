@@ -183,14 +183,19 @@ bool ReadField(ID3D11Device* dev, ID3D11DeviceContext* ctx, ID3D11Texture2D* tex
 // on); the proved field through Edge Aegis's passes, its backward field from a session of its
 // own as R/F's are; and the proved field given the raw vectors or EchoStorm's a pixel at a
 // time where they match the picture before better (the Combine pass, the proved field first):
-// the camera for the background, the raw measure where something moves on its own.
+// the camera for the background, the raw measure where something moves on its own. And, for
+// the filter's choice (--fgcombine), that last one through Edge Aegis with no backward field,
+// and the camera model's field unproved given the raw vectors the same way. Last, what the filter
+// runs for EchoFG's Camera + raw: its own motion stage, the camera field, the raw one and the raw
+// one backward out of one measurement, and CEdgeAegis::RunMerged on them -- checked against this
+// file's Combine and R/F passes on the same three fields, to the bit.
 enum FgSource { SrcRaw, SrcSR, SrcNR, SrcEcho, SrcCombined, SrcRawRF, SrcSRRF, SrcEchoRF, SrcEchoPair, SrcEchoPairEA, SrcEchoPairEAHalf,
-	SrcEchoS1, SrcEchoS2, SrcEchoS4, SrcCam, SrcProof, SrcProofRF, SrcProofRaw, SrcProofRawRF, SrcProofEcho, SrcZero, SrcCount };
+	SrcEchoS1, SrcEchoS2, SrcEchoS4, SrcCam, SrcProof, SrcProofRF, SrcProofRaw, SrcProofRawRF, SrcProofEcho, SrcProofRawRF1, SrcCamRaw, SrcCamRawRF, SrcFilterMerged, SrcFilterMergedHalf, SrcZero, SrcCount };
 const char* const kFgSourceNames[SrcCount] = {
 	"OF raw", "OF cleaned, SR", "OF cleaned, NR 2/3", "EchoStorm", "Combined", "OF raw + R/F", "OF SR + R/F", "EchoStorm + R/F",
 	"EchoStorm, the pair", "EchoStorm pair + EA", "pair + EA at half", "pair, EchoStorm 1/1", "pair, EchoStorm 1/2", "pair, EchoStorm 1/4",
 	"OF cleaned, camera", "OF camera, proved", "OF proved + R/F", "proved | raw", "proved | raw + R/F", "proved | EchoStorm",
-	"zero",
+	"proved|raw R/F 1-way", "camera | raw", "camera | raw + R/F", "filter: camera + raw", "the same, EA at half", "zero",
 };
 constexpr UINT kFgEchoScales[3] = { 1, 2, 4 };   // SrcEchoS1, S2, S4: the analysis scales the slider gives EchoStorm
 
@@ -208,8 +213,14 @@ struct CFgSources {
 	CEdgeAegis aegis, aegisSame;       // the filter's Edge Aegis on those; and on the R/F rows' own fields
 	CEdgeAegis aegisHalf;              // and at half resolution
 	int aegisChecked = 0, aegisDiffering = 0;
-	FgField combined, refined, rf[5], zero, lumaCur, lumaPrev;
+	FgField combined, refined, rf[7], zero, lumaCur, lumaPrev;
 	FgField proofRaw, proofEcho;       // the proved field with the raw one, with EchoStorm's
+	FgField camRaw;                    // the camera model's with the raw one
+	CMotionStage filterStage;          // the filter's Camera + raw: one measurement, three fields
+	CEdgeAegis filterMerge;            // and the filter's merge and Edge Aegis on them
+	CEdgeAegis filterMergeHalf;        // the same, Edge Aegis at half resolution, as the filter has it at 4K
+	FgField filterCombined, filterRF;  // the same by this file's passes
+	int mergeChecked = 0, mergeDiffering = 0;
 	UINT W = 0, H = 0, encoding = 0;
 	bool bFlow = false;
 	std::map<ID3D11Texture2D*, CComPtr<ID3D11ShaderResourceView>> views;
@@ -230,7 +241,16 @@ struct CFgSources {
 			error = "the Optical Flow sessions";
 			return false;
 		}
-		bFlow = raw.HasFlow() && sr.HasFlow() && nr.HasFlow();
+		// As the renderer measures for EchoFG alone (MeasureMotion): the camera model's settings, the
+		// flow frame unblurred, about 540 lines.
+		CMotionStage::FlowSettings filterFlow = CDlssStabilizer::ForDlssCamera();
+		filterFlow.flowBlur = 0;
+		if (FAILED(filterStage.Create(dev, ctx, W, H, sp.InputLayout(), sp.VertexShader(), sp.SamplerPoint(), sp.SamplerLinear(),
+				filterFlow))) {
+			error = "the filter's motion stage";
+			return false;
+		}
+		bFlow = raw.HasFlow() && sr.HasFlow() && nr.HasFlow() && filterStage.HasFlow();
 		if (!echo.Init(dev) || !echo.Ensure(dev, W, H) || !echoBack.Init(dev) || !echoBack.Ensure(dev, W, H)
 				|| !pairForward.Init(dev) || !pairForward.Ensure(dev, W, H) || !pairBack.Init(dev) || !pairBack.Ensure(dev, W, H)) {
 			error = "EchoStorm: " + std::string(CW2A(echo.Status().c_str()));
@@ -244,14 +264,16 @@ struct CFgSources {
 			}
 		}
 		if (!aegis.Init(dev) || !aegis.Ensure(dev, W, H) || !aegisSame.Init(dev) || !aegisSame.Ensure(dev, W, H)
-				|| !aegisHalf.Init(dev) || !aegisHalf.Ensure(dev, W, H)) {
+				|| !aegisHalf.Init(dev) || !aegisHalf.Ensure(dev, W, H) || !filterMerge.Init(dev) || !filterMerge.Ensure(dev, W, H)
+			|| !filterMergeHalf.Init(dev) || !filterMergeHalf.Ensure(dev, W, H)) {
 			error = "Edge Aegis: " + std::string(CW2A(aegis.Status().c_str()));
 			return false;
 		}
 		bool ok = combined.Create(dev, W, H, DXGI_FORMAT_R16G16_FLOAT) && refined.Create(dev, W, H, DXGI_FORMAT_R16G16B16A16_FLOAT)
 			&& zero.Create(dev, W, H, DXGI_FORMAT_R16G16_FLOAT) && lumaCur.Create(dev, W, H, DXGI_FORMAT_R32_FLOAT)
 			&& lumaPrev.Create(dev, W, H, DXGI_FORMAT_R32_FLOAT) && proofRaw.Create(dev, W, H, DXGI_FORMAT_R16G16_FLOAT)
-			&& proofEcho.Create(dev, W, H, DXGI_FORMAT_R16G16_FLOAT);
+			&& proofEcho.Create(dev, W, H, DXGI_FORMAT_R16G16_FLOAT) && camRaw.Create(dev, W, H, DXGI_FORMAT_R16G16_FLOAT)
+			&& filterCombined.Create(dev, W, H, DXGI_FORMAT_R16G16_FLOAT) && filterRF.Create(dev, W, H, DXGI_FORMAT_R16G16_FLOAT);
 		for (FgField& f : rf) {
 			ok = ok && f.Create(dev, W, H, DXGI_FORMAT_R16G16_FLOAT);
 		}
@@ -271,6 +293,7 @@ struct CFgSources {
 		nr.Reset();
 		cam.Reset();
 		proof.Reset();
+		filterStage.Reset();
 		echo.Forget();
 	}
 
@@ -307,6 +330,11 @@ struct CFgSources {
 		case SrcProofRaw: return bFlow ? proofRaw.tex.p : nullptr;
 		case SrcProofRawRF: return bFlow ? rf[4].tex.p : nullptr;
 		case SrcProofEcho: return bFlow ? proofEcho.tex.p : nullptr;
+		case SrcProofRawRF1: return bFlow ? rf[5].tex.p : nullptr;
+		case SrcCamRaw: return bFlow ? camRaw.tex.p : nullptr;
+		case SrcCamRawRF: return bFlow ? rf[6].tex.p : nullptr;
+		case SrcFilterMerged: return bFlow ? filterMerge.Motion() : nullptr;
+		case SrcFilterMergedHalf: return bFlow ? filterMergeHalf.Motion() : nullptr;
 		default: return zero.tex;
 		}
 	}
@@ -332,6 +360,8 @@ struct CFgSources {
 		ID3D11ShaderResourceView* proved = View(dev, proof.GetMotionVectors());
 		fp.Run(ctx, CFgPasses::Combine, { cur, prev, proved, View(dev, raw.GetMotionVectors()) }, proofRaw.uav, 0, Constants());
 		fp.Run(ctx, CFgPasses::Combine, { cur, prev, proved, echo.MotionView() }, proofEcho.uav, 0, Constants());
+		fp.Run(ctx, CFgPasses::Combine, { cur, prev, View(dev, cam.GetMotionVectors()), View(dev, raw.GetMotionVectors()) },
+			camRaw.uav, 0, Constants());
 	}
 
 	void RefineFill(ID3D11DeviceContext* ctx, CFgPasses& fp, ID3D11ShaderResourceView* cur, ID3D11ShaderResourceView* prev,
@@ -353,6 +383,10 @@ struct CFgSources {
 			nr.PrepareMotion(ctx, cur);
 			cam.PrepareMotion(ctx, cur);
 			proof.PrepareMotion(ctx, cur);
+			CMotionStage::Work work;
+			work.bClean = true;
+			work.bCut = true;
+			filterStage.Measure(ctx, cur, work);
 		}
 		echo.Measure(ctx, cur, prev, encoding, 203.0f);
 		if (!prev) {
@@ -370,6 +404,9 @@ struct CFgSources {
 			RefineFill(ctx, fp, cur, prev, View(dev, sr.GetMotionVectors()), View(dev, srBack.GetMotionVectors()), rf[1]);
 			RefineFill(ctx, fp, cur, prev, View(dev, proof.GetMotionVectors()), View(dev, proofBack.GetMotionVectors()), rf[3]);
 			RefineFill(ctx, fp, cur, prev, proofRaw.srv, View(dev, rawBack.GetMotionVectors()), rf[4]);
+			RefineFill(ctx, fp, cur, prev, proofRaw.srv, nullptr, rf[5]);
+			RefineFill(ctx, fp, cur, prev, camRaw.srv, View(dev, rawBack.GetMotionVectors()), rf[6]);
+			MeasureFilterMerged(dev, ctx, fp, cur, prev);
 		}
 		// The pair the other way round, from nothing: the picture now's pyramid first, which the
 		// picture before is compared with. Measured without it until 2 December 2026, the backward
@@ -385,6 +422,44 @@ struct CFgSources {
 		if (ReadTexture(dev, ctx, rf[2].tex, 4, a) && ReadTexture(dev, ctx, aegisSame.Motion(), 4, b)) {
 			aegisChecked++;
 			aegisDiffering += a != b ? 1 : 0;
+		}
+	}
+
+	// The filter's Camera + raw, as CadenceMake and CFrameMaker::Make run it, and this file's passes on
+	// the same three fields: the same to the bit.
+	bool FilterMerged(ID3D11DeviceContext* ctx, ID3D11ShaderResourceView* cur, ID3D11ShaderResourceView* prev, bool bHalf = false)
+	{
+		CMotionStage::Output o;
+		o.kind = CMotionStage::Kind::Cleaned;
+		o.width = W;
+		o.height = H;
+		o.bShared = false;
+		CMotionStage::Output r = o, b = o;
+		r.kind = CMotionStage::Kind::Raw;
+		b.kind = CMotionStage::Kind::RawBack;
+		if (!filterStage.Vectors(ctx, 0, o) || !filterStage.Vectors(ctx, 1, r) || !filterStage.Vectors(ctx, 2, b)) {
+			return false;
+		}
+		filterMerge.RunMerged(ctx, cur, prev, filterStage.VectorsView(0), filterStage.VectorsView(1), filterStage.VectorsView(2),
+			encoding, 203.0f, bHalf);
+		return true;
+	}
+
+	void MeasureFilterMerged(ID3D11Device* dev, ID3D11DeviceContext* ctx, CFgPasses& fp, ID3D11ShaderResourceView* cur, ID3D11ShaderResourceView* prev)
+	{
+		if (!FilterMerged(ctx, cur, prev)) {
+			return;
+		}
+		ID3D11ShaderResourceView* const camera = filterStage.VectorsView(0);
+		ID3D11ShaderResourceView* const rawField = filterStage.VectorsView(1);
+		ID3D11ShaderResourceView* const back = filterStage.VectorsView(2);
+		filterMergeHalf.RunMerged(ctx, cur, prev, camera, rawField, back, encoding, 203.0f, true);
+		fp.Run(ctx, CFgPasses::Combine, { cur, prev, camera, rawField }, filterCombined.uav, 0, Constants());
+		RefineFill(ctx, fp, cur, prev, filterCombined.srv, back, filterRF);
+		std::vector<uint8_t> a, c;
+		if (ReadTexture(dev, ctx, filterRF.tex, 4, a) && ReadTexture(dev, ctx, filterMerge.Motion(), 4, c)) {
+			mergeChecked++;
+			mergeDiffering += a != c ? 1 : 0;
 		}
 	}
 
@@ -780,8 +855,12 @@ bool RunFgScenes(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFactory
 					fp.Run(ctx, CFgPasses::Combine, { pic[turn], pic[1 - turn], src.View(dev, src.proof.GetMotionVectors()),
 						src.View(dev, src.raw.GetMotionVectors()) }, src.proofRaw.uav, 0, src.Constants());
 				});
-				sum.ms[SrcProofEcho] = sum.ms[SrcProofRaw];
-				sum.ms[SrcProofRF] = sum.ms[SrcProofRawRF] = sum.ms[SrcSRRF];
+				sum.ms[SrcProofEcho] = sum.ms[SrcCamRaw] = sum.ms[SrcProofRaw];
+				sum.ms[SrcProofRF] = sum.ms[SrcProofRawRF] = sum.ms[SrcCamRawRF] = sum.ms[SrcSRRF];
+				sum.ms[SrcProofRawRF1] = GpuMs(dev, ctx, 20, [&] {
+					turn ^= 1;
+					src.RefineFill(ctx, fp, pic[turn], pic[1 - turn], src.proofRaw.srv, nullptr, src.rf[5]);
+				});
 			}
 			sum.ms[SrcEcho] = GpuMs(dev, ctx, 20, [&] { turn ^= 1; src.echo.Measure(ctx, pic[turn], pic[1 - turn], cfg.encoding, 203.0f); });
 			sum.ms[SrcEchoRF] = sum.ms[SrcSRRF];
@@ -821,8 +900,10 @@ void FgSummaryLines(const FgConfig& cfg, const FgSummary& sum)
 		switch (k) {
 		case SrcCombined: Out("+%.2f ms (OF cleaned and EchoStorm, then this pass)\n", sum.ms[k]); break;
 		case SrcProofRaw: Out("+%.2f ms (OF proved and raw, then this pass)\n", sum.ms[k]); break;
+		case SrcCamRaw: Out("+%.2f ms (OF camera and raw, then this pass)\n", sum.ms[k]); break;
+		case SrcProofRawRF1: Out("+%.2f ms (the two passes, no backward field)\n", sum.ms[k]); break;
 		case SrcProofEcho: Out("+%.2f ms (OF proved and EchoStorm, then this pass)\n", sum.ms[k]); break;
-		case SrcRawRF: case SrcSRRF: case SrcProofRF: case SrcProofRawRF:
+		case SrcRawRF: case SrcSRRF: case SrcProofRF: case SrcProofRawRF: case SrcCamRawRF:
 			Out("+%.2f ms (the two passes; the backward field comes with the flow)\n", sum.ms[k]);
 			break;
 		case SrcEchoRF: Out("+%.2f ms (the two passes) + EchoStorm once more, backward\n", sum.ms[k]); break;
@@ -1035,6 +1116,35 @@ bool RunFgFilm(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFactory* 
 			}
 		}
 	}
+	// What the filter's Camera + raw costs a pair, on the last two pictures in turn: Optical Flow both
+	// ways and the camera field, the three fields drawn, the merge and Edge Aegis; and the last two
+	// alone (a field is drawn once a picture), at the picture's size and at half of it. Optical Flow
+	// alone as this file's raw row has it, for scale.
+	double filterMs = -1, filterHalfMs = -1, mergeMs = -1, mergeHalfMs = -1, rawMs = -1;
+	if (std::find(which.begin(), which.end(), SrcFilterMerged) != which.end()) {
+		Check(src.mergeChecked > 0 && src.mergeDiffering == 0, std::format("Camera + raw, the filter's merge and Edge Aegis, as this file's "
+			"Combine and R/F passes on the same fields: {} pictures of {} differ", src.mergeDiffering, src.mergeChecked).c_str());
+		if (src.bFlow) {
+			int turn = 0;
+			ID3D11ShaderResourceView* const pic[2] = { frames[0].pShaderResource, frames[1].pShaderResource };
+			CMotionStage::Work work;
+			work.bClean = true;
+			work.bCut = true;
+			filterMs = GpuMs(dev, ctx, 20, [&] {
+				turn ^= 1;
+				src.filterStage.Measure(ctx, pic[turn], work);
+				src.FilterMerged(ctx, pic[turn], pic[1 - turn]);
+			});
+			filterHalfMs = GpuMs(dev, ctx, 20, [&] {
+				turn ^= 1;
+				src.filterStage.Measure(ctx, pic[turn], work);
+				src.FilterMerged(ctx, pic[turn], pic[1 - turn], true);
+			});
+			mergeMs = GpuMs(dev, ctx, 20, [&] { turn ^= 1; src.FilterMerged(ctx, pic[turn], pic[1 - turn]); });
+			mergeHalfMs = GpuMs(dev, ctx, 20, [&] { turn ^= 1; src.FilterMerged(ctx, pic[turn], pic[1 - turn], true); });
+			rawMs = GpuMs(dev, ctx, 20, [&] { src.raw.PrepareMotion(ctx, pic[turn ^= 1]); });
+		}
+	}
 	Out("\n  The film at %dx%d, one picture in %d played%s: %zu stretches, %d pairs (and %d a cut lies between, apart);\n"
 		"  luma and colour PSNR of the picture EchoFG makes from each source's vectors against the one truly there%s,\n"
 		"  over the whole picture, along its edges (%d px) and inside them%s\n", W, H, step,
@@ -1066,13 +1176,17 @@ bool RunFgFilm(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFactory* 
 		}
 	}
 	row("plain blend", blend, false);
+	if (filterMs >= 0) {
+		Out("  GPU time a pair: the filter's Camera + raw %.2f ms, of which the merge and Edge Aegis %.2f; with Edge Aegis\n"
+			"  at half resolution %.2f, of which %.2f; Optical Flow raw alone %.2f\n", filterMs, mergeMs, filterHalfMs, mergeHalfMs, rawMs);
+	}
 	return true;
 }
 
 } // namespace
 
 static int RunFgMotion(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool bFilmOnly, bool bScenesOnly, bool bEdgeAegisOnly,
-	bool bEchoScaleOnly, bool bCameraOnly, bool bGrainOnly)
+	bool bEchoScaleOnly, bool bCameraOnly, bool bGrainOnly, bool bCombineOnly)
 {
 	Head("The motion frame generation is given: every source against the truth, and where it is measured");
 	g_report = _wfopen(L"temporal_results_fgmotion.txt", L"w");
@@ -1100,7 +1214,17 @@ static int RunFgMotion(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool bFilmOn
 			FgSummaryLines(configs[c], sums[c]);
 		}
 	}
-	if (!rc && bCameraOnly) {
+	if (!rc && bCombineOnly) {
+		// --fgcombine: the proved field given the raw vectors where they match better, through Edge
+		// Aegis with the backward field and without; the camera model's unproved the same way. What
+		// the filter's choice of EchoFG's motion is made on: clean at 1080p, heavy grain at 1080p and 4K.
+		const std::vector<FgSource> combos = { SrcRaw, SrcCam, SrcProof, SrcProofRaw, SrcProofRawRF, SrcProofRawRF1, SrcCamRaw,
+			SrcCamRawRF, SrcFilterMerged, SrcFilterMergedHalf, SrcZero };
+		const FgGrain grainHeavy = { "heavy film grain", 0.018f, 1.1f };
+		rc = (RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 2, combos, true)
+			&& RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 2, combos, true, grainHeavy)
+			&& RunFgFilm(dev, ctx, factory, sp, fp, 3840, 2160, 2, combos, true, grainHeavy)) ? 0 : 1;
+	} else if (!rc && bCameraOnly) {
 		// --fgcamera: the camera model's vectors, proved or not, through Edge Aegis and given the raw
 		// measure where something moves, against what EchoFG stands on today; in the filter's cells.
 		const std::vector<FgSource> cams = { SrcRaw, SrcSR, SrcCam, SrcProof, SrcRawRF, SrcProofRF, SrcProofRaw, SrcProofRawRF,

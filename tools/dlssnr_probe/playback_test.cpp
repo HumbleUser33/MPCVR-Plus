@@ -164,7 +164,7 @@ static int g_filmFrameGenTargetTo = -1; // --fgtargetto N: and changed to N thre
 static int g_filmFrameGenTo = -1;       // --framegento N: or the frame generation itself
 static int g_filmVfgQuality = -1; // --vfgquality 0..2: NVIDIA VFG's model (FRAMEGEN_VFG_*)
 static int g_filmMotionDlss = -1; // --motiondlss 0|1: the vectors DLSS is given (MOTION_DLSS_*)
-static int g_filmMotionMade = -1; // --motionmade 0..3: what EchoFG's pictures stand on (MOTION_MADE_*)
+static int g_filmMotionMade = -1; // --motionmade 0..5: what EchoFG's pictures stand on (MOTION_MADE_*)
 static int g_filmEdgeAegis = -1;  // --edgeaegis 0|1|2: Edge Aegis on EchoStorm's vectors; 2, at half resolution on 4K pictures
 static int g_filmFlowDivider = -1; // --flowdivider 0..5: Optical Flow's resolution (DLSSNR_FLOW_*)
 static int g_filmNRStab = -1;      // --nrstab 0..100: DLSS 5 NR's stabilizer; at 0 the network keeps its vectors
@@ -2032,9 +2032,14 @@ static int ShowGreying()
 						Settings_t aegis = plain;
 						aegis.bMotionEdgeAegis = true;
 						const Greying a = GreyingFor(aegis, true, true, false);
+						// Camera + raw always has Edge Aegis: its box greyed, the half resolution live.
+						Settings_t merged = plain;
+						merged.iMotionMade = MOTION_MADE_Merged;
+						const Greying m = GreyingFor(merged, true, true, false);
 						const bool bWrong = g.bMotionDlss != bDlss || g.bMotionMade != bMade
 							|| g.bMotionResolution != (bDlss || bMade || bVfg) || g.bMotionEdgeAegis || p.bMotionEdgeAegis != bMade
-							|| p.bMotionEdgeAegisHalf || a.bMotionEdgeAegisHalf != bMade || !bOthersKept;
+							|| p.bMotionEdgeAegisHalf || a.bMotionEdgeAegisHalf != bMade
+							|| m.bMotionEdgeAegis || m.bMotionEdgeAegisHalf != bMade || !bOthersKept;
 						wrongMotion += bWrong;
 						if (bWrong || (bD3D11 && bAhead)) {
 							printf("%-6s %-6s %-6s %-9s %-8s %-8s %-8s %-11s %-10s %-6s%s\n", bD3D11 ? "yes" : "no",
@@ -2051,11 +2056,12 @@ static int ShowGreying()
 	}
 	printf("\n%s\n", wrongMotion
 		? "The vectors DLSS is given have to be live with a DLSS step, EchoFG's where EchoFG may make pictures,\n"
-		  "the resolution with either or VFG, Edge Aegis with EchoFG's on EchoStorm, and nothing else on the\n"
-		  "page may move with them."
+		  "the resolution with either or VFG, Edge Aegis with EchoFG's on EchoStorm, its half resolution\n"
+		  "there and on Camera + raw, which greys the box, and nothing else on the page may move with them."
 		: "The vectors DLSS is given are live with a DLSS step, EchoFG's where EchoFG may make pictures, the\n"
-		  "resolution with either or VFG, Edge Aegis with EchoFG's on EchoStorm (shown as it is then), and\n"
-		  "nothing else on the page moves with them (the rows with Direct3D 11 and render ahead shown).");
+		  "resolution with either or VFG, Edge Aegis with EchoFG's on EchoStorm (shown as it is then), its\n"
+		  "half resolution there and on Camera + raw, which greys the box, and nothing else on the page\n"
+		  "moves with them (the rows with Direct3D 11 and render ahead shown).");
 	wrong += wrongMotion;
 	printf("%d failure(s)\n", wrong);
 	return wrong ? 1 : 0;

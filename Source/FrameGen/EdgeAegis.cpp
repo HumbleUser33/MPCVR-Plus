@@ -74,7 +74,8 @@ bool CEdgeAegis::Init(ID3D11Device* pDevice)
 	HRESULT hr = S_OK;
 	for (const auto& [id, ppShader] : { std::pair{ IDF_CS_11_EDGE_LUMA, &m_pLuma }, std::pair{ IDF_CS_11_EDGE_REFINE, &m_pRefine },
 			std::pair{ IDF_CS_11_EDGE_FILL, &m_pFill }, std::pair{ IDF_CS_11_EDGE_DOWN, &m_pDown },
-			std::pair{ IDF_CS_11_EDGE_VECDOWN, &m_pVecDown }, std::pair{ IDF_CS_11_EDGE_UP, &m_pUp } }) {
+			std::pair{ IDF_CS_11_EDGE_VECDOWN, &m_pVecDown }, std::pair{ IDF_CS_11_EDGE_UP, &m_pUp },
+			std::pair{ IDF_CS_11_EDGE_MERGE, &m_pMerge } }) {
 		LPVOID data = nullptr;
 		DWORD size = 0;
 		if (SUCCEEDED(hr)) {
@@ -110,11 +111,12 @@ bool CEdgeAegis::Init(ID3D11Device* pDevice)
 
 void CEdgeAegis::Release()
 {
-	for (Tex* t : { &m_lumaCur, &m_lumaPrev, &m_refined, &m_out, &m_halfPicture, &m_halfLumaCur, &m_halfLumaPrev,
+	for (Tex* t : { &m_lumaCur, &m_lumaPrev, &m_refined, &m_out, &m_merged, &m_halfPicture, &m_halfLumaCur, &m_halfLumaPrev,
 			&m_halfForward, &m_halfBackward, &m_halfRefined, &m_halfOut }) {
 		t->Release();
 	}
 	m_width = m_height = m_halfW = m_halfH = 0;
+	m_pMerge.Release();
 	m_pLuma.Release();
 	m_pRefine.Release();
 	m_pFill.Release();
@@ -131,7 +133,7 @@ bool CEdgeAegis::Ensure(ID3D11Device* pDevice, UINT width, UINT height)
 	if (width == m_width && height == m_height && m_out.pTex) {
 		return true;
 	}
-	for (Tex* t : { &m_lumaCur, &m_lumaPrev, &m_refined, &m_out, &m_halfPicture, &m_halfLumaCur, &m_halfLumaPrev,
+	for (Tex* t : { &m_lumaCur, &m_lumaPrev, &m_refined, &m_out, &m_merged, &m_halfPicture, &m_halfLumaCur, &m_halfLumaPrev,
 			&m_halfForward, &m_halfBackward, &m_halfRefined, &m_halfOut }) {
 		t->Release();
 	}
@@ -251,4 +253,22 @@ void CEdgeAegis::Run(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pC
 		Passes(pContext, pCur, pForward, pBackward, m_lumaCur.pSrv, m_lumaPrev.pSrv, m_refined, m_out, m_width, m_height, encoding, whiteNits);
 	}
 	pContext->CSSetShader(nullptr, nullptr, 0);
+}
+
+void CEdgeAegis::RunMerged(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pCur, ID3D11ShaderResourceView* pPrev,
+	ID3D11ShaderResourceView* pFirst, ID3D11ShaderResourceView* pSecond, ID3D11ShaderResourceView* pBackward,
+	const UINT encoding, const float whiteNits, const bool bHalf)
+{
+	if (!IsReady() || !m_out.pTex) {
+		return;
+	}
+	if (!m_merged.pTex && FAILED(m_merged.Create(m_pDevice, m_width, m_height, DXGI_FORMAT_R16G16_FLOAT))) {
+		return;
+	}
+	pContext->OMSetRenderTargets(0, nullptr, nullptr);
+	pContext->CSSetConstantBuffers(0, 1, &m_pConstants.p);
+	pContext->CSSetSamplers(0, 1, &m_pLinear.p);
+	Dispatch(pContext, m_pMerge, { pCur, pPrev, pFirst, pSecond }, 0, m_merged.pUav, nullptr, m_width, m_height, 0, 0,
+		encoding, whiteNits, 0);
+	Run(pContext, pCur, pPrev, m_merged.pSrv, pBackward, encoding, whiteNits, bHalf);
 }

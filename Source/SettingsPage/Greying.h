@@ -170,9 +170,10 @@ inline Greying GreyingFor(const Settings_t& s, bool bWin8, bool bWin10, bool bDo
 	g.bMotionMade = bRenderAhead && (s.iFrameGen == FRAMEGEN_Auto || s.iFrameGen == FRAMEGEN_EchoFG
 		|| (s.iFrameGen == FRAMEGEN_Off && s.iCadenceSlips == CADENCE_SLIPS_OnCutOrMade));
 	// Edge Aegis is for EchoStorm's vectors, and is live with them asked for; Optical Flow's are
-	// taken as they are.
+	// taken as they are, but in Camera + raw, which always has it: its half resolution is live
+	// there too.
 	g.bMotionEdgeAegis = g.bMotionMade && s.iMotionMade == MOTION_MADE_EchoStorm;
-	g.bMotionEdgeAegisHalf = g.bMotionEdgeAegis && s.bMotionEdgeAegis;
+	g.bMotionEdgeAegisHalf = (g.bMotionEdgeAegis && s.bMotionEdgeAegis) || (g.bMotionMade && s.iMotionMade == MOTION_MADE_Merged);
 	g.bMotionResolution = g.bMotionDlss || g.bMotionMade || g.bFrameGenVfg;
 	return g;
 }

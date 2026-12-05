@@ -456,14 +456,15 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		L"The motion vectors DLSS 5 NR's network and DLSS Super Resolution are given.\n"
 		"Cleaned, recommended: each block is drawn to the picture's global motion where it lies "
 		"within its noise, and the moving ones are steadied, so a still background stays still and "
-		"a moving subject does not shimmer. Cleaned, camera model: the same, the global motion "
-		"found on frames blurred first and as a camera moves -- a translation, a zoom and a "
-		"rotation; under DLSS Super Resolution on grained film the pans 0.5 to 0.8 dB better, a "
-		"still picture under old film grain a little grainier, and DLSS 5 NR the same either way. "
+		"a moving subject does not shimmer. Camera: the same, the global motion found on frames "
+		"blurred first and as a camera moves -- a translation, a zoom and a rotation; under DLSS "
+		"Super Resolution on grained film the pans 0.5 to 0.8 dB better, a still picture under old "
+		"film grain a little grainier, and DLSS 5 NR the same either way. "
 		"Raw: NVIDIA Optical Flow as it comes; under DLSS Super Resolution a still background "
 		"shimmered half as much again, and a moving subject six times as much.\n"
-		"The DLAA Picture cleaner always takes the camera model's, its kept vectors proved as well; "
-		"while it runs every step given cleaned vectors gets those, the motion being measured once.\n"
+		"The DLAA Picture cleaner always takes Camera, strict: a block keeps a motion of its own "
+		"only where that matches the pictures at least twice as well as the camera's. While it "
+		"runs every step given cleaned vectors gets those, the motion being measured once.\n"
 		"On a change of shot all leave the picture, so that DLSS Super Resolution forgets the "
 		"shot before." },
 	{ IDC_MOTION_MADE,
@@ -471,9 +472,16 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"hiccups alike. NVIDIA VFG measures its own.\n"
 		"Auto, recommended: NVIDIA Optical Flow as it comes where it runs, EchoStorm elsewhere. "
 		"Against the pictures truly between two on a film, EchoFG made 38.3 dB on Optical Flow, "
-		"38.2 on EchoStorm and 37.4 on Optical Flow cleaned, camera model or not: the cleaning "
+		"38.2 on EchoStorm and 37.4 on Optical Flow cleaned, camera or not: the cleaning "
 		"that steadies DLSS draws moving things to the motion of the whole, and a picture made half "
-		"way shows it." },
+		"way shows it.\n"
+		"Camera + raw, Edge Aegis: the camera field, given Optical Flow's raw vector a pixel at a time "
+		"where it matches the picture before better, then Edge Aegis checking it against Optical "
+		"Flow's vectors the other way round. Under heavy film grain it was level with Optical Flow "
+		"raw over the whole picture (34.57 dB at 1080p, 34.74 against 34.82 at 4K) and better along "
+		"the edges, where a pan brings new picture in (34.21 against 33.80, and 34.47 against 34.30); "
+		"on clean film 0.18 dB below it. It costs 3.1 ms a picture of the film at 1080p on an RTX "
+		"4060 where Optical Flow raw takes 0.9, and 6.5 at 4K with Edge Aegis at half resolution." },
 	{ IDC_MOTION_EDGE_AEGIS,
 		L"Veyra's Edge Aegis, on EchoStorm's vectors: each one refined along the edges by matching "
 		"the two pictures again, checked against the vectors EchoStorm measures the other way round, "
@@ -481,12 +489,14 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"the 60Hz hiccups alike.\n"
 		"On scenes whose motion is known it brought EchoStorm's error from 2.07 to 1.86 pixels. On a "
 		"film EchoFG made 38.12 dB with it and 38.18 without at 1080p. It costs EchoStorm once more, "
-		"backward, and 1.5 ms at 1080p on an RTX 4060. Off is recommended." },
+		"backward, and 1.5 ms at 1080p on an RTX 4060. Off is recommended.\n"
+		"EchoFG's Camera + raw always runs it, on Optical Flow's vectors." },
 	{ IDC_MOTION_EDGE_AEGIS_HALF,
 		L"Edge Aegis on a picture more than 2560 pixels wide at half its size each way, the vectors "
-		"brought back: on a film at 4K EchoFG made 38.36 dB, against 38.20 with Edge Aegis at the "
-		"picture's size and 38.35 without it, for 2.1 ms on an RTX 4060 where the picture's size took "
-		"6.1. Recommended." },
+		"brought back, on EchoStorm's or under Camera + raw. On EchoStorm's, on a film at 4K EchoFG "
+		"made 38.36 dB, against 38.20 with Edge Aegis at the picture's size and 38.35 without it, for "
+		"2.1 ms on an RTX 4060 where the picture's size took 6.1; under Camera + raw the same picture "
+		"for 3.5 ms where it took 7.2. Recommended." },
 	{ IDC_COMBO11,
 		L"The look the network aims for. Default is recommended; Natural and Cinematic are "
 		"NVIDIA's other styles." },
@@ -1010,12 +1020,13 @@ void CVRSettingsPPage::FillCombos()
 	// The motion vectors: what DLSS is given, what EchoFG's pictures stand on.
 	// Each list in the order of its entries' kinship, the value saved being the item's data.
 	Combo_AddData(Item(IDC_MOTION_DLSS), L"Cleaned",                            MOTION_DLSS_Cleaned);
-	Combo_AddData(Item(IDC_MOTION_DLSS), L"Cleaned, camera model",              MOTION_DLSS_Camera);
+	Combo_AddData(Item(IDC_MOTION_DLSS), L"Camera",                             MOTION_DLSS_Camera);
 	Combo_AddData(Item(IDC_MOTION_DLSS), L"Raw",                                MOTION_DLSS_Raw);
 	Combo_AddData(Item(IDC_MOTION_MADE), L"Auto (Optical Flow, else EchoStorm)", MOTION_MADE_Auto);
 	Combo_AddData(Item(IDC_MOTION_MADE), L"Optical Flow, raw",                  MOTION_MADE_OpticalFlow);
 	Combo_AddData(Item(IDC_MOTION_MADE), L"Optical Flow, cleaned",              MOTION_MADE_Cleaned);
-	Combo_AddData(Item(IDC_MOTION_MADE), L"Optical Flow, camera model",         MOTION_MADE_Camera);
+	Combo_AddData(Item(IDC_MOTION_MADE), L"Optical Flow, camera",               MOTION_MADE_Camera);
+	Combo_AddData(Item(IDC_MOTION_MADE), L"Camera + raw, Edge Aegis",           MOTION_MADE_Merged);
 	Combo_AddData(Item(IDC_MOTION_MADE), L"EchoStorm",                          MOTION_MADE_EchoStorm);
 
 	// Veyra's presets, and the values as typed.
