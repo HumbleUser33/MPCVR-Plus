@@ -368,7 +368,8 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"GPU heavy: a full DLSS pass on every picture, at the size chosen beside it. Watch "
 		"'skipped' and the sync offset in the statistics.\n"
 		"One or the other with 'Use DLSS Super Resolution' (Scaling tab), which cleans as it "
-		"enlarges. Uses its DLL. Needs an NVIDIA RTX card, the 64-bit filter and Direct3D 11." },
+		"enlarges. Uses its DLL. Needs an NVIDIA RTX card, the 64-bit filter and Direct3D 11.\n"
+		"Experimental: a heavily grained film keeps some of its grain." },
 	{ IDC_DLAA_PLACE,
 		L"Where the Picture cleaner runs.\n"
 		"After scaling, recommended: on the picture once it has been resized, whoever resized it "

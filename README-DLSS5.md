@@ -829,11 +829,12 @@ decide whether its cleaner look is worth it on your films.
 
 ### The DLAA Picture cleaner, before or after the scaling
 
-**Apply DLAA Picture Cleaner**, in the *Picture cleaner* group of the **Detail** tab, runs DLSS
-in its DLAA mode on the picture to clean it: film grain, compression noise, jagged edges. It
-resizes nothing. **After scaling** it runs on the picture once it has been resized, whoever
-resized it -- the *Upscaling* or *Downscaling* method, an mpv prescaler, or the video processor
-with or without RTX Video Super Resolution -- at the size it is shown at, where DLSS 5 NR's
+**Apply DLAA Picture Cleaner**, in the *Picture cleaner (experimental)* group of the **Detail**
+tab, runs DLSS in its DLAA mode on the picture to clean it: film grain, compression noise, jagged
+edges; a heavily grained film keeps some of its grain. It resizes nothing. **After scaling** it
+runs on the picture once it has been resized, whoever resized it -- the *Upscaling* or
+*Downscaling* method, an mpv prescaler, or the video processor with or without RTX Video Super
+Resolution -- at the size it is shown at, where DLSS 5 NR's
 *Apply after upscaling* also runs. **Before scaling** it runs on the film at its own size, before
 anything resizes it, and what resizes then works on a picture already clean; where the video
 processor resizes, it takes a second turn after the cleaner, as it does after DLSS 5 NR (*Who
@@ -3512,7 +3513,7 @@ until the Picture cleaner took them to the Detail tab; a line in the box says wh
 | Strength | 3 | Five levels; see *Deblocking and debanding*. Greyed while Debanding is off |
 | Sharpening: Method | Off | *Adaptive-Sharpen*, *Unsharp + Clamp* or *AMD CAS*, run after the resize, so it also reaches a film already at the screen's size. See *Sharpening* for what each is worth. Needs Direct3D 11 |
 | Intensity | 3 | Five levels, and a level is the same amount of sharpening whichever method is chosen: Adaptive-Sharpen's +4, +8, +13, +20 and +28 per cent of mean gradient, the other two set to give the same, calibrated through the filter. 3 is where the quality measurements settle. Greyed while Sharpening is Off |
-| Apply DLAA Picture Cleaner | off | DLSS's DLAA on the picture, to clean it: grain, compression noise, jagged edges. It resizes nothing. One or the other with *Use DLSS Super Resolution* (Scaling tab), which cleans as it enlarges; uses its DLL. GPU heavy at the screen's size: 4.4 ms a picture at 4K on an RTX 4060 with its Automatic preset, 1.3 ms before the scaling on a 1080p film. Was *Apply DLAA after scaling* on the Scaling tab, and keeps its setting. See *The DLAA Picture cleaner, before or after the scaling*. Needs an NVIDIA RTX card, the 64-bit filter and Direct3D 11 |
+| Apply DLAA Picture Cleaner | off | DLSS's DLAA on the picture, to clean it: grain, compression noise, jagged edges. It resizes nothing. One or the other with *Use DLSS Super Resolution* (Scaling tab), which cleans as it enlarges; uses its DLL. GPU heavy at the screen's size: 4.4 ms a picture at 4K on an RTX 4060 with its Automatic preset, 1.3 ms before the scaling on a 1080p film. Was *Apply DLAA after scaling* on the Scaling tab, and keeps its setting. Experimental: a heavily grained film keeps some of its grain. See *The DLAA Picture cleaner, before or after the scaling*. Needs an NVIDIA RTX card, the 64-bit filter and Direct3D 11 |
 | Before scaling / After scaling | After scaling | Where it runs: on the film at its own size before anything resizes it, or on the picture at the size it is shown at, whoever resized it. After cleaned film grain best (`--tdlaa`); before costs less wherever the film is smaller than the screen, and the video processor then resizes on a second turn after it. Greyed with the box |
 | Preset | Automatic | The cleaner's own DLSS model, apart from DLSS Super Resolution's: J, K, L or M, or Automatic, which lets DLSS choose; the statistics' *DLAA* step names it. Greyed with the box |
 | Run it after DLSS 5 NR | off | Where DLSS 5 NR runs on the same side of the resizing (after it with *Apply after upscaling*, before it otherwise), the cleaner after the network instead of before it. Live only then |
