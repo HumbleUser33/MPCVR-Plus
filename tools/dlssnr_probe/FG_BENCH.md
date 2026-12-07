@@ -420,6 +420,11 @@ the same number of pictures between every two (`xefgSwapChainSetNumInterpolatedF
 RTX 4060 takes one; and on the frame generation branch, where it was built in as the last step,
 its pacer left out one picture of each pair on NVIDIA, which one depending on the phase.
 
+**The hiccups' interpolated frame** (*Otherwise, an interpolated frame (VFG, else EchoFG)*, the
+Presentation tab) has been NVIDIA VFG's since 7 December 2026, with the frame generation off as
+well, and EchoFG's where VFG cannot run or has no time for a refresh; the manual's *NVIDIA VFG's,
+since December 2026* says how that is decided before the first hiccup, and what it measured.
+
 ## Not measured yet
 
 - **AMD's FidelityFX optical flow** as a source: it needs the FidelityFX SDK 1.1.4 (471 MB) built.

@@ -1810,11 +1810,13 @@ static int ShowGreying()
 		  "Upscaling and Super Resolution and leave Downscaling live."
 		: "DLSS 5 NR changes no line, and DLSS SR takes the enlarging.");
 
-	// The artifact removal: RTX Video Super Resolution cleans the picture itself, so
-	// the two boxes step aside when it is chosen and able to run, and only then. The
-	// renderer asks the same function (CDX11VideoProcessor::CleaningAllowed).
-	printf("\nthe artifact removal, against RTX Video Super Resolution\n\n");
-	printf("%-10s %-9s %-8s %-9s %-9s %-9s\n", "superres", "resizing", "prepass", "superres", "cleaning", "logo");
+	// The artifact removal: RTX Video Super Resolution cleans the picture itself, so the
+	// two step aside on the films it takes -- chosen, able to run, and the film within the
+	// size chosen -- and only there; the boxes stay live, since a film larger is cleaned. The
+	// renderer asks the same functions (CDX11VideoProcessor::CleaningAllowed).
+	printf("\nthe artifact removal, against RTX Video Super Resolution (up to 1080p)\n\n");
+	printf("%-10s %-9s %-8s %-9s %-9s %-9s %-11s %-11s\n", "superres", "resizing", "prepass", "superres", "cleaning", "logo",
+		"1080p film", "4K film");
 	int wrongClean = 0;
 	for (const bool bVsr : { false, true }) {
 		for (const bool bResizing : { true, false }) {
@@ -1827,20 +1829,41 @@ static int ShowGreying()
 				sets.bVPReplaceChroma = bPrepass;
 				sets.iVPSuperRes = bVsr ? SUPERRES_1080p : SUPERRES_Disable;
 				const Greying g = GreyingFor(sets, true, true, false);
-				const bool bExpected = !(bVsr && bResizing && !bPrepass);
+				const bool bTakes = bVsr && bResizing && !bPrepass;
+				const bool bAside1080 = SuperResCleans(sets, true, true, false, 1920, 1080);
+				const bool bAside4K = SuperResCleans(sets, true, true, false, 3840, 2160);
 				// Hiding the logo stays live whatever Super Resolution does: it does not hide logos.
-				const bool bWrong = g.bCleaning != bExpected || !g.bLogo;
+				const bool bWrong = !g.bCleaning || !g.bLogo || bAside1080 != bTakes || bAside4K;
 				wrongClean += bWrong;
-				printf("%-10s %-9s %-8s %-9s %-9s %-9s%s\n",
+				printf("%-10s %-9s %-8s %-9s %-9s %-9s %-11s %-11s%s\n",
 					(bResizing && !bPrepass) ? (bVsr ? "chosen" : "off") : "",
 					bResizing ? "ticked" : "off",
 					bPrepass ? "on" : "off",
 					g.bSuperRes ? "live" : "GREYED",
 					g.bCleaning ? "live" : "GREYED",
 					g.bLogo ? "live" : "GREYED",
+					bAside1080 ? "steps aside" : "cleaned",
+					bAside4K ? "steps aside" : "cleaned",
 					bWrong ? "   <-- WRONG" : "");
 			}
 		}
+	}
+	// Each size's bound, as CD3D11VP::SetSuperRes asks the driver for it, either way round.
+	{
+		const struct { int size; unsigned w, h; bool bTaken; } bounds[] = {
+			{ SUPERRES_SD, 1024, 576, true }, { SUPERRES_SD, 1280, 720, false }, { SUPERRES_SD, 576, 1024, true },
+			{ SUPERRES_720p, 1280, 720, true }, { SUPERRES_720p, 1920, 800, false },
+			{ SUPERRES_1080p, 2048, 1088, true }, { SUPERRES_1080p, 1920, 1090, false }, { SUPERRES_1080p, 1080, 1920, true },
+			{ SUPERRES_1440p, 2560, 1440, true }, { SUPERRES_1440p, 3840, 1600, false },
+			{ SUPERRES_Disable, 640, 360, false },
+		};
+		int wrongSize = 0;
+		for (const auto& b : bounds) {
+			wrongSize += SuperResTakesSize(b.size, b.w, b.h) != b.bTaken;
+		}
+		printf("%-10s Super Resolution's sizes: %d of %d bounds wrong%s\n", "", wrongSize, (int)std::size(bounds),
+			wrongSize ? "   <-- WRONG" : "");
+		wrongClean += wrongSize;
 	}
 	{
 		Settings_t sets;
@@ -1852,10 +1875,10 @@ static int ShowGreying()
 			bWrong ? "   <-- WRONG" : "");
 	}
 	printf("\n%s\n", wrongClean
-		? "The cleaning has to grey where Super Resolution is chosen and live, and nowhere else; the\n"
-		  "logo's hiding only under Direct3D 9."
-		: "The cleaning steps aside for Super Resolution chosen and live, and for nothing else; the\n"
-		  "logo's hiding stays live with it.");
+		? "The cleaning has to stay live, and step aside on the films Super Resolution chosen and live\n"
+		  "takes, and on no other; it and the logo's hiding grey only under Direct3D 9."
+		: "The cleaning stays live, and steps aside on the films Super Resolution chosen and live takes,\n"
+		  "and on no other; the logo's hiding stays live with it.");
 	wrong += wrongClean;
 
 	// DLSS's DLAA as the Picture cleaner against DLSS Super Resolution: one or the other, DLSS
@@ -4408,6 +4431,23 @@ int wmain(int argc, wchar_t* argv[])
 			failures++;
 		} else if (!config.bSR && !bRuns) {
 			printf("   FAIL: the DLAA Picture cleaner asked for and not running\n");
+			failures++;
+		}
+		// The vectors each step takes, as the Motion step says it. With the lists on Auto
+		// (--motionnr 0, --motiondlaa 0): the camera model's for DLSS 5 NR's network, and the
+		// cleaner's own strict ones beside them, drawn a second time with the proof.
+		const std::wstring motion = StepLine(r.statsAll, L"Motion");
+		if (!motion.empty()) {
+			wprintf(L"   Motion       : %s\n", motion.c_str());
+		}
+		if (bRuns && g_filmMotionDlaa == MOTION_VEC_Auto
+				&& motion.find(L"camera, strict, for the DLAA cleaner") == std::wstring::npos) {
+			printf("   FAIL: the cleaner on Auto and not given the strict vectors\n");
+			failures++;
+		}
+		if (bRuns && config.bNR && g_filmMotionNR == MOTION_VEC_Auto
+				&& motion.find(L"camera for DLSS 5 NR") == std::wstring::npos) {
+			printf("   FAIL: DLSS 5 NR on Auto and not given the camera model's vectors\n");
 			failures++;
 		}
 		const int dlaaAt = StepNumber(r.statsAll, L"DLAA"), nrAt = StepNumber(r.statsAll, L"DLSS 5 NR");

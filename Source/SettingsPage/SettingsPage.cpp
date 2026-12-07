@@ -185,17 +185,15 @@ static void RememberSection(int section)
 static const struct { int id; const wchar_t* text; } g_hints[] = {
 	// The page
 	{ IDC_BUTTON1,
-		L"Restores the default settings of every tab, except the DLSS settings (the DLSS 5 NR tab "
-		"has its own Default button) and the presets.\n"
-		"The video delay is reset too." },
+		L"Restores the default settings of every tab, the video delay included.\n"
+		"Kept as they are: the DLSS 5 NR tab, which has its own Default button, DLSS Super Resolution "
+		"(Scaling tab), the Picture cleaner (Detail tab), the HDR curve's tune key and the presets." },
 
 	// Source
 	{ IDC_CHECK1,
-		L"Renders with Direct3D 11 instead of Direct3D 9.\n"
-		"Required by most MPCVR-Plus features: DLSS, the neural upscalers, the chroma "
-		"replacement, sharpening, HDR output and Render ahead.\n"
-		"Windows 7 SP1 or later. On Windows 7, the GPU video processor is not available with "
-		"Direct3D 11." },
+		L"Renders with Direct3D 11 instead of Direct3D 9. Recommended: most MPCVR-Plus features need "
+		"it -- DLSS, the neural upscalers, sharpening, HDR output, Render ahead.\n"
+		"Windows 7 SP1 or later; on Windows 7 the GPU video processor is then not available." },
 	{ IDC_COMBO1,
 		L"Bit depth of the pictures the renderer works on.\n"
 		"Auto: 16-bit float for HDR output (HDR video sent in HDR, and RTX Video HDR), 10-bit for "
@@ -203,11 +201,10 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"DLSS 5 NR always works in 16-bit float, whatever is chosen here. RTX Video HDR does not "
 		"run in 8-bit." },
 	{ IDC_STATIC1,
-		L"Video converted by the GPU's hardware video processor.\n"
-		"Hardware deinterlacing, RTX Video Super Resolution and RTX Video HDR only work on "
-		"formats ticked here.\n"
-		"If disabled, video is converted and resized by the shaders, with the methods chosen in "
-		"the Chroma and Scaling tabs." },
+		L"The formats the GPU's hardware video processor converts. Hardware deinterlacing, RTX Video "
+		"Super Resolution and RTX Video HDR work only on formats ticked here.\n"
+		"A format left unticked is converted and resized by the shaders, with the methods of the "
+		"Chroma and Scaling tabs." },
 	{ IDC_CHECK7,
 		L"8-bit 4:2:0: most 8-bit video." },
 	{ IDC_CHECK8,
@@ -218,16 +215,13 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		L"Every other format the video processor accepts. Unticked, they are converted by the "
 		"shaders." },
 	{ IDC_COMBO9,
-		L"Deinterlacing of interlaced video by the GPU video processor.\n"
-		"Only for interlaced sources in a format the processor converts (see GPU video "
-		"processor).\n"
+		L"Deinterlacing of interlaced video by the GPU video processor, for a format it converts (GPU "
+		"video processor, above).\n"
 		"'With future frames' is a workaround for some drivers: try it only if interlaced video "
 		"judders." },
 	{ IDC_CHECK3,
-		L"Shows one picture per field: 50i plays as 50p instead of 25p, for smoother motion, with "
-		"twice the pictures to process.\n"
-		"Needs hardware deinterlacing on, and an interlaced source converted by the video "
-		"processor." },
+		L"Shows one picture per field: 50i plays as 50p instead of 25p, smoother, with twice the "
+		"pictures to process. Greyed while Hardware is Off." },
 	{ IDC_CHECK17,
 		L"For an interlaced 4:2:0 source converted by the shaders (its format unticked above, or "
 		"Dolby Vision): blends the two fields instead of showing combing. Softer, but no combing.\n"
@@ -235,101 +229,72 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 
 	// Chroma
 	{ IDC_COMBO5,
-		L"Rebuilds the colour (chroma) from 4:2:0 and 4:2:2 video to full resolution.\n"
-		"Used when the shaders convert the picture: formats unticked in Source, Dolby Vision, or "
-		"with the replacement below. Greyed while the video processor converts every format.\n"
-		"Listed from best to simplest, as they measured on film along the edges, where colour "
-		"bleeds. EWA Lanczos Sharp, the default, EWA Ginseng and Jinc are within a few hundredths "
-		"of a decibel of one another; EWA Lanczos4 Sharpest keeps more colour overall and less at "
-		"the edges; RAVU-zoom is the one for drawn lines.\n"
-		"All but Catmull-Rom, Bilinear and Nearest-neighbor need Direct3D 11 and 4:2:0 video; "
-		"Catmull-Rom is used otherwise." },
+		L"Rebuilds the colour (chroma) of 4:2:0 and 4:2:2 video at full resolution where the shaders "
+		"convert it: formats unticked on the Source tab, Dolby Vision, or with the box below.\n"
+		"Listed by measured quality, best first (colour along the edges, on film). EWA Lanczos Sharp, "
+		"the default, is recommended; RAVU-zoom suits drawn lines. All but Catmull-Rom, Bilinear and "
+		"Nearest-neighbor need Direct3D 11 and 4:2:0 video (Catmull-Rom otherwise)." },
 	{ IDC_CHECK27,
 		L"The shaders rebuild the colour with the method above, then hand the video processor a "
-		"full-resolution (4:4:4) picture, which it goes on converting and resizing. Better colour "
+		"full-resolution (4:4:4) picture, which it goes on converting and resizing: better colour "
 		"detail, most visible on 10-bit video.\n"
-		"Progressive 4:2:0 and 4:2:2 video only. Direct3D 11.\n"
-		"Not compatible with RTX Video Super Resolution, which the driver does not apply to 4:4:4 "
-		"pictures." },
+		"Progressive 4:2:0 and 4:2:2 video, Direct3D 11." },
 
 	// Scaling
 	{ IDC_CHECK5,
-		L"The GPU video processor resizes the picture instead of the shaders: fast, but lower "
-		"quality than the Upscaling and Downscaling methods, which are then greyed.\n"
-		"Required for Video Super Resolution.\n"
-		"With DLSS 5 NR on, the processor enlarges what the network outputs. DLSS Super "
-		"Resolution, when on, does the enlarging instead.\n"
-		"Greyed while a Dolby Vision video plays: the shaders then process the whole picture. "
-		"Leave 'Prefer Dolby Vision over PQ and HLG' (HDR tab) off to keep the video processor on "
-		"files that also carry an HDR10 layer." },
+		L"The GPU video processor resizes the picture instead of the Upscaling and Downscaling "
+		"methods: fast, but of lower quality. Video Super Resolution needs it. DLSS Super Resolution, "
+		"when on, still does the enlarging.\n"
+		"A Dolby Vision film goes to the shaders whole: leave 'Prefer Dolby Vision over PQ and HLG' "
+		"(HDR tab) off to keep the processor on files with an HDR10 layer too." },
 	{ IDC_COMBO8,
-		L"Asks the graphics driver to sharpen the picture with its Video Super Resolution (NVIDIA "
-		"RTX, or Intel UHD 610 and later) while the video processor enlarges it, for sources up "
-		"to the chosen size.\n"
-		"Needs 'Use the video processor for resizing', every format ticked in Source, Windows 10, "
-		"Direct3D 11 and the 64-bit filter.\n"
-		"Greyed while DLSS Super Resolution or the chroma replacement (Chroma tab) is on: the "
-		"driver does not process the 4:4:4 picture the replacement produces.\n"
-		"With DLSS 5 NR on, it applies after the network and halves the colour resolution again: "
-		"choose Off to keep full colour." },
+		L"The driver's Video Super Resolution (NVIDIA RTX, Intel UHD 610 and later) sharpens and "
+		"cleans the picture as the video processor resizes it, for sources up to the chosen size. "
+		"Windows 10, the 64-bit filter, every format ticked on the Source tab.\n"
+		"Deblocking and Debanding step aside on the films it takes. After DLSS 5 NR or the Picture "
+		"cleaner before scaling, it halves the colour resolution again: Off keeps full colour." },
 	{ IDC_COMBO2,
-		L"Enlarges the picture when the shaders do the resizing. Greyed while the video processor "
-		"resizes or DLSS Super Resolution is on.\n"
-		"Listed from best to simplest. ArtCNN, RAVU-zoom and FSRCNNX are neural upscalers: "
+		L"Enlarges the picture where the shaders resize it.\n"
+		"Listed by measured quality, best first. ArtCNN, Anime4K, RAVU-zoom and FSRCNNX are neural: "
 		"sharper but much heavier, Direct3D 11 only (Catmull-Rom otherwise). ArtCNN also reduces "
-		"noise. 'AR' versions limit ringing (halos around edges).\n"
-		"A neural upscaler costs the same at any enlargement, even a tiny one: see the option "
-		"below." },
+		"noise; Anime4K is made for animation. AR: less ringing round edges." },
 	{ IDC_CHECK29,
-		L"Uses the method chosen below when the picture grows by less than 5 % on both sides, for "
-		"example a slightly cropped 4K film on a 4K screen. A neural upscaler costs as much there "
-		"as for a large enlargement, for no visible gain.\n"
-		"The statistics show which method is really in use." },
+		L"A neural upscaler costs as much on a tiny enlargement as on a large one, for no visible "
+		"gain: under 5 % on both sides, the method below takes its place.\n"
+		"The statistics show which method runs." },
 	{ IDC_COMBO16,
-		L"Method used for enlargements under 5 %. A classic filter (Catmull-Rom, Lanczos, Jinc2m) "
-		"is enough at that size." },
+		L"Method used for enlargements under 5 %. A classic filter (Catmull-Rom, Lanczos2 or 3, "
+		"Jinc2m) is enough at that size." },
 	{ IDC_COMBO3,
-		L"Reduces the picture when the shaders do the resizing. Greyed while the video processor "
-		"resizes.\n"
-		"Listed from best to simplest. The first three are close: Spline36 shows the least "
+		L"Reduces the picture where the shaders resize it.\n"
+		"Listed by measured quality, best first. The first three are close: Spline36 shows the least "
 		"ringing, Bicubic sharp the most contrast, Lanczos is in between." },
 	{ IDC_CHECK25,
-		L"Enlarges the picture with NVIDIA DLSS Super Resolution. It takes over the enlarging from "
-		"the video processor and the Upscaling method.\n"
-		"It also cleans grain and compression noise.\n"
-		"Runs only when the picture is enlarged, up to 4 times; the Upscaling method finishes "
-		"larger enlargements.\n"
-		"Needs an NVIDIA RTX card, the 64-bit filter, Direct3D 11 and nvngx_dlss.dll. Works with "
-		"or without DLSS 5 NR.\n"
-		"Experimental: moving subjects can still shimmer on grainy film." },
+		L"NVIDIA DLSS Super Resolution enlarges the picture in place of the video processor and the "
+		"Upscaling method, and cleans grain and compression noise as it does. Up to 4 times; the "
+		"Upscaling method finishes larger enlargements.\n"
+		"Greyed while the Picture cleaner (Detail tab) is on: one or the other. NVIDIA RTX card, "
+		"64-bit filter, nvngx_dlss.dll." },
 	{ IDC_CHECK28,
-		L"Also runs DLSS when the picture is already shown at its own size (for example a 4K film "
-		"on a 4K screen), to clean it without enlarging it. Games call this DLAA.\n"
-		"A picture that is shrunk (a 4K film on a 1440p screen) is first brought to the screen's "
-		"size by the Downscaling method, and DLSS then runs on it the same way.\n"
-		"Costs a full DLSS pass at the output size, which at 4K needs a high-end card: watch "
-		"'skipped' and the sync offset in the statistics.\n"
-		"Needs 'Use DLSS Super Resolution'." },
-	{ IDC_STATIC_DLAA_AFTER_NOTE,
-		L"'Apply DLAA after scaling' was here. It is the Picture cleaner now, on the Detail tab, "
-		"before or after the resizing, with a preset of its own." },
+		L"Also runs DLSS on a picture shown at its own size (a 4K film on a 4K screen), to clean it "
+		"without enlarging it: games call this DLAA. A picture shrunk to the screen is reduced by the "
+		"Downscaling method first.\n"
+		"A full DLSS pass at the output size: watch 'skipped' and the sync offset in the statistics." },
 	{ IDC_COMBO15,
-		L"Which DLSS model DLSS Super Resolution runs. Automatic lets DLSS choose for the "
-		"enlargement ratio.\n"
-		"The Picture cleaner on the Detail tab has its own." },
+		L"Which DLSS model DLSS Super Resolution runs. Automatic lets DLSS choose for the enlargement "
+		"ratio." },
 	{ IDC_EDIT9,
-		L"Path to nvngx_dlss.dll, or to its folder (the file must keep this name). Leave empty to "
-		"search next to the filter, then one and two folders up." },
+		L"Path to nvngx_dlss.dll, or to its folder (the file must keep this name). Empty: next to the "
+		"filter, in its dlss folder, then one and two folders up." },
 	{ IDC_BUTTON4,
 		L"Browse for nvngx_dlss.dll." },
 
 	// Detail
 	{ IDC_SHARPEN,
-		L"Sharpens the picture after resizing, also applies to native screen resolution videos.\n"
-		"Adaptive-Sharpen does not amplify grain, but is heavier.\n"
-		"Unsharp + Clamp is lighter and shows less ringing on clean video.\n"
-		"AMD CAS (FidelityFX contrast adaptive sharpening) sits between the two, nearly as light.\n"
-		"Direct3D 11." },
+		L"Sharpens the picture after the resizing, or at its own size when nothing resizes it.\n"
+		"Adaptive-Sharpen does not amplify grain, but is the heaviest. Unsharp + Clamp is lighter and "
+		"rings less on clean video. AMD CAS (FidelityFX contrast adaptive sharpening) sits between "
+		"the two, nearly as light. Direct3D 11." },
 	{ IDC_SHARPEN_LEVEL,
 		L"Strength from 1 to 5, the same for every method. 3 is recommended; 4 and 5 sharpen "
 		"beyond the original detail." },
@@ -343,121 +308,92 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"still picture the noise can be seen to move up close.\n"
 		"Direct3D 11. Off by default." },
 	{ IDC_DEBLOCK,
-		L"Removes the 8x8 blocks and the ringing that strong compression leaves (DVDs, standard-"
-		"definition TV, XviD and DivX files), on the decoded picture before it is converted or resized.\n"
-		"PP7 is light. SPP takes the blocks out further and keeps more of the picture, for about "
-		"three times the GPU time: for a powerful card.\n"
-		"On clean video it only softens fine texture: leave it off for Blu-ray and good encodes.\n"
-		"Progressive video, Direct3D 11. Not with RTX Video Super Resolution, which cleans the "
-		"picture itself." },
+		L"Removes the 8x8 blocks and the ringing that strong compression leaves (DVDs, "
+		"standard-definition TV, XviD and DivX files).\n"
+		"PP7 is light. SPP takes out more and keeps more of the picture, for about three times the "
+		"GPU time. On clean video it only softens fine texture: leave it off for Blu-ray and good "
+		"encodes." },
 	{ IDC_DEBLOCK_LEVEL,
 		L"Strength from 1 to 5: match it to how damaged the source is. Higher levels remove "
 		"stronger blocks, and more fine detail with them." },
 	{ IDC_DEBAND,
-		L"Smooths the steps that compression leaves in skies, walls and fades, on the decoded "
-		"picture before it is converted or resized. Only differences of a few levels are smoothed: "
-		"edges and detail are kept.\n"
-		"Progressive video, Direct3D 11. Not with RTX Video Super Resolution, which cleans the "
-		"picture itself." },
+		L"Smooths the steps that compression leaves in skies, walls and fades. Only differences of a "
+		"few levels are smoothed: edges and detail are kept." },
 	{ IDC_DEBAND_LEVEL,
 		L"Strength from 1 to 5. Raise it until the bands are gone; too high flattens soft "
 		"shading." },
 	{ IDC_DLAA_AFTER,
-		L"Runs NVIDIA DLSS in its DLAA mode on the picture to clean it: grain, compression noise "
-		"and jagged edges, steadied from one picture to the next by the motion. It resizes nothing.\n"
-		"GPU heavy: a full DLSS pass on every picture, at the size chosen beside it. Watch "
-		"'skipped' and the sync offset in the statistics.\n"
-		"One or the other with 'Use DLSS Super Resolution' (Scaling tab), which cleans as it "
-		"enlarges. Uses its DLL. Needs an NVIDIA RTX card, the 64-bit filter and Direct3D 11.\n"
-		"Experimental: a heavily grained film keeps some of its grain." },
+		L"NVIDIA DLSS in its DLAA mode cleans the picture without resizing it: grain, compression "
+		"noise and jagged edges, steadied from one picture to the next by the motion.\n"
+		"A full DLSS pass on every picture: watch 'skipped' and the sync offset in the statistics. "
+		"One or the other with DLSS Super Resolution, whose DLL it uses. NVIDIA RTX card, 64-bit "
+		"filter." },
 	{ IDC_DLAA_PLACE,
 		L"Where the Picture cleaner runs.\n"
-		"After scaling, recommended: on the picture once it has been resized, whoever resized it "
-		"(the Upscaling or Downscaling method, an mpv prescaler, or the video processor with or "
-		"without RTX Video Super Resolution), at the size it is shown at. It cleaned film grain "
-		"best there; at 4K it needs a high-end card.\n"
-		"Before scaling: on the film at its own size, so that what enlarges it enlarges a clean "
-		"picture. Lighter when the film is smaller than the screen. The video processor, when it "
-		"resizes, does so after it." },
+		"After scaling, recommended: on the picture as it is shown, whatever resized it. It cleaned "
+		"film grain best there; at 4K it needs a high-end card.\n"
+		"Before scaling: on the film at its own size, lighter when the film is smaller than the "
+		"screen; what enlarges it then enlarges a clean picture." },
 	{ IDC_DLAA_PRESET,
 		L"Which DLSS model the Picture cleaner runs, apart from DLSS Super Resolution's. "
 		"Automatic lets DLSS choose; the statistics name the model it chose." },
 	{ IDC_DLAA_AFTER_NR,
-		L"Where DLSS 5 NR runs on the same side of the resizing as the Picture cleaner (after it "
-		"with 'Apply after upscaling' on the DLSS 5 NR tab, before it otherwise), puts the cleaner "
-		"after the network instead of before it.\n"
-		"Where they run on different sides, the order is already set." },
+		L"Where DLSS 5 NR runs on the same side of the resizing as the Picture cleaner, runs the "
+		"cleaner after the network instead of before it. Greyed where they run on different sides: "
+		"the order is set." },
 	{ IDC_HIDE_LOGO,
-		L"Hides a TV channel's logo: worked out from under it where it is see-through, filled in "
-		"from round it where it is opaque. Each logo found is kept, and hidden again on the next "
-		"films of the same size.\n"
-		"Progressive video, Direct3D 11. Stays on with RTX Video Super Resolution, which does not "
-		"hide logos." },
+		L"Hides a TV channel's logo: worked out from under it where it is see-through, filled in from "
+		"round it where it is opaque. Each logo found is kept, and hidden again on later films of the "
+		"same size.\n"
+		"Progressive NV12 or P010 video. Stays on under Video Super Resolution, which does not hide "
+		"logos." },
 	{ IDC_LOGO_MARGIN,
 		L"Pixels round the logo worked with it, for an edge the encoder smeared: raise it if a "
 		"faint outline of the logo still shows. Each pixel more makes the patch filled in larger, "
 		"which shows on a detailed background: 1 is recommended." },
 	{ IDC_LOGO_FIND,
-		L"Looks for the logo on the film playing: about 15 seconds of the film to find it, and it is "
-		"hidden from about 30; it gets better over the next minute and a half. Ticks the box and "
-		"takes effect at once, with no Apply. The logo must stay put." },
+		L"Looks for the logo on the film playing: found in about 15 seconds, hidden from about 30, "
+		"better over the next minute and a half. The logo must stay put. Ticks the box and takes "
+		"effect at once, without Apply." },
 	{ IDC_LOGO_FORGET,
 		L"Forgets every logo kept, and stops hiding the one on screen." },
 	{ IDC_LOGO_LIST,
-		L"The logos kept for pictures the size of the film playing, by their size and where they "
-		"sit, the last used first. Automatic: the one on screen is recognised by itself, or found "
-		"with Find the logo. Choose one to hide it now if it was not recognised: it ticks the box "
-		"and takes effect at once, with no Apply, for the film playing." },
+		L"The logos kept for pictures of the film's size, by size and place, the last used first. "
+		"Automatic: the one on screen is recognised by itself, or found with Find the logo. Choose "
+		"one to hide it now, as Find the logo does." },
 
 	// DLSS 5 NR
 	{ IDC_DLSSNR_ENABLE,
-		L"Runs NVIDIA DLSS 5 neural rendering on every picture: the network rebuilds detail, "
-		"texture and local contrast, in the style chosen on the right.\n"
-		"It works at the source's size, before resizing (unless 'Apply after upscaling'); the "
-		"resizing is unchanged and happens afterwards.\n"
-		"Needs an NVIDIA RTX card, Direct3D 11, the 64-bit filter and nvngx_dlssnr.dll. Uses "
-		"16-bit processing and several hundred MB of video memory." },
+		L"Runs NVIDIA DLSS 5 neural rendering on every picture: the network rebuilds detail, texture "
+		"and local contrast, in the style chosen on the right.\n"
+		"Before the resizing, at the source's size or the Working size (after it with 'Apply after "
+		"upscaling'); the resizing is unchanged. Uses nvngx_dlssnr.dll, 16-bit processing and several "
+		"hundred MB of video memory." },
 	{ IDC_CHECK23,
-		L"Runs the network on the enlarged video instead of its native resolution. Much heavier: "
-		"from 1080p to 4K that is four times the pixels." },
+		L"Runs the network on the resized picture instead of the source's. Much heavier on an enlarged "
+		"one -- from 1080p to 4K, four times the pixels -- and lighter on a reduced one." },
 	{ IDC_COMBO13,
 		L"Key that switches DLSS 5 NR on and off during playback.\n"
 		"The filter captures this key, so choose one the player doesn't need. None: no shortcut." },
 	{ IDC_EDIT7,
-		L"Path to nvngx_dlssnr.dll. Leave empty to search next to the filter, then one and two "
-		"folders up." },
+		L"Path to nvngx_dlssnr.dll, or to its folder. Empty: next to the filter, in its dlss folder, "
+		"then one and two folders up." },
 	{ IDC_BUTTON2,
 		L"Browse for nvngx_dlssnr.dll." },
 	{ IDC_SLIDER7,
-		L"Steadies the network's changes over time, so the picture doesn't shimmer from one frame "
-		"to the next, without delaying the video.\n"
-		"It follows the motion NVIDIA Optical Flow measures, raw, which the Frame generation tab's "
-		"Motion vectors set.\n"
-		"100 is recommended. 0 turns the stabilizer off; the network keeps its motion vectors." },
+		L"Steadies the network's changes over time, so that the picture doesn't shimmer from one frame "
+		"to the next, without delaying the video. 100 is recommended; 0 turns it off." },
 	{ IDC_SLIDER10,
-		L"Resolution at which the motion is measured: by NVIDIA Optical Flow, once a picture, for "
-		"every step that follows it -- DLSS 5 NR (its network and its stabilizer), DLSS Super "
-		"Resolution, the DLAA Picture cleaner and EchoFG; by NVIDIA VFG, its own; and by EchoStorm, on "
-		"the two pictures EchoFG makes one between. 1/4, 1/3, 1/2 or 2/3 of the film's picture, or "
-		"Full size.\n"
-		"Auto, the default, gives each what it was tuned with: Optical Flow about 540 lines, half "
-		"size for a 1080p film, a quarter for a 4K one. Full size costs about twice as much at 1080p and six "
-		"times at 4K, and measured at most 0.1 dB better for EchoFG on a film and no better for "
-		"DLSS Super Resolution.\n"
-		"NVIDIA VFG has 540 lines at Auto. On a film at 1080p its medium model made 38.3 dB on 270 "
-		"lines for 1.9 ms of GPU a picture, 38.6 on 360 for 2.4, 38.85 on 540 for 4.5 and 38.9 on "
-		"1080 for 14; its low model 37.9 for 0.8, 38.1 for 0.9, 38.4 for 1.2 and 38.6 for 3.5. Its "
-		"high model has one size.\n"
-		"EchoStorm works at the size of the pictures made, half of it or a quarter, whichever has at "
-		"least the lines asked for; at Auto the pictures' size up to 2560 pixels wide and half above. "
-		"On a film EchoFG made 38.18, 38.16 and 38.09 dB at the three at 1080p, for 1.3, 0.8 and 0.5 "
-		"ms a pair; at 4K 38.41, 38.44 and 38.43, for 4.6, 1.8 and 1.3 ms." },
+		L"Resolution of the motion measured by NVIDIA Optical Flow (once a picture, for every step "
+		"that takes vectors), by NVIDIA VFG and by EchoStorm.\n"
+		"Auto, recommended, gives each what it was tuned with: about 540 lines for Optical Flow and "
+		"VFG; for EchoStorm the made pictures' size up to 2560 pixels wide, half above. Full size "
+		"costs about twice as much at 1080p and six times at 4K, for no visible gain." },
 	{ IDC_MOTION_DLSS,
 		L"The motion vectors DLSS Super Resolution is given as it enlarges.\n"
-		"Auto (Camera), recommended: the picture's motion found as a camera moves -- a pan, a "
-		"zoom, a rotation -- and each block drawn to it unless it moves on its own. Raw: NVIDIA "
-		"Optical Flow as it comes; a still background shimmers more.\n"
-		"On a change of shot they leave the picture, so DLSS forgets the shot before." },
+		"Auto (Camera), recommended: the picture's motion found as a camera moves -- a pan, a zoom, a "
+		"rotation -- and each block drawn to it unless it moves on its own. Raw: NVIDIA Optical Flow "
+		"as it comes; a still background shimmers more." },
 	{ IDC_MOTION_NR,
 		L"The motion vectors DLSS 5 NR's network is given.\n"
 		"Auto (Camera), recommended: the network shimmers less with them than with raw ones. Raw: "
@@ -470,14 +406,14 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"if that matches the pictures at least twice as well, so grain is not taken for motion. "
 		"Camera and Raw as for DLSS SR." },
 	{ IDC_MOTION_MADE,
-		L"What the pictures EchoFG makes stand on, for the frame generation and the hiccups alike. "
+		L"The motion EchoFG's pictures are made on, for the frame generation and the hiccups alike. "
 		"NVIDIA VFG measures its own.\n"
 		"Auto (Raw), recommended: NVIDIA Optical Flow as it comes, or EchoStorm where it does not "
 		"run.\n"
-		"Camera + raw, Edge Aegis: better edges under heavy grain, for 3.1 ms a picture at 1080p "
-		"on an RTX 4060 (raw: 0.9).\n"
-		"EchoStorm: EchoFG's own estimate. Edge Aegis checks its edges both ways, for 1.5 ms more "
-		"at 1080p." },
+		"Camera + raw, Edge Aegis: better edges under heavy grain, for 3.1 ms a picture at 1080p on "
+		"an RTX 4060 (raw: 0.9).\n"
+		"EchoStorm: EchoFG's own estimate; with Edge Aegis its edges are checked both ways, for 1.5 "
+		"ms more at 1080p." },
 	{ IDC_MOTION_EDGE_AEGIS_HALF,
 		L"Edge Aegis at half size on a picture more than 2560 pixels wide, under Camera + raw or "
 		"EchoStorm: the same picture or a slightly better one, for half the time (3.5 ms against "
@@ -489,9 +425,8 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		L"Network variant. The current DLL contains a single network, so every preset gives the "
 		"same result." },
 	{ IDC_CHECK21,
-		L"Lets the network find skin (faces, hands) by itself, so that Skin detail applies there "
-		"and Detail everywhere else.\n"
-		"Off: the whole picture is treated alike, and Skin detail has no effect.\n"
+		L"Lets the network find skin (faces, hands) by itself, so that Skin detail applies there and "
+		"Detail everywhere else. Off: the whole picture is treated alike, and Skin detail is greyed.\n"
 		"Recommended: on." },
 	{ IDC_SLIDER3,
 		L"Overall strength of the effect, from 0 (none) to 2.00. 1.00 is the network's own result; "
@@ -501,121 +436,95 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 	{ IDC_SLIDER5,
 		L"Fine detail added by the network. Keeping it low is recommended." },
 	{ IDC_SLIDER6,
-		L"Fine detail added on skin (faces, hands), which Auto mask finds, set apart from Detail. "
-		"From -1.00 to 2.00.\n"
-		"No effect while Auto mask is off." },
+		L"Fine detail added on skin (faces, hands), which Auto mask finds, set apart from Detail. From "
+		"-1.00 to 2.00." },
 	{ IDC_SLIDER9,
-		L"Size at which the network works, as a percentage of the picture. Its cost follows the "
-		"number of pixels: lower is much faster, useful for 4K video on mid-range GPUs.\n"
-		"The picture itself keeps its native lossless resolution, only DLSS 5 NR is at lower "
-		"resolution." },
+		L"Size at which the network works, as a percentage of the picture. Its cost follows the number "
+		"of pixels: lower is much faster, for 4K video on mid-range cards.\n"
+		"Only the network works smaller: the picture keeps its own resolution." },
 	{ IDC_BUTTON3,
-		L"Restores the recommended DLSS settings. Kept as they are: whether DLSS 5 NR and DLSS SR "
-		"are on, the toggle key, the DLL paths and the working size.\n"
-		"Also resets the DLSS SR preset and DLAA (Scaling tab), and the Picture cleaner's preset "
-		"and its order with DLSS 5 NR (Detail tab)." },
+		L"Restores the recommended DLSS settings: the network's, the stabilizer's and 'Apply after "
+		"upscaling' (off), with DLSS SR's preset and DLAA box (Scaling tab) and the Picture cleaner's "
+		"preset and order with DLSS 5 NR (Detail tab).\n"
+		"Kept: whether DLSS 5 NR, DLSS SR and the Picture cleaner are on and where it runs, the "
+		"toggle key, the DLL paths and the working size." },
 
 	// HDR
 	{ IDC_CHECK18,
-		L"For files that carry both Dolby Vision and an HDR10 (PQ) or HLG layer: adapts the Dolby "
-		"Vision layer to the output.\n"
-		"Dolby Vision is processed entirely by the shaders, without the GPU video processor => no "
-		"hardware resizing, no RTX Video Super Resolution.\n"
+		L"For files that carry both Dolby Vision and an HDR10 (PQ) or HLG layer: plays the Dolby "
+		"Vision layer, adapted to the output. It is processed entirely by the shaders, without the "
+		"video processor: no hardware resizing, no Video Super Resolution.\n"
 		"Off: the HDR10 or HLG layer is played." },
 	{ IDC_COMBO10,
 		L"How HDR video is output.\n"
-		"Passthrough: sent unchanged to the HDR display, which does the tone mapping.\n"
-		"Tone map: the renderer adapts the picture to your display's peak brightness (box on the "
-		"right) and outputs HDR.\n"
-		"Spline: the curve of the SDR conversion's Metadata method, brought to your display's "
-		"peak.\n"
-		"Off: the video is output in SDR (see the box on the right of this tab).\n"
-		"Needs Windows 10, Direct3D 11 and an HDR display with Windows HDR on, or allowed to "
-		"switch on below.\n"
-		"RTX Video HDR needs Passthrough or a tone map method." },
+		"Passthrough: unchanged, the display tone maps it. Tone map: the renderer fits it to the "
+		"display's peak (Nits) and outputs HDR; Spline is the SDR conversion's Metadata curve brought "
+		"to that peak. Off: SDR, converted as the box on the right says.\n"
+		"Needs an HDR display with Windows HDR on, or switched on below. RTX Video HDR needs "
+		"Passthrough or a tone map." },
 	{ IDC_CHECK20,
 		L"The tone mapping takes the peak brightness from each picture, measured by the GPU and "
-		"smoothed over a few seconds, instead of the one written in the file (MaxCLL). For files "
-		"whose metadata is missing or wrong.\n"
-		"Applies to every tone map method. Available while one is chosen. The statistics show "
-		"the peak measured and the peak used." },
+		"smoothed over a few seconds, instead of the one the file says (MaxCLL): for files whose "
+		"metadata is missing or wrong. Every tone map method; the statistics show the peak measured "
+		"and the peak used." },
 	{ IDC_COMBO_DVTM,
 		L"How Dolby Vision video with dynamic metadata is tone mapped.\n"
 		"ST 2094-10: Dolby Vision's own curve, scene by scene, from the video's metadata.\n"
 		"Same as HDR: the method chosen above.\n"
 		"Available while a tone map method is chosen." },
 	{ IDC_EDIT_DISPLAYMAX,
-		L"Your display's real peak brightness in nits (100 to 10000), used by the tone mapping "
-		"methods, and by the HDR curve's presets (HDR curve tab, where the same value can be "
-		"set in passthrough).\n"
-		"Available while a tone mapping method is chosen." },
+		L"Your display's real peak brightness in nits (100 to 10000), for the tone map methods. The "
+		"HDR curve's presets follow it too: it is set on that tab as well, where it stays live in "
+		"passthrough." },
 	{ IDC_COMBO7,
-		L"Whether the filter may switch Windows HDR mode on by itself when HDR video (or RTX Video "
-		"HDR) starts: only in fullscreen, or always. 'On/off' also switches it back off "
-		"afterwards.\n"
-		"Needs Windows 10 and Direct3D 11." },
+		L"Whether the filter may switch Windows HDR on by itself when an HDR video starts: only in "
+		"fullscreen, or always. 'On/off' also switches it back off afterwards.\n"
+		"Not for RTX Video HDR, which needs Windows HDR on already. Windows 10, Direct3D 11." },
 	{ IDC_SLIDER1,
 		L"How bright subtitles, the player's messages and the statistics are drawn over an HDR "
 		"picture: about 100, 200 or 330 nits from left to right." },
 	{ IDC_CHECK19,
-		L"The NVIDIA driver turns SDR video into HDR.\n"
-		"Needs HDR output set to Passthrough or a tone map method, an HDR display with Windows "
-		"HDR on, an NVIDIA RTX card, the 64-bit filter, Direct3D 11, a bit depth other than "
-		"8-bit (Source tab), and a format converted by the video processor. Applies to SDR "
-		"video only.\n"
-		"The driver applies it only while the NVIDIA app has RTX Video HDR on, as bright as "
-		"the app's peak. The statistics show a star (*) when it is really running, what the "
-		"app is set to, and the peak the driver wrote." },
+		L"The NVIDIA driver turns SDR video into HDR, while the NVIDIA app has RTX Video HDR on.\n"
+		"Needs HDR output set to Passthrough or a tone map, an HDR display with Windows HDR on, an "
+		"NVIDIA RTX card, the 64-bit filter, a bit depth other than 8-bit and a format the video "
+		"processor converts (Source tab). The statistics show a star (*) when it really runs." },
 	{ IDC_CHECK14,
 		L"When HDR video is not output in HDR (SDR display, Windows HDR off, or HDR output set to "
 		"Off), converts it to SDR so that it doesn't look washed out." },
 	{ IDC_COMBO_SDRTM,
 		L"How HDR video is converted to SDR.\n"
-		"Fixed: one curve for every video.\n"
-		"Metadata: a curve made for the video's peak brightness (MaxCLL, else the mastering "
-		"display's peak, else 1000 nits) and the SDR brightness below.\n"
-		"Measured: the same curve, from the peak of each picture, measured by the GPU and "
-		"smoothed over a few seconds. Where the shaders convert the picture rather than the "
-		"video processor (Dolby Vision, for one), it works as Metadata.\n"
-		"Available while Convert to SDR is on." },
+		"Fixed: one curve for every video. Metadata: a curve made for the video's peak (MaxCLL, else "
+		"the mastering display's, else 1000 nits) and the SDR brightness. Measured: the same, from "
+		"each picture's peak measured by the GPU and smoothed; it works as Metadata on HLG video and "
+		"where the shaders convert the picture (Dolby Vision)." },
 	{ IDC_SLIDER2,
 		L"Target brightness of that conversion, in nits (25 to 400). Applies while you drag, so "
 		"you can judge it on the picture." },
 	{ IDC_SDR_PEAK_CUTS,
-		L"The measured peak (Measured peak, beside it, and the Measured method of the conversion "
-		"to SDR, on the right) is smoothed over three seconds so that the picture does not pump. With this, a "
-		"jump in the picture's mean brightness is taken for a scene cut and the smoothing starts "
-		"over: the new scene's peak is used from its first picture instead of after about 60, and "
-		"its highlights are not clipped meanwhile. A flash or a fast fade can be taken for a cut "
-		"too.\n"
-		"Available while one of the two is in use. Not carried by the presets." },
+		L"Measured peak and the Measured conversion to SDR smooth the peak over three seconds, so that "
+		"the picture does not pump. With this, a jump in the mean brightness is taken for a scene cut "
+		"and the smoothing starts over: the new scene's peak is used from its first picture, without "
+		"clipping its highlights. A flash or a fast fade can pass for a cut too." },
 
 	// HDR curve
 	{ IDC_HDRCURVE_ENABLE,
-		L"A curve on the light of every picture sent to the display in HDR: HDR10, HDR10+, Dolby "
-		"Vision, and SDR video turned into HDR by RTX Video HDR. It raises the shadows without "
-		"touching the highlights, moves the mid grey with the peak kept where it is, and softens "
-		"and caps the highlights. The three colours of a pixel get the same gain, so colours keep "
-		"their hue.\n"
-		"Applies last, after the tone mapping, before sharpening. Subtitles and the OSD are not "
-		"touched. With a peak cap, the HDR10 metadata sent to the display says the cap instead of "
-		"a higher peak of the film's, so that the display does not compress the highlights again.\n"
-		"Needs Direct3D 11 and HDR output. The curve and the presets come from Veyra." },
+		L"A curve on the light of every picture sent in HDR: it raises the shadows without touching "
+		"the highlights, moves the mid grey with the peak kept, and softens and caps the highlights, "
+		"the three colours of a pixel by the same gain so that hues are kept.\n"
+		"After the tone mapping and the HLG conversion, before the sharpening; subtitles and the OSD "
+		"untouched. With a cap, the HDR10 metadata sent to the display says the cap. Direct3D 11." },
 	{ IDC_HDRCURVE_PRESET,
-		L"Ready-made curves, written for a 1000-nit display and scaled to the display's peak "
-		"below: where the highlights roll off and the cap follow it.\n"
+		L"Ready-made curves.\n"
 		"Dark lift: shadows raised, mid grey a little brighter.\n"
 		"Highlight guard: highlights softened from 450 nits, capped at 1000.\n"
 		"Dark and bright: both.\n"
 		"Bright room: shadows and mid grey raised for a lit room.\n"
-		"Dark room: a darker mid grey, highlights softened and capped at 800.\n"
-		"Punch: a darker mid grey, for more contrast, highlights softened.\n"
+		"Dark room: shadows raised, a darker mid grey, highlights softened and capped at 800.\n"
+		"Punch: a darker mid grey for more contrast, highlights softened and capped at 1200.\n"
 		"Custom: the values on the right, as typed." },
 	{ IDC_HDRCURVE_NITS,
-		L"Your display's real peak brightness, in nits (100 to 10000): the same setting as Nits on "
-		"the HDR tab, which is greyed there in passthrough while the curve still uses it.\n"
-		"The presets' roll-off and cap follow it: written for 1000 nits, they are scaled by this "
-		"value over 1000. The shadows and the mid grey do not change with it." },
+		L"Your display's real peak brightness, in nits: the HDR tab's Nits, live here in passthrough "
+		"too. The presets' roll-off and cap follow it; the shadows and the mid grey do not." },
 	{ IDC_HDRCURVE_STRENGTH,
 		L"How much of the curve is applied: 0 % changes nothing, 100 % is the preset or the values "
 		"as they are, 200 % twice as much. The peak cap does not follow it." },
@@ -632,115 +541,86 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		L"From how many nits the highlights are softened, instead of being clipped by the display "
 		"(100 to 2000). 0: no softening." },
 	{ IDC_HDRCURVE_ROLLOFF,
-		L"How soft the highlights' roll-off is: at 100 % the brightest highlights reach the peak "
-		"cap (or 1000 nits) and never pass it; more lets them come closer to it sooner, less "
-		"keeps them further under it (10 to 200)." },
+		L"How soft the highlights' roll-off is: at 100 % the brightest highlights reach the cap (1000 "
+		"nits without one) and never pass it; more brings them closer to it sooner, less keeps them "
+		"further under it (10 to 200)." },
 	{ IDC_HDRCURVE_CAP,
 		L"The brightest the picture may be, in nits (100 to 4000), with no colour above it. "
 		"0: no cap." },
 	{ IDC_HDRCURVE_TUNE_KEY,
-		L"A key that tunes the curve to the film playing, with what is held with it.\n"
-		"The film pauses, the picture goes to 16 places spread over it -- 30 s at most, usually "
-		"4 to 15 -- and comes back to the picture it was on, playing again if it was. At each "
-		"place the light the curve receives is measured, RTX Video HDR's included. The values "
-		"found bring the film towards real HDR masters: the shadows raised where they sit "
-		"deeper than a master's under the picture's average (one EV at most), the mid grey moved "
-		"only where the whole film is far darker or brighter than a master (half an EV at most), "
-		"and the highlights rolled off under the display's peak where they do not fit it.\n"
-		"They are kept as the Custom values, at 100 %, as a preset's key keeps its preset. "
-		"Pressed again during it, it stops and changes nothing. Needs HDR output.\n"
-		"Set the display's peak above first: the roll-off and the cap follow it." },
+		L"A key that tunes the curve to the film playing and switches the curve on. The values found "
+		"bring the film towards real HDR masters: shadows raised where they sit deeper (one EV at "
+		"most), the mid grey moved only where the whole film is far darker or brighter (half an EV at "
+		"most), highlights rolled off under the display's peak. Pressed again during it, it stops and "
+		"changes nothing. Needs HDR output; set the display's peak first." },
 	{ IDC_HDRCURVE_TUNE_MOD,
-		L"What is held with the tune's key: none, Ctrl, Shift, Alt or two of them." },
+		L"What is held with the tune's key: none, Ctrl, Shift, Alt, or two or three of them." },
 
 	// Presentation
 	{ IDC_COMBO4,
 		L"How pictures are handed to Windows.\n"
-		"Flip: the modern, lower-latency mode. Render ahead needs it to time each picture to a "
-		"screen refresh.\n"
-		"Discard: the older mode, for drivers that misbehave with Flip.\n"
+		"Flip, recommended: the modern, lower-latency mode. Discard: the older one, for drivers that "
+		"misbehave with Flip.\n"
 		"HDR output always uses Flip." },
 	{ IDC_CHECK11,
 		L"In fullscreen, takes direct control of the display instead of going through the Windows "
 		"desktop. Lower latency, but menus and windows drawn over the video may not show, and "
 		"Alt+Tab is slower." },
 	{ IDC_CHECK15,
-		L"Upstream's timing, for Render ahead off: waits for the screen's next refresh before "
-		"sending each picture. Adds up to a refresh of delay.\n"
-		"Render ahead never waits for it." },
+		L"The original renderer's timing, for Render ahead off: waits for the screen's next refresh "
+		"before sending each picture. Adds up to a refresh of delay." },
 	{ IDC_CHECK13,
-		L"Upstream's timing, for Render ahead off: holds each picture until half a refresh "
-		"before its time on the audio clock, instead of sending it as soon as it is drawn.\n"
-		"Render ahead always holds the pictures it does not schedule this way." },
+		L"The original renderer's timing, for Render ahead off: holds each picture until half a "
+		"refresh before its time on the audio clock, instead of sending it as soon as it is drawn." },
 	{ IDC_CHECK16,
 		L"Recreates the Direct3D device when the player window moves to another screen. Only "
 		"needed if the picture is wrong after moving the player between monitors." },
 	{ IDC_CHECK26,
-		L"Prepares each picture in advance and shows it on the screen refresh closest to its time "
-		"on the audio clock, whatever the processing costs (DLSS, neural upscalers, Super "
-		"Resolution). Without it a picture reaches the screen a refresh or two after its time.\n"
-		"The statistics then show 'scheduled', and how many pictures were repeated or dropped.\n"
-		"Needs Direct3D 11 and the Flip swap effect (always used for HDR)." },
+		L"Prepares each picture in advance and shows it on the screen refresh closest to its time on "
+		"the audio clock, whatever the processing costs (DLSS, neural upscalers, Super Resolution). "
+		"Without it a picture reaches the screen a refresh or two late. Recommended.\n"
+		"Needs Direct3D 11 and the Flip swap effect (HDR always flips)." },
 	{ IDC_GROUP_WORKAROUNDS,
 		L"Fixes for what the screen or Windows impose on a film, beyond the renderer's own timing. "
 		"They need Render ahead." },
 	{ IDC_CADENCE_CUT,
-		L"A 23.976 fps film cannot be shared out evenly on a 60Hz screen: every 8 seconds two "
-		"pictures in a row stay three refreshes instead of three then two, a small hiccup in the "
-		"motion. 29.97 and 59.94 fps do the same every 17 seconds. No renderer can avoid it, only "
-		"choose where it goes.\n"
-		"Ticked, it waits for the next change of shot, a few seconds at most, and puts the hiccup "
-		"there, where it is not seen; a picture is then never more than about 13 ms off its time.\n"
-		"It only runs where hiccups come that often: 23.976, 29.97 and 59.94 fps on a 60Hz screen "
-		"(and on 120 or 144Hz), a 23.976 fps film on a 24Hz screen and 24 fps on 23.976Hz (one "
-		"every 42 seconds). Anywhere else -- 24 fps on 60Hz, 25 on 50Hz, a film at the screen's own "
-		"rate -- nothing is copied or measured, and the hiccup that a drift of the clocks brings "
-		"once an hour or so goes where it falls." },
+		L"A 23.976 fps film cannot be shared out evenly on a 60Hz screen: every 8 seconds a picture "
+		"stays a refresh longer, a small hiccup in the motion (the same on 120 and 144Hz; 29.97 and "
+		"59.94 fps every 17 s; 23.976 fps on 24Hz every 42 s).\n"
+		"Ticked, the hiccup waits for the next change of shot, a few seconds at most, where it is not "
+		"seen; a picture is never more than about 13 ms off its time. Rates with no such hiccup (24 "
+		"fps on 60Hz, 25 on 50Hz) are left alone." },
 	{ IDC_CADENCE_MADE,
-		L"When no change of shot comes in time, the hiccup's extra refresh shows a frame "
-		"interpolated between the two pictures instead of holding one: NVIDIA VFG's where it runs "
-		"(VFG model, Frame generation tab), else EchoFG's (For EchoFG).\n"
-		"A VFG model with no time for one refresh steps down before the first hiccup: high, medium, "
-		"low, then EchoFG. A frame not ready in time leaves the plain hiccup. Needs Direct3D feature "
-		"level 11_1." },
+		L"When no change of shot comes in time, the hiccup's extra refresh shows a frame made between "
+		"the two pictures: NVIDIA VFG's where it runs, with the VFG model (Frame generation tab), "
+		"else EchoFG's. A model too slow for the screen steps down before the first hiccup, then to "
+		"EchoFG; a frame not ready in time leaves the plain hiccup. Direct3D feature level 11_1." },
 	{ IDC_FRAMEGEN,
-		L"Every refresh of the screen shows the film as it is at that refresh's own moment, a "
-		"picture made between the two drawn around it: a film at 24 fps on a 60Hz screen moves "
-		"evenly, without the 3:2 cadence's judder, and no hiccup is left to place.\n"
-		"Auto: NVIDIA VFG where its runtime is installed and the GPU takes it (RTX 40 and later), "
-		"EchoFG elsewhere. NVIDIA VFG: VFG alone, nothing where it cannot run. EchoFG: on any card.\n"
-		"Nothing is made across a change of shot. A picture with no time to be made shows the drawn "
-		"picture nearer it, and when that comes too often the renderer takes VFG's model below, then "
-		"EchoFG. Each picture is asked for a frame earlier. Needs Direct3D 11 and render ahead.\n"
-		"Where the film and the screen nearly fit -- 23.976 fps on 60 or 120Hz, 29.97 on 60 -- the "
-		"drawn pictures keep refreshes of their own, and the hiccup the two rates owe is "
-		"interpolated: the film shown 2% slower over half a second or so. On a screen at the film's "
-		"own rate every refresh already has its picture, and only that hiccup is made." },
+		L"Every refresh shows the film at its own moment, a picture made between the two drawn around "
+		"it: 24 fps on a 60Hz screen moves evenly, without the 3:2 judder.\n"
+		"Auto: NVIDIA VFG where it runs (RTX 40 and later, its runtime installed), EchoFG elsewhere. "
+		"NVIDIA VFG: VFG, EchoFG while its model loads; nothing where VFG cannot run. EchoFG: any "
+		"card with Direct3D feature level 11_1.\n"
+		"Each picture is asked for a frame earlier. Needs Direct3D 11 and render ahead." },
 	{ IDC_FRAMEGEN_VFG,
-		L"NVIDIA VFG's model. Against the pictures truly between two of a film at 1080p, on an "
-		"RTX 4060: low 38.44 dB for 1.1 ms of GPU a picture, medium 38.85 for 4.4 ms, high 38.93 "
-		"for 31.6 ms, and 45 at 3840x1600. A 24 fps film at 60Hz takes two pictures every 42 ms: "
-		"the high model is too slow for it there.\n"
-		"When the model asked for is too slow, the renderer takes the one below, then EchoFG, and "
-		"the statistics say so. Another model is loaded while EchoFG makes the pictures.\n"
-		"It also makes the hiccups' interpolated frame (Presentation tab)." },
+		L"NVIDIA VFG's model, for the frame generation and the hiccups' interpolated frame "
+		"(Presentation tab). On an RTX 4060 at 1080p: low 1.1 ms a picture, medium 4.4, high 31.6, "
+		"too slow for 24 fps at 60Hz.\n"
+		"A model too slow for the screen steps down to the one below, then EchoFG, and the statistics "
+		"say so." },
 	{ IDC_FRAMEGEN_TARGET,
-		L"The pictures a second the frame generation shows. The screen is put in that rate as the "
-		"film starts -- 60 fps is 60Hz, 120 fps 120Hz -- and back three seconds after it is closed; "
-		"a player that asks for a display mode of its own meanwhile is given this rate instead.\n"
-		"A screen without that rate is put in its slowest multiple, each picture held as many "
-		"refreshes, and left as it is when it has none. A film faster than the target leaves the "
-		"screen alone.\n"
-		"Too much for the GPU, and the picture stutters: choose a lower one. Screen's own: the "
-		"screen is left as it is, and every refresh has its picture." },
+		L"The pictures a second the frame generation shows. The screen is put at that rate as the film "
+		"starts -- 60 fps is 60Hz -- and back three seconds after it is closed; a player's own "
+		"display mode is replaced by it meanwhile. A screen without that rate takes its slowest "
+		"multiple, or stays as it is.\n"
+		"Screen's own: the screen is left as it is. Too much for the GPU, the picture stutters: "
+		"choose a lower one." },
 	{ IDC_SWAPCHAIN_RENEW,
-		L"A bug in Windows, not in the renderer nor in the NVIDIA driver: after a while at "
-		"23.976Hz (often half an hour), Windows' graphics kernel loses its count of the screen's "
-		"refreshes and holds every picture to 1/23 s. The film then stutters about once a second "
-		"until it is restarted.\n"
-		"Ticked, the renderer notices pictures shown late although they were ready, and rebuilds "
-		"its swap chain, which clears it: a few pictures lost once. Unticked, the stutter stays as "
-		"Windows leaves it." },
+		L"A Windows bug, not the renderer's nor the driver's: after a while at 23.976Hz (often half an "
+		"hour), Windows loses count of the screen's refreshes and holds every picture to 1/23 s; the "
+		"film stutters about once a second until it is restarted.\n"
+		"Ticked, the default, the renderer notices pictures shown late although ready and rebuilds "
+		"its swap chain, which clears it: a few pictures lost once. Not in exclusive fullscreen." },
 	{ IDC_CHECK2,
 		L"Shows the renderer's statistics over the picture: formats, processing steps and their "
 		"cost, sync offset.\n"
@@ -748,10 +628,9 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 	{ IDC_COMBO6,
 		L"Whether the statistics keep a fixed size or grow with the window." },
 	{ IDC_SLIDER8,
-		L"Shows every picture later (positive) or earlier (negative) than its time, to match a "
-		"sound that arrives late, for example through an amplifier that delays it.\n"
-		"The picture moves by whole screen refreshes: the statistics show where it really is.\n"
-		"Applies while you drag. Not changed by presets." },
+		L"Moves every picture against its time, to match a sound that arrives late (through an "
+		"amplifier, for one). The picture moves by whole screen refreshes: the statistics show where "
+		"it really is. Applies while you drag." },
 };
 
 
@@ -1257,7 +1136,7 @@ void CVRSettingsPPage::EnableControls()
 	if (!IsWindows8OrGreater()) { // Windows 7: no Direct3D 11 video processor
 		const BOOL bEnable = !m_SetsPP.bUseD3D11;
 		for (const int id : { IDC_STATIC1, IDC_STATIC2, IDC_CHECK7, IDC_CHECK8, IDC_CHECK9,
-				IDC_CHECK4, IDC_CHECK3, IDC_CHECK5, IDC_STATIC3, IDC_COMBO4 }) {
+				IDC_CHECK4, IDC_CHECK5, IDC_STATIC3, IDC_COMBO4 }) {
 			Enable(id, bEnable);
 		}
 	}
@@ -1272,6 +1151,9 @@ void CVRSettingsPPage::EnableControls()
 		Enable(IDC_CHECK19, bEnable && (m_SetsPP.bHdrPassthrough || m_SetsPP.bHdrLocalToneMapping));
 #endif
 	}
+
+	// Doubling the frame rate is the hardware deinterlacing's: Off, nothing doubles it.
+	Enable(IDC_CHECK3, m_SetsPP.iVPDeinterlacing != DEINT_Disable && (IsWindows8OrGreater() || !m_SetsPP.bUseD3D11));
 
 	Enable(IDC_STATIC8, m_SetsPP.bConvertToSdr);
 	Enable(IDC_EDIT1, m_SetsPP.bConvertToSdr);
@@ -1334,9 +1216,9 @@ void CVRSettingsPPage::EnableControls()
 		Enable(id, bDebandLevel);
 	}
 	SetText(IDC_STATIC_CLEAN_NOTE,
-		grey.bCleaning ? L"On the decoded video, before it is converted or resized."
-		: !m_SetsPP.bUseD3D11 ? L"Needs Direct3D 11."
-		: L"Left to RTX Video Super Resolution, which cleans the picture itself.");
+		!grey.bCleaning ? L"Needs Direct3D 11."
+		: (grey.bSuperRes && m_SetsPP.iVPSuperRes != SUPERRES_Disable) ? L"Progressive video. Not on films Video Super Resolution takes."
+		: L"Progressive video, decoded, before it is converted or resized.");
 	for (const int id : { IDC_HIDE_LOGO, IDC_LOGO_FIND, IDC_LOGO_FORGET, IDC_LOGO_STATUS, IDC_STATIC_LOGO_LIST, IDC_LOGO_LIST }) {
 		Enable(id, grey.bLogo);
 	}
@@ -1407,6 +1289,10 @@ void CVRSettingsPPage::EnableControls()
 			IDC_STATIC21, IDC_STATIC22, IDC_STATIC23, IDC_STATIC24, IDC_STATIC25, IDC_STATIC26,
 			IDC_STATIC30, IDC_BUTTON3, IDC_STATIC_DLSSNR_SCALE, IDC_SLIDER9, IDC_EDIT11 }) {
 		Enable(id, bNROn);
+	}
+	// Skin detail is where the auto mask finds skin: without it, nowhere.
+	for (const int id : { IDC_STATIC26, IDC_SLIDER6, IDC_EDIT6 }) {
+		Enable(id, bNROn && m_SetsPP.bDlssNRAutoMask);
 	}
 	// The stabilizer works after the network, whatever its own history does. Its motion, and
 	// the network's vectors, are the Motion vectors group's, on the frame generation's tab.
@@ -1782,7 +1668,7 @@ INT_PTR CVRSettingsPPage::OnSectionMessage(HWND hDlg, UINT uMsg, WPARAM wParam, 
 				{ IDC_CHECK20, &m_SetsPP.bHdrLocalMeasurePeak, true  },
 				{ IDC_SDR_PEAK_CUTS, &m_SetsPP.bSdrPeakSceneCuts, false },
 				{ IDC_DLSSNR_ENABLE, &m_SetsPP.bDlssNR,        true  },
-				{ IDC_CHECK21, &m_SetsPP.bDlssNRAutoMask,      false },
+				{ IDC_CHECK21, &m_SetsPP.bDlssNRAutoMask,      true  },   // Skin detail follows it
 				{ IDC_CHECK23, &m_SetsPP.bDlssNRAfterUpscale,  true  },   // the cleaner's order follows it
 				{ IDC_CHECK25, &m_SetsPP.bDlssSR,              true  },
 				{ IDC_CHECK28, &m_SetsPP.bDlssSRDlaa,          false },
@@ -1937,7 +1823,7 @@ INT_PTR CVRSettingsPPage::OnSectionMessage(HWND hDlg, UINT uMsg, WPARAM wParam, 
 				{ IDC_COMBO6,  &m_SetsPP.iResizeStats,       false },
 				{ IDC_COMBO7,  &m_SetsPP.iHdrToggleDisplay,  false },
 				{ IDC_COMBO8,  &m_SetsPP.iVPSuperRes,        true  },   // the artifact removal steps aside for it
-				{ IDC_COMBO9,  &m_SetsPP.iVPDeinterlacing,   false },
+				{ IDC_COMBO9,  &m_SetsPP.iVPDeinterlacing,   true  },   // doubling the frame rate follows it
 				{ IDC_SHARPEN, &m_SetsPP.iSharpen,           true  },
 			};
 			for (const auto& c : byPosition) {
@@ -2301,7 +2187,7 @@ void CVRSettingsPPage::ShowFrameGenTarget()
 		const int hz = ScreenRate::PickFor(mi.szDevice, m_SetsPP.iFrameGenTarget);
 		text = !hz ? std::wstring(L"no such mode here: screen's own")
 			: hz == m_SetsPP.iFrameGenTarget ? std::format(L"the screen at {}Hz", hz)
-			: std::format(L"the screen at {}Hz, every {}", hz, hz / m_SetsPP.iFrameGenTarget);
+			: std::format(L"the screen at {}Hz, {} refreshes each", hz, hz / m_SetsPP.iFrameGenTarget);
 	}
 	SetText(IDC_FRAMEGEN_TARGET_NOTE, text.c_str());
 }
@@ -2417,10 +2303,10 @@ void CVRSettingsPPage::ShowPresets()
 		AddHint(IDC_PRESET_KEY1 + slot, L"Key that applies this preset during playback, without opening this page. The "
 			"player no longer receives this key combination, except while you type in a text "
 			"box.\n"
-			"A preset that changes Direct3D 11, the swap effect or exclusive fullscreen "
-			"restarts the rendering: the picture blinks briefly.", (UINT_PTR)&g_presetTags[slot * 5 + 1]);
-		AddHint(IDC_PRESET_SAVE1 + slot, L"Stores everything this page shows into this preset, applied or not. Takes effect "
-			"at once: Apply is not needed.", (UINT_PTR)&g_presetTags[slot * 5 + 2]);
+			"A preset that changes the bit depth restarts the rendering: the picture blinks briefly. "
+			"Direct3D 11 itself changes at the next film.", (UINT_PTR)&g_presetTags[slot * 5 + 1]);
+		AddHint(IDC_PRESET_SAVE1 + slot, L"Stores the settings into this preset, applied or not, but those the note below "
+			"leaves out. Takes effect at once: Apply is not needed.", (UINT_PTR)&g_presetTags[slot * 5 + 2]);
 		AddHint(IDC_PRESET_LOAD1 + slot, L"Puts this preset back into the page. Nothing changes until you click Apply. "
 			"Greyed while nothing has been saved here.", (UINT_PTR)&g_presetTags[slot * 5 + 3]);
 	}

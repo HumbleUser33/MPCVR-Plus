@@ -698,10 +698,10 @@ inline void CopyDlssSettings(Settings_t& dst, const Settings_t& src)
 // screen rather than to a taste: where the two DLLs are, the DLSS toggle key, how late the
 // room's sound is, the Measured method's tuning (registry only, as upstream has it, but
 // for the start over at a scene cut, which is on the HDR tab: a preset saved before it
-// was there would turn it off),
-// whether the statistics are up, and the whole of the Presentation tab. Presets saved by
-// earlier versions hold a Discard swap effect and the wait for a vertical blank, and
-// recalling one turned the scheduled presentation off for every SDR picture.
+// was there would turn it off), the HDR curve's tune key, whether the statistics are up
+// and their size, and the whole of the Presentation tab. Presets saved by earlier
+// versions hold a Discard swap effect and the wait for a vertical blank, and recalling
+// one turned the scheduled presentation off for every SDR picture.
 inline void KeepOutOfPreset(Settings_t& sets, const Settings_t& current)
 {
 	sets.iDlssNRToggleKey     = current.iDlssNRToggleKey;
@@ -713,6 +713,7 @@ inline void KeepOutOfPreset(Settings_t& sets, const Settings_t& current)
 	wcscpy_s(sets.szDlssSRDllPath, current.szDlssSRDllPath);
 	sets.iVideoDelay          = current.iVideoDelay;
 	sets.bShowStats           = current.bShowStats;
+	sets.iResizeStats         = current.iResizeStats;
 	sets.iSwapEffect          = current.iSwapEffect;
 	sets.bExclusiveFS         = current.bExclusiveFS;
 	sets.bVBlankBeforePresent = current.bVBlankBeforePresent;

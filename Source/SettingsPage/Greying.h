@@ -55,7 +55,8 @@ struct Greying {
 	bool bUpscalingList;     // Upscaling, and its label
 	bool bDownscalingList;   // Downscaling, and its label
 	bool bSuperRes;          // Video Super Resolution, and its label
-	bool bCleaning;          // Deblocking and Debanding, and their levels
+	bool bCleaning;          // Deblocking and Debanding, and their levels: they step aside on a
+	                         // film RTX Video Super Resolution takes (SuperResCleans)
 	bool bLogo;              // Hide the channel logo, and its buttons: kept under RTX Video
 	                         // Super Resolution, which does not hide logos
 	bool bDlssSRBox;         // "Use DLSS Super Resolution for upscaling"
@@ -99,7 +100,14 @@ inline Greying GreyingFor(const Settings_t& s, bool bWin8, bool bWin10, bool bDo
 	const bool bAllVPFormats = s.VPFmts.bNV12 && s.VPFmts.bP01x
 		&& s.VPFmts.bYUY2 && s.VPFmts.bOther;
 	const bool bVPAvailable = !(s.bUseD3D11 && !bWin8);   // no D3D11 VP on Windows 7
-	const bool bDlssSR = s.bUseD3D11 && s.bDlssSR;
+	// DLSS, its Super Resolution and its DLAA alike, is the 64-bit filter's: NGX has no 32-bit
+	// runtime. Ticked in the 32-bit one, it does nothing, and greys nothing.
+#ifdef _WIN64
+	constexpr bool kDlss = true;
+#else
+	constexpr bool kDlss = false;
+#endif
+	const bool bDlssSR = kDlss && s.bUseD3D11 && s.bDlssSR;
 	const bool bChromaToShaders = s.bUseD3D11 && s.bVPReplaceChroma;
 	const bool bVPTakesPicture = bAllVPFormats && bVPAvailable && !bDoViNow;
 	const bool bVPConverts = bVPTakesPicture && !bChromaToShaders;
@@ -123,11 +131,12 @@ inline Greying GreyingFor(const Settings_t& s, bool bWin8, bool bWin10, bool bDo
 #endif
 
 	// Deblocking and debanding clean the decoded planes before anything converts the
-	// picture, whoever does. RTX Video Super Resolution cleans the picture itself, in
-	// its own network: chosen, it takes the picture's cleaning over as it takes the
-	// resizing, and the two step aside rather than clean it twice. They are compute
-	// shaders: Direct3D 11.
-	g.bCleaning = s.bUseD3D11 && !(g.bSuperRes && s.iVPSuperRes != SUPERRES_Disable);
+	// picture, whoever does. They are compute shaders: Direct3D 11. RTX Video Super
+	// Resolution cleans the picture itself, in its own network, and they step aside for it
+	// rather than clean it twice -- on the films it takes, which their size decides
+	// (SuperResCleans), and on no other. They used to grey as soon as it was chosen, and a 4K
+	// film, which it does not take, was then cleaned by nobody.
+	g.bCleaning = s.bUseD3D11;
 	g.bLogo = s.bUseD3D11;
 
 	// DLSS Super Resolution, or DLSS's DLAA as the Picture cleaner on the Detail tab: one
@@ -136,11 +145,11 @@ inline Greying GreyingFor(const Settings_t& s, bool bWin8, bool bWin10, bool bDo
 	// does so on a second turn (CDX11VideoProcessor::VPScalePass). Ticked together -- a
 	// registry, a preset -- DLSS Super Resolution is the one that runs, and its box stays live
 	// so that it can be unticked. Each has its own preset.
-	const bool bCleaner = s.bUseD3D11 && s.bDlaaAfterScaling && !bDlssSR;
-	g.bDlssSRBox = s.bUseD3D11 && (!s.bDlaaAfterScaling || bDlssSR);
+	const bool bCleaner = kDlss && s.bUseD3D11 && s.bDlaaAfterScaling && !bDlssSR;
+	g.bDlssSRBox = kDlss && s.bUseD3D11 && (!s.bDlaaAfterScaling || bDlssSR);
 	g.bDlssSRDlaaBox = bDlssSR;
 	g.bDlssPresetList = bDlssSR;
-	g.bDlaaAfterBox = s.bUseD3D11 && !bDlssSR;
+	g.bDlaaAfterBox = kDlss && s.bUseD3D11 && !bDlssSR;
 	g.bDlaaPlaceList = bCleaner;
 	g.bDlaaPresetList = bCleaner;
 	// Before DLSS 5 NR or after it, where the network runs on the same side of the resizing.
@@ -179,4 +188,28 @@ inline Greying GreyingFor(const Settings_t& s, bool bWin8, bool bWin10, bool bDo
 	g.bMotionEdgeAegisHalf = g.bMotionMade && (s.iMotionMade == MOTION_MADE_Merged || s.iMotionMade == MOTION_MADE_EchoStormAegis);
 	g.bMotionResolution = g.bMotionSR || g.bMotionNR || g.bMotionDlaa || g.bMotionMade || g.bFrameGenVfg;
 	return g;
+}
+
+// The sources RTX Video Super Resolution takes at each of its sizes, as CD3D11VP::SetSuperRes
+// asks the driver for it: no larger either way round, 1080p with a little to spare.
+inline bool SuperResTakesSize(int iSuperRes, unsigned w, unsigned h)
+{
+	const unsigned longSide = w >= h ? w : h;
+	const unsigned shortSide = w >= h ? h : w;
+	switch (iSuperRes) {
+	case SUPERRES_SD:    return longSide <= 1024 && shortSide <= 576;
+	case SUPERRES_720p:  return longSide <= 1280 && shortSide <= 720;
+	case SUPERRES_1080p: return longSide <= 2048 && shortSide <= 1088;
+	case SUPERRES_1440p: return longSide <= 2560 && shortSide <= 1440;
+	}
+	return false;
+}
+
+// Whether RTX Video Super Resolution takes a film of this size, so that deblocking and
+// debanding step aside for it (CDX11VideoProcessor::CleaningAllowed): chosen and live, and the
+// film within its size.
+inline bool SuperResCleans(const Settings_t& s, bool bWin8, bool bWin10, bool bDoViNow, unsigned w, unsigned h)
+{
+	return GreyingFor(s, bWin8, bWin10, bDoViNow).bSuperRes && s.iVPSuperRes != SUPERRES_Disable
+		&& SuperResTakesSize(s.iVPSuperRes, w, h);
 }

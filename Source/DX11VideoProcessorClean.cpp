@@ -59,7 +59,9 @@ bool CDX11VideoProcessor::CleaningAllowed() const
 	s.iVPSuperRes = m_iVPSuperRes;
 	s.bVPReplaceChroma = m_bVPReplaceChroma;
 	s.bDlssSR = m_bDlssSR;
-	return GreyingFor(s, IsWindows8OrGreater() != FALSE, IsWindows10OrGreater() != FALSE, m_Dovi.bValid).bCleaning;
+	const bool bWin8 = IsWindows8OrGreater() != FALSE, bWin10 = IsWindows10OrGreater() != FALSE;
+	return GreyingFor(s, bWin8, bWin10, m_Dovi.bValid).bCleaning
+		&& !SuperResCleans(s, bWin8, bWin10, m_Dovi.bValid, m_srcWidth, m_srcHeight);
 }
 
 // Video in planes: luma in one, chroma in one (Cb and Cr together) or two. Packed

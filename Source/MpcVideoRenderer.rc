@@ -170,7 +170,7 @@ BEGIN
     LTEXT           "Method",IDC_STATIC40,14,32,40,8
     COMBOBOX        IDC_COMBO5,58,30,170,140,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     CONTROL         "Use this method instead of the video processor's chroma upsampling",IDC_CHECK27,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,50,300,10
-    LTEXT           "Better 4:4:4 colour detail, while the video processor keeps converting and resizing. RTX Video Super Resolution cannot run on the 4:4:4 picture it then receives.",IDC_STATIC,22,66,424,20
+    LTEXT           "Not with Video Super Resolution, which leaves a 4:4:4 picture alone.",IDC_STATIC,22,66,424,20
 END
 
 IDD_SECTION_SCALING DIALOGEX 0, 0, 460, 180
@@ -183,12 +183,12 @@ BEGIN
     LTEXT           "Not available while Dolby Vision is playing.",IDC_STATIC_VPDOVI_NOTE,22,42,200,8
     LTEXT           "Video Super Resolution",IDC_STATIC7,22,56,96,8
     COMBOBOX        IDC_COMBO8,140,54,82,80,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "Needs the video processor resizing. Not available with DLSS SR or the chroma replacement.",IDC_STATIC_SUPERRES_NOTE,22,70,200,20
+    LTEXT           "Needs the video processor resizing; not with DLSS SR, nor with the Chroma tab's box.",IDC_STATIC_SUPERRES_NOTE,22,70,200,20
     LTEXT           "Upscaling",IDC_STATIC39,14,94,46,8
     COMBOBOX        IDC_COMBO2,64,92,158,170,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     CONTROL         "Use a lighter filter for small enlargements",IDC_CHECK29,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,22,108,200,10
     COMBOBOX        IDC_COMBO16,64,120,158,170,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "Under 5 %, slightly cropped 4K film on a 4K screen, where a neural upscaler gains nothing visible.",IDC_STATIC_SMALL_NOTE,22,136,200,16
+    LTEXT           "Under 5 % on both sides, as a slightly cropped 4K film on a 4K screen.",IDC_STATIC_SMALL_NOTE,22,136,200,16
     LTEXT           "Downscaling",IDC_STATIC41,14,158,46,8
     COMBOBOX        IDC_COMBO3,64,156,158,100,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     GROUPBOX        "NVIDIA DLSS Super Resolution (experimental)",IDC_STATIC35,235,16,218,160
@@ -264,7 +264,7 @@ BEGIN
     LTEXT           "Strength",IDC_STATIC32,14,116,40,8
     CONTROL         "",IDC_SLIDER7,"msctls_trackbar32",WS_TABSTOP | 0x400,56,114,120,14
     EDITTEXT        IDC_EDIT8,180,115,42,12,ES_AUTOHSCROLL | ES_READONLY,WS_EX_RIGHT
-    LTEXT           "The motion it follows and the vectors the network is given are measured once for every step: their resolution and their kind are on the Frame generation tab, under Motion vectors.",IDC_STATIC_DLSSNR_MOTION,14,134,208,34
+    LTEXT           "It follows NVIDIA Optical Flow's raw motion, whatever the network is given. The network's vectors and the motion's resolution: For DLSS 5 NR and Motion vectors resolution, on the Frame generation tab.",IDC_STATIC_DLSSNR_MOTION,14,134,208,34
     GROUPBOX        "Network",IDC_STATIC30,235,16,218,160
     LTEXT           "Style",IDC_STATIC21,242,32,24,8
     COMBOBOX        IDC_COMBO11,268,30,60,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
@@ -333,7 +333,7 @@ BEGIN
     EDITTEXT        IDC_HDRCURVE_STRENGTH_TEXT,186,69,36,12,ES_AUTOHSCROLL | ES_READONLY,WS_EX_RIGHT
     LTEXT           "Display peak, nits (as Nits on the HDR tab)",IDC_STATIC_HDRCURVE_NITS,14,90,168,8
     EDITTEXT        IDC_HDRCURVE_NITS,186,88,36,12,ES_AUTOHSCROLL | ES_NUMBER,WS_EX_RIGHT
-    LTEXT           "The presets are written for a 1000-nit display: where their highlights roll off and their cap follow the display's peak. A value changed by hand makes the preset Custom.",IDC_STATIC,14,108,208,32
+    LTEXT           "The presets are written for a 1000-nit display and scaled to the peak above. A value changed by hand makes the preset Custom.",IDC_STATIC,14,108,208,32
     GROUPBOX        "Values",IDC_CARD_HDRCURVE_VALUES,235,16,218,130
     LTEXT           "Shadow lift, 1/100 EV",IDC_STATIC_HDRCURVE_LIFT,242,32,156,8
     EDITTEXT        IDC_HDRCURVE_LIFT,404,30,42,12,ES_AUTOHSCROLL,WS_EX_RIGHT
@@ -343,7 +343,7 @@ BEGIN
     EDITTEXT        IDC_HDRCURVE_MIDGREY,404,62,42,12,ES_AUTOHSCROLL | ES_NUMBER,WS_EX_RIGHT
     LTEXT           "Highlights roll off from, nits (0: none)",IDC_STATIC_HDRCURVE_START,242,80,156,8
     EDITTEXT        IDC_HDRCURVE_START,404,78,42,12,ES_AUTOHSCROLL | ES_NUMBER,WS_EX_RIGHT
-    LTEXT           "Roll-off, % (100: ends at the peak)",IDC_STATIC_HDRCURVE_ROLLOFF,242,96,156,8
+    LTEXT           "Roll-off, % (100: ends at the cap)",IDC_STATIC_HDRCURVE_ROLLOFF,242,96,156,8
     EDITTEXT        IDC_HDRCURVE_ROLLOFF,404,94,42,12,ES_AUTOHSCROLL | ES_NUMBER,WS_EX_RIGHT
     LTEXT           "Peak cap, nits (0: none)",IDC_STATIC_HDRCURVE_CAP,242,112,156,8
     EDITTEXT        IDC_HDRCURVE_CAP,404,110,42,12,ES_AUTOHSCROLL | ES_NUMBER,WS_EX_RIGHT
@@ -368,7 +368,7 @@ BEGIN
     COMBOBOX        IDC_FRAMEGEN_TARGET,80,66,60,140,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     LTEXT           "",IDC_FRAMEGEN_TARGET_NOTE,144,68,80,16
     LTEXT           "",IDC_FRAMEGEN_STATUS,14,88,208,18
-    LTEXT           "The target is the screen's rate while a film plays. Nothing is made across a change of shot. The hiccups are interpolated with it on: the Presentation tab's two boxes have nothing to do.",IDC_STATIC_FRAMEGEN_NOTE,14,108,208,32
+    LTEXT           "The target is the screen's rate while a film plays. Nothing is made across a change of shot. The hiccups are interpolated too; on a screen at the film's own rate, only they are made.",IDC_STATIC_FRAMEGEN_NOTE,14,108,208,32
     GROUPBOX        "Motion vectors",IDC_MOTION_GROUP,235,16,218,158
     LTEXT           "Motion vectors resolution",IDC_STATIC_FLOW_DIVIDER,242,30,204,8
     CONTROL         "",IDC_SLIDER10,"msctls_trackbar32",WS_TABSTOP | 0x400,242,40,160,14
@@ -382,7 +382,7 @@ BEGIN
     LTEXT           "For EchoFG",IDC_STATIC_MOTION_MADE,242,116,70,8
     COMBOBOX        IDC_MOTION_MADE,316,114,130,80,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     CONTROL         "Edge Aegis at half resolution on 4K sources",IDC_MOTION_EDGE_AEGIS_HALF,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,242,132,204,10
-    LTEXT           "One measurement a picture, before anything enlarges it, for every step. DLSS 5 NR's stabilizer always takes the raw vectors; NVIDIA VFG and EchoStorm measure their own.",IDC_STATIC_MOTION_NOTE,242,146,204,24
+    LTEXT           "One NVIDIA Optical Flow measurement a picture, before anything enlarges it, for every step; NVIDIA VFG and EchoStorm measure their own.",IDC_STATIC_MOTION_NOTE,242,146,204,24
 END
 
 IDD_SECTION_PRESENT DIALOGEX 0, 0, 460, 180
@@ -398,8 +398,8 @@ BEGIN
     CONTROL         "Wait for VBlank before Present",IDC_CHECK15,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,78,208,10
     CONTROL         "Adjust the frame presentation time",IDC_CHECK13,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,92,208,10
     CONTROL         "Render ahead: a refresh chosen for each picture",IDC_CHECK26,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,106,208,10
-    GROUPBOX        "Frame Pacing Workarounds",IDC_GROUP_WORKAROUNDS,20,120,202,49
-    CONTROL         "Hide the 60Hz hiccup on scene changes",IDC_CADENCE_CUT,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,27,132,192,10
+    GROUPBOX        "Frame pacing workarounds",IDC_GROUP_WORKAROUNDS,20,120,202,49
+    CONTROL         "Hide the cadence hiccup at a scene change",IDC_CADENCE_CUT,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,27,132,192,10
     CONTROL         "Otherwise, an interpolated frame (VFG, else EchoFG)",IDC_CADENCE_MADE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,37,144,182,10
     CONTROL         "Windows 23Hz stutter: rebuild the swap chain",IDC_SWAPCHAIN_RENEW,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,27,156,192,10
     GROUPBOX        "Statistics",IDC_STATIC_HEAD_STATS,235,16,218,54
@@ -488,7 +488,7 @@ BEGIN
     COMBOBOX        IDC_PRESET_KEY10,279,144,66,160,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     PUSHBUTTON      "Save",IDC_PRESET_SAVE10,353,144,44,12
     PUSHBUTTON      "Load",IDC_PRESET_LOAD10,401,144,44,12
-    LTEXT           "Save stores all options, applied or not. Load puts it back into the page: click Apply to use it. Not part of presets: the DLL paths, the DLSS 5 NR toggle key, Show statistics and the whole Presentation tab.",IDC_STATIC_PRESETS_NOTE,9,160,444,16
+    LTEXT           "Not in presets: the DLL paths, the DLSS 5 NR toggle key, the HDR curve's tune key, Start over at a scene cut (HDR tab), and the whole Presentation tab, the statistics and the video delay included.",IDC_STATIC_PRESETS_NOTE,9,160,444,16
 END
 
 /////////////////////////////////////////////////////////////////////////////

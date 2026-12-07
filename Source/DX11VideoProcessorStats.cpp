@@ -521,7 +521,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		const std::wstring rate = screen.target <= 0 ? std::wstring(L"every refresh")
 			: screen.bNone ? std::format(L"no {} Hz mode, every refresh", screen.target)
 			: every == 1 ? std::format(L"target {}", screen.target)
-			: std::format(L"target {}, {:.0f} Hz: every {}", screen.target, hz, every);
+			: std::format(L"target {}, {:.0f} Hz: {} refreshes each", screen.target, hz, every);
 		Line(L"  Frame gen", std::format(L"{}, {}", who, rate), m_FrameMaker.TimedCount() ? m_FrameMaker.SynthMs() : -1.0, false);
 		Line(L"    pictures", std::format(L"{} made, {} cuts, {} no time, {} skipped",
 			m_PresentSchedule.FramesMade(), m_PresentSchedule.FramesAtCut(), m_PresentSchedule.FramesNotMade(), m_PresentSchedule.FramesLate()),
@@ -536,7 +536,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		const double hz = 1000.0 / m_dRefreshPeriodMs;
 		const double filmMs = m_pFilter->m_FrameStats.GetAverageFrameDuration() / 10000.0 / (m_bDoubleFrames ? 2 : 1);
 		Line(L"  Frame gen", std::format(L"nothing to make: {:.3f} fps on {:.3f} Hz{}", 1000.0 / filmMs, hz,
-			asked == 1 ? std::wstring(L", every refresh has its picture") : std::format(L", every {}", asked)), -1.0, false);
+			asked == 1 ? std::wstring(L", every refresh has its picture") : std::format(L", {} refreshes each", asked)), -1.0, false);
 	}
 
 	// What the steps cost together, against the time a picture lasts: the first thing

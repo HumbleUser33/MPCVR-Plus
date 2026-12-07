@@ -1795,7 +1795,11 @@ more. The two are meant to be used together on a damaged source.
 
 RTX Video Super Resolution does its own cleaning, at 1:1 as well: on the same picture through
 the filter it took the blocking from 1.67 to 1.18 by itself (`playback_test --clean`), which is
-why the deblocking list and the debanding box step aside for it.
+why the deblocking and the debanding step aside for it -- on the films it takes, those within the
+size chosen for it as the filter asks the driver for it (`SuperResCleans`), and on no other. Until
+December 2026 the two greyed as soon as Super Resolution was chosen, and a 4K film, which it does
+not take, was then cleaned by nobody; the boxes now stay live, and the line under them says so.
+`playback_test --greying` checks the rule on a 1080p and a 4K film and each size's bounds.
 
 ## Hiding a channel's logo
 
@@ -1889,7 +1893,7 @@ background its shape can show. 1 is the default and what measured best; 0 to 3.
 
 Progressive two-plane video (NV12, P010, P016), Direct3D 11. An interlaced picture, an RGB or
 a packed source and three-plane formats pass untouched, and the statistics say why. **RTX Video
-Super Resolution leaves it on**, as it does not hide logos: with Super Resolution chosen the
+Super Resolution leaves it on**, as it does not hide logos: on a film Super Resolution takes the
 deblocking and the debanding step aside and the logo is still taken out, in the processor's own
 input. A logo that moves or changes, such as an animated one, is not what this is for.
 
@@ -2195,7 +2199,7 @@ leaves the window alone; a slow fade has no jump to take. Direct3D 9's own peak 
 does the same.
 
 The two options leave each other alone otherwise. With *Start over* on, the peak the curve was
-given is the same on all 1 918 pictures with *Hide the 60Hz hiccup* on and off, and the
+given is the same on all 1 918 pictures with *Hide the cadence hiccup* on and off, and the
 hiccups are the same with *Start over* on and off: 10 on scene changes, none forced, on the same
 pictures. They find cuts apart on purpose: the measurement's test costs nothing (the mean of the
 histogram it makes anyway, compared on the GPU in the same picture), and the cadence detector
@@ -2668,7 +2672,7 @@ film at 55 minutes, then none in the 10 minutes after. With this one, in MPC-HC 
 after 36 minutes, renewed 3 s later at the fourth group, 7 pictures left out in that minute and
 none in the 38 minutes that followed. A mode of a whole number of hertz has no beat, and the
 rule is off there; 29.97 or 59.94Hz would beat with their own, which is not measured.
-*Windows 23Hz stutter: rebuild the swap chain* (Presentation tab, *Frame Pacing Workarounds*, on by
+*Windows 23Hz stutter: rebuild the swap chain* (Presentation tab, *Frame pacing workarounds*, on by
 default) turns the renewal off when unticked: the stutter then stays as Windows leaves it, and
 the trace notes each time the swap chain would have been rebuilt.
 
@@ -2761,10 +2765,11 @@ Measured first as it was, in MPC-HC (a copy of it, the screen held at 60.000Hz),
 reading the screen: **17 slips in 143 s, one every 8.4 s**, each a 3,3, and nothing else repeated or
 left out; the screen showed 14 in the 123 s it was watched.
 
-Two boxes of the Presentation tab's *Frame Pacing Workarounds* say where they go:
+Two boxes of the Presentation tab's *Frame pacing workarounds* say where they go:
 
 - Neither, the default: where the nearest refresh puts them, as before (*where they fall* below).
-- **Hide the 60Hz hiccup on scene changes** (*on a scene cut*): the cadence is kept past the
+- **Hide the cadence hiccup at a scene change** (*on a scene cut*; *Hide the 60Hz hiccup on scene
+  changes* until December 2026, though it was never 60Hz's alone): the cadence is kept past the
   point where the nearest refresh would break it, and broken on the first cut found from a
   quarter of a refresh before that point to a quarter after (a 3:2 cadence), or from half a
   refresh to where the step was given up before -- three
@@ -3575,7 +3580,7 @@ presets.
 | Bit depth | Auto | The textures the renderer works in. Auto takes 16-bit float for HDR output (HDR video sent in HDR, and RTX Video HDR), 10-bit for another source above 8 bits, 8-bit otherwise: in HDR, 10-bit textures round at every step and leave two to five times the banding (see *Dithering*). Before 3.0 Auto took 10-bit for HDR output. DLSS 5 NR works in 16-bit float whatever this says; RTX Video HDR does not run in 8-bit |
 | GPU video processor: NV12, P010/P016, YUY2, Other supported formats | all ticked | The formats the hardware video processor converts. Hardware deinterlacing, RTX Video Super Resolution and RTX Video HDR work on these only. A format left unticked is converted and resized by the shaders, with the methods of the Chroma and Scaling tabs |
 | Deinterlacing: Hardware | On | The video processor's deinterlacing, for an interlaced source in a format it converts. *On, with future frames* is a workaround for drivers on which interlaced video judders |
-| Double the frame rate when deinterlacing | on | One picture a field: 50i plays as 50p, with twice the pictures to process. Needs hardware deinterlacing |
+| Double the frame rate when deinterlacing | on | One picture a field: 50i plays as 50p, with twice the pictures to process. The hardware deinterlacing's: greyed while *Deinterlacing: Hardware* is Off, as it is on Windows 7 under Direct3D 11 |
 | Blend fields when the shaders convert (4:2:0) | off | An interlaced 4:2:0 source the shaders convert (its format unticked, or Dolby Vision) has its two fields blended rather than combed. Progressive video is untouched |
 
 ### Chroma
@@ -3594,11 +3599,11 @@ One thing resizes the picture: DLSS Super Resolution if it is ticked, the video 
 | Setting | Default | What it does |
 |---|---|---|
 | Use the video processor for resizing | on | The video processor resizes instead of the shaders: fast, and below the Upscaling and Downscaling methods, which grey. With DLSS 5 NR on it enlarges what the network leaves. Greyed while a Dolby Vision film plays, which the shaders process whole |
-| Video Super Resolution | Off | The driver's Super Resolution (NVIDIA RTX, or Intel UHD 610 and later) while the video processor enlarges, for sources up to the size chosen. Needs the processor resizing, every format ticked on the Source tab, Windows 10, Direct3D 11 and the 64-bit filter. Greyed while DLSS SR or the chroma replacement is on. With DLSS 5 NR it runs after the network on a 4:2:0 picture, halving the colour resolution again |
+| Video Super Resolution | Off | The driver's Super Resolution (NVIDIA RTX, or Intel UHD 610 and later) while the video processor enlarges, for sources up to the size chosen. Needs the processor resizing, every format ticked on the Source tab, Windows 10, Direct3D 11 and the 64-bit filter. Greyed while DLSS SR or the chroma replacement is on. With DLSS 5 NR it runs after the network on a 4:2:0 picture, halving the colour resolution again. Deblocking and Debanding (Detail tab) step aside on the films it takes |
 | Upscaling | Jinc2m | Enlarges when the shaders resize. ArtCNN C4F16 DS, Anime4K CNN x2 M AR, RAVU-zoom and the four FSRCNNX entries enlarge the luma with a network; AR holds what it invented to the range the source covers. Ordered best first, each entry keeping its own number. The networks need Direct3D 11; Catmull-Rom stands in elsewhere and while DLSS SR is enlarging |
 | Use a lighter filter for small enlargements | off, Jinc2m | Under 5 % on both sides, a slightly cropped 4K film on a 4K screen for instance, the method in the list beside it is used instead: a network costs as much there as for a large enlargement, for nothing visible. The statistics name the method really in use |
 | Downscaling | Hamming | Reduces when the shaders resize. Ordered best first (`--tdownscale`, see *Spline36, and what a downscaler is for*): Lanczos, Bicubic sharp and Spline36 are close |
-| Use DLSS Super Resolution for upscaling | off | Enlarges with DLSS Super Resolution, in place of the video processor and of the Upscaling method, which greys; it cleans grain and compression noise too. Up to 4 times; the Upscaling method finishes a larger enlargement. Works with or without DLSS 5 NR. Experimental (see *DLSS Super Resolution*): moving subjects can still shimmer on grainy film |
+| Use DLSS Super Resolution for upscaling | off | Enlarges with DLSS Super Resolution, in place of the video processor and of the Upscaling method, which greys; it cleans grain and compression noise too. Up to 4 times; the Upscaling method finishes a larger enlargement. Works with or without DLSS 5 NR. Experimental (see *DLSS Super Resolution*): moving subjects can still shimmer on grainy film. Greyed while the Picture cleaner (Detail tab) is on, and in the 32-bit filter, which has no DLSS |
 | Also run when no enlarging is needed (DLAA) | off | DLSS runs on a picture already at the screen's size, rebuilding it without enlarging it, and on a larger one once the *Downscaling* method has brought it to the screen's size. A whole pass at the output size: 70 ms a frame at 4K on an RTX 3050, 14 ms at 1080p; 7.7 ms at 2560x1440 after the downscaler on an RTX 4060. Needs *Use DLSS Super Resolution* |
 | Preset | Automatic | DLSS Super Resolution's model: J and K are DLSS 4's, L and M DLSS 4.5's; Automatic lets DLSS choose for the ratio. Applies on the next picture. The Picture cleaner on the Detail tab has its own |
 | DLL | empty | `nvngx_dlss.dll` or its folder. Empty means search next to the filter and up; the Picture cleaner uses it too |
@@ -3610,13 +3615,13 @@ until the Picture cleaner took them to the Detail tab; a line in the box says wh
 
 | Setting | Default | What it does |
 |---|---|---|
-| Deblocking | Off | Takes out the 8x8 blocks and the ringing of MPEG-2 and XviD-like sources, on the decoded planes before anything converts or resizes the picture. *PP7 (light)* or *SPP (for a powerful GPU)*, which takes the blocks out further and keeps more of the picture for three times the GPU time. See *Deblocking and debanding*. Greyed with RTX Video Super Resolution chosen, and without Direct3D 11 |
+| Deblocking | Off | Takes out the 8x8 blocks and the ringing of MPEG-2 and XviD-like sources, on the decoded planes before anything converts or resizes the picture. *PP7 (light)* or *SPP (for a powerful GPU)*, which takes the blocks out further and keeps more of the picture for three times the GPU time. See *Deblocking and debanding*. Progressive video. Steps aside on a film RTX Video Super Resolution takes, and the line under the two says so; until December 2026 it greyed as soon as Super Resolution was chosen. Greyed without Direct3D 11 |
 | Strength | 3 | Five levels, each made for one strength of damage, for each method: level 3 for MPEG-2 at quantizer 8. Greyed while Deblocking is Off |
 | Debanding | off | Smooths the steps compression leaves in gradients, on the decoded planes. Same conditions as Deblocking |
 | Strength | 3 | Five levels; see *Deblocking and debanding*. Greyed while Debanding is off |
 | Sharpening: Method | Off | *Adaptive-Sharpen*, *Unsharp + Clamp* or *AMD CAS*, run after the resize, so it also reaches a film already at the screen's size. See *Sharpening* for what each is worth. Needs Direct3D 11 |
 | Intensity | 3 | Five levels, and a level is the same amount of sharpening whichever method is chosen: Adaptive-Sharpen's +4, +8, +13, +20 and +28 per cent of mean gradient, the other two set to give the same, calibrated through the filter. 3 is where the quality measurements settle. Greyed while Sharpening is Off |
-| Apply DLAA Picture Cleaner | off | DLSS's DLAA on the picture, to clean it: grain, compression noise, jagged edges. It resizes nothing. One or the other with *Use DLSS Super Resolution* (Scaling tab), which cleans as it enlarges; uses its DLL. GPU heavy at the screen's size: 4.4 ms a picture at 4K on an RTX 4060 with its Automatic preset, 1.3 ms before the scaling on a 1080p film. Was *Apply DLAA after scaling* on the Scaling tab, and keeps its setting. Experimental: a heavily grained film keeps some of its grain. See *The DLAA Picture cleaner, before or after the scaling*. Needs an NVIDIA RTX card, the 64-bit filter and Direct3D 11 |
+| Apply DLAA Picture Cleaner | off | DLSS's DLAA on the picture, to clean it: grain, compression noise, jagged edges. It resizes nothing. One or the other with *Use DLSS Super Resolution* (Scaling tab), which cleans as it enlarges; uses its DLL. GPU heavy at the screen's size: 4.4 ms a picture at 4K on an RTX 4060 with its Automatic preset, 1.3 ms before the scaling on a 1080p film. Was *Apply DLAA after scaling* on the Scaling tab, and keeps its setting. Experimental: a heavily grained film keeps some of its grain. See *The DLAA Picture cleaner, before or after the scaling*. Needs an NVIDIA RTX card, the 64-bit filter -- greyed in the 32-bit one -- and Direct3D 11 |
 | Before scaling / After scaling | After scaling | Where it runs: on the film at its own size before anything resizes it, or on the picture at the size it is shown at, whoever resized it. After cleaned film grain best (`--tdlaa`); before costs less wherever the film is smaller than the screen, and the video processor then resizes on a second turn after it. Greyed with the box |
 | Preset | Automatic | The cleaner's own DLSS model, apart from DLSS Super Resolution's: J, K, L or M, or Automatic, which lets DLSS choose; the statistics' *DLAA* step names it. Greyed with the box |
 | Run it after DLSS 5 NR | off | Where DLSS 5 NR runs on the same side of the resizing (after it with *Apply after upscaling*, before it otherwise), the cleaner after the network instead of before it. Live only then |
@@ -3632,24 +3637,25 @@ until the Picture cleaner took them to the Detail tab; a line in the box says wh
 
 | Setting | Default | What it does |
 |---|---|---|
-| Enable DLSS 5 NR | off | The network on every picture, at the source's size; the resizing is unchanged and comes after it. Forces 16-bit float internal textures. Needs an NVIDIA RTX card, Direct3D 11 and `nvngx_dlssnr.dll` |
-| Apply after upscaling | off | Runs at display resolution instead of the source's. Much heavier at 4K: four times the pixels of a 1080p film |
+| Enable DLSS 5 NR | off | The network on every picture, at the source's size or reduced to the *Working size*, and after the resizing with *Apply after upscaling*; the resizing is unchanged. Forces 16-bit float internal textures. Needs an NVIDIA RTX card, Direct3D 11 and `nvngx_dlssnr.dll` |
+| Apply after upscaling | off | Runs on the resized picture instead of the source's: much heavier on an enlarged one, four times the pixels from 1080p to 4K, and lighter on a reduced one |
 | Toggle key | F12 | Switches DLSS 5 NR on and off during playback. The filter swallows this key; *None* gives no shortcut |
 | DLL | empty | Empty means search the locations listed above |
 | Temporal stabilizer: Strength | 100 | 0–100. Where the history is trusted, the current picture weighs from 1 down to 0.25 at 100, the measured setting. 0 turns the stabilizer off; the network keeps its motion vectors, which *For DLSS 5 NR* on the Frame generation tab sets. Applies live |
 | Style | Default | Default / Natural / Cinematic. Applies live |
 | Preset | 0 | **No effect with the DLL builds seen so far** — they ship a single network and every preset falls back to it |
-| Auto mask | on | The network finds skin (faces, hands) by itself and gives it *Skin detail* rather than *Detail*. Off, the whole picture is treated alike and *Skin detail* does nothing: on a 1950 film, the output without it measured the same with Skin detail at 0, 0.50, 0.90 and 2.00, and with it the network changed a face by 19 thousandths of luma more at the defaults (`--tautomask`) |
+| Auto mask | on | The network finds skin (faces, hands) by itself and gives it *Skin detail* rather than *Detail*. Off, the whole picture is treated alike and *Skin detail*, which then does nothing, greys: on a 1950 film, the output without it measured the same with Skin detail at 0, 0.50, 0.90 and 2.00, and with it the network changed a face by 19 thousandths of luma more at the defaults (`--tautomask`) |
 | Intensity | 1.50 | 0 to 2.00. 1.00 is the network's own result; above it, its changes are amplified |
 | Local tone | 0.30 | Low on purpose: the local terms amplify frame-to-frame variation |
 | Detail | 0.50 | Fine detail added by the network |
-| Skin detail | 0.90 | −1.00 to 2.00. On the skin Auto mask finds; nothing while it is off |
+| Skin detail | 0.90 | −1.00 to 2.00. On the skin Auto mask finds; greyed while it is off |
 | Working size | 100 % | 50–100 %, in steps of 5. See *A working size below the picture's*: the network runs on the picture reduced, and its change is carried back onto the picture. Taken on Apply, which starts the network again. Registry `DlssNRWorkingScale` |
 
 **Default** on this tab resets the tuning: Style, Preset, Auto mask, the four sliders under them,
-the stabilizer, *Apply after upscaling*, and on the Scaling tab
-the DLSS SR preset and DLAA. It leaves alone whether DLSS 5 NR and DLSS SR are on, the toggle
-key, both DLL paths, and the working size, which is what the card can carry.
+the stabilizer, *Apply after upscaling*, on the Scaling tab the DLSS SR preset and DLAA, and on
+the Detail tab the Picture cleaner's preset and *Run it after DLSS 5 NR*. It leaves alone whether
+DLSS 5 NR, DLSS SR and the Picture cleaner are on and where the cleaner runs, the toggle key, both
+DLL paths, the working size, which is what the card can carry, and the Motion vectors lists.
 
 ### HDR
 
@@ -3712,12 +3718,12 @@ See *Frame generation*. Direct3D 11 and render ahead.
 | Wait for VBlank before Present | off | Upstream's timing, with render ahead off: waits for the next refresh before each picture. Greyed while render ahead is on, which never waits for it |
 | Adjust the frame presentation time | on | Upstream's timing, with render ahead off: holds each picture until half a refresh before its time. Greyed while render ahead is on, which always holds the pictures it does not schedule |
 | Render ahead: a refresh chosen for each picture | on | See *Render ahead* and *A refresh chosen for every picture*. Gives every picture a refresh chosen in advance, and starts each early enough for it. Needs Direct3D 11, and the flip model for the first of the two. Registry `DlssRenderAhead` |
-| *Frame Pacing Workarounds*, greyed with render ahead off: | | |
-| Hide the 60Hz hiccup on scene changes | off | See *Cadence slips: on a scene cut, or a picture made between two*. The refresh a film at 23.976, 29.97 or 59.94 fps owes a screen at 60Hz every few seconds -- two pictures in a row held three refreshes at 23.976 -- waits for the next change of shot, where it is not seen. It runs only where such hiccups come often: 23.976, 29.97 and 59.94 fps at 60Hz (and 120 or 144Hz), 23.976 fps on a 24Hz mode and 24 fps on 23.976Hz; elsewhere nothing is copied or measured and the statistics have no *Hiccups* line. Registry `CadenceSlips` 1 |
+| *Frame pacing workarounds*, greyed with render ahead off: | | |
+| Hide the cadence hiccup at a scene change | off | See *Cadence slips: on a scene cut, or a picture made between two*. The refresh a film at 23.976, 29.97 or 59.94 fps owes a screen at 60Hz every few seconds -- two pictures in a row held three refreshes at 23.976 -- waits for the next change of shot, where it is not seen. It runs only where such hiccups come often: 23.976, 29.97 and 59.94 fps at 60Hz (and 120 or 144Hz), 23.976 fps on a 24Hz mode and 24 fps on 23.976Hz; elsewhere nothing is copied or measured and the statistics have no *Hiccups* line. Called *Hide the 60Hz hiccup on scene changes* until December 2026. Registry `CadenceSlips` 1 |
 | Otherwise, an interpolated frame (VFG, else EchoFG) | off | When no change of shot comes in time, the refresh added shows a frame made between the two pictures: NVIDIA VFG's where it runs, with the Frame generation tab's *VFG model*, stepped down before the first hiccup where it has no time for a refresh, high to medium to low, then EchoFG; EchoFG's otherwise, and for a hiccup VFG has no time for, on the motion *For EchoFG* gives it. See *NVIDIA VFG's, since December 2026*. Needs the box above, and Direct3D feature level 11_1. Called *Otherwise, show an interpolated frame (EchoFG)* until December 2026. Registry `CadenceSlips` 2 |
 | Windows 23Hz stutter: rebuild the swap chain | on | See *A swap chain that starts skipping flips*. A bug of Windows' graphics kernel, which after a while at 23.976Hz holds every picture to 1/23 s: the swap chain is rebuilt when pictures ready in time are shown late. Unticked, the stutter stays as Windows leaves it. Registry `SwapChainRenew` |
 | Show statistics | off | The statistics over the picture; Ctrl+J in MPC-HC |
-| Size | Fixed size | Whether the statistics keep their size or grow with the window |
+| Size | Fixed size | Whether the statistics keep their size or grow with the window. Out of the presets since December 2026, as the rest of this tab |
 | Video delay | 0 ms | See *A video delay, for a sound that arrives late*. Every picture shown that long after its time, −200 to +500 ms, to the nearest refresh. Applies as the slider is dragged |
 
 Nothing on this tab is part of a preset (see *Presets*).
@@ -3727,8 +3733,8 @@ Nothing on this tab is part of a preset (see *Presets*).
 The **Presets** tab holds ten sets of settings. Each line has a name, a key, *Save* and
 *Load*:
 
-- *Save* keeps everything the page shows at that moment, applied or not, and writes it at
-  once, without waiting for Apply.
+- *Save* keeps the settings as the page shows them at that moment, applied or not, but those
+  left out below, and writes them at once, without waiting for Apply.
 - *Load* brings a preset back into the page and lights Apply; nothing is in force until
   Apply is pressed, so what was loaded can be read first. *Load* is greyed on a line nothing
   was saved in.
@@ -3744,14 +3750,17 @@ The **Presets** tab holds ten sets of settings. Each line has a name, a key, *Sa
   player. While a text box is being typed in, it swallows nothing.
 
 A preset is every setting there is, with exceptions that belong to the installation, the
-room or the screen and not to a taste: the two DLL paths, the DLSS 5 NR toggle key, whether the
-statistics are showing -- a preset saved while they were up used to bring them up with it --
-and the whole Presentation tab, the video delay with it. The presentation options went out in
-2.5: presets saved before hold the *Discard* swap effect and the wait for a vertical blank, and
-recalling one turned the scheduled presentation off for every SDR picture. Recalling one that
-changes Direct3D 11 or the texture format restarts the
-rendering, the same short break those options cause from the page; between two presets that
-differ only in the picture, the change is immediate. Measured with `playback_test --presets`,
+room or the screen and not to a taste: the two DLL paths, the DLSS 5 NR toggle key, the HDR
+curve's tune key, the Measured method's tuning -- *Start over at a scene cut* on the HDR tab, and
+the two values only the registry holds --, whether the statistics are showing -- a preset saved
+while they were up used to bring them up with it -- and their size, and the whole Presentation
+tab, the video delay with it. The presentation options went out in 2.5, the statistics' size in
+December 2026: presets saved before hold the *Discard* swap effect and the wait for a vertical
+blank, and recalling one turned the scheduled presentation off for every SDR picture. Recalling
+one that changes the bit depth restarts the rendering, the same short break the option causes
+from the page. Direct3D 11 is chosen as the filter is made, so a preset that changes it takes
+effect at the next film, as the option does from the page. Between two presets that differ only
+in the picture, the change is immediate. Measured with `playback_test --presets`,
 which saves a Catmull-Rom preset on F6 in the first slot and a Lanczos3 one with
 Adaptive-Sharpen on Ctrl+F7 in the last, and presses F7, Ctrl+F7, Ctrl+F6 and F6 during
 playback: F7 alone and Ctrl+F6 change nothing, the Scaling line follows the other two, and no frame is skipped.
@@ -3845,7 +3854,7 @@ steps work in.
 | Scaling | From what size to what size, and what does it, with all it costs: the processor's second turn after DLSS 5 NR or the Picture cleaner, DLSS SR, or an mpv prescaler, each with the resize shader that finishes the job; under DLSS SR a *motion* line only when it was given no vectors, and why. `SuperResolution*` when the driver's Super Resolution runs, and `(No Super Resolution when chroma by shaders)` when it was asked for on a 4:4:4 picture. When the processor resized in its own step, a time here is only the resize shader copying the picture to its place -- a film with black bars, or one in a window -- and the line says `placed by the shaders`: 0.5 ms for a 2.39:1 film on a 4K screen, which is not Super Resolution's (that is in the processor's time). With *DLSS SR* ticked and not enlarging, a sub-line says why |
 | DLAA | *Apply DLAA Picture Cleaner*: DLSS's DLAA, its mode, its preset and the size it runs at; its vectors are on the *Motion* step. Where it runs: before the *Scaling* step at the film's size, or after it at the size the picture is shown at; before DLSS 5 NR on the same side, or after it with *Run it after DLSS 5 NR*. Asked for and not running, it says why |
 | Finish | What runs at the size the picture is shown at: a correction, the tone mapping, the sharpening and its level, the player's shaders, the dither |
-| Cadence | With *Hide the 60Hz hiccup on scene changes*: the picture copied out of the back buffer and measured for a scene change, every picture while a hiccup may come. Under it, *VFG* or *EchoFG* is the interpolated frame (*Otherwise, an interpolated frame (VFG, else EchoFG)*), VFG with its model: VFG's time a low one of its last nine, EchoFG's the median of its last five times on the GPU, each brought to the GPU's clock of the moment, and not in the total, since it is made every few seconds and not for every picture. The motion it stands on, where it is measured on the pair, is on the *Motion* step; the two together decide whether one is made |
+| Cadence | With *Hide the cadence hiccup at a scene change*: the picture copied out of the back buffer and measured for a scene change, every picture while a hiccup may come. Under it, *VFG* or *EchoFG* is the interpolated frame (*Otherwise, an interpolated frame (VFG, else EchoFG)*), VFG with its model: VFG's time a low one of its last nine, EchoFG's the median of its last five times on the GPU, each brought to the GPU's clock of the moment, and not in the total, since it is made every few seconds and not for every picture. The motion it stands on, where it is measured on the pair, is on the *Motion* step; the two together decide whether one is made |
 | Frame gen | With *Frame generation*: who makes the pictures (VFG and its model, the one left as too slow for this GPU, or EchoFG and why not VFG), the target, *every refresh* without one or *no N Hz mode* on a screen that has none for it, and what one picture made costs the GPU, not in the total; their motion is on the *Motion* step, and EchoFG's time here is the picture alone. Under it, how many were made; how many shown as the drawn picture nearer them, for a cut (`cuts`) and for want of time (`no time`); how many `skipped`, their refresh past already; and *screen*, the display mode the player asked for and was given the target's rate instead of. Where the film is on the screen against its time is *On screen*'s. On a screen no faster than the film, *nothing to make* and the two rates |
 
 Each time is the mean of the last 32 pictures, measured on the GPU with timestamps read back
