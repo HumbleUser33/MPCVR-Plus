@@ -438,6 +438,7 @@ private:
 	enum MotionSlot { kMotionNRRaw = 0, kMotionNRVectors = 1, kMotionSR = 2, kMotionMade = 3, kMotionMadeRaw = 4, kMotionMadeBack = 5 };
 	bool m_bMotionNewPicture = false;   // the next Process sees a new picture, not a redraw
 	bool m_bMotionMeasured = false;     // the stage measured the picture at hand
+	bool m_bMotionForMade = false;      // and for EchoFG's pictures, which may take its vectors
 	bool m_bMotionCutTraced = false;    // and its cut went to the trace
 	uint64_t m_motionId = 0;            // the picture's name for the cut it read back
 	uint64_t m_cutCounter = 0;          // names for every picture tested for a cut, the stage's or the slips'
@@ -622,8 +623,9 @@ private:
 	bool m_bCadenceMadeQueued = false;         // the last picture had one made, shown or not: its GPU time is not a drawn picture's
 	void CadenceReadTiming();
 	// The picture at t between the last two into the made picture index: on the motion stage's
-	// vectors when it measured this picture, else on the pair's (CFrameMaker::Make).
-	bool CadenceMake(float t, int index, bool bTime);
+	// vectors when it measured this picture for EchoFG, else on the pair's (CFrameMaker::Make).
+	// bEchoFG: EchoFG's even where VFG makes the pictures, a hiccup VFG has no time for.
+	bool CadenceMake(float t, int index, bool bTime, bool bEchoFG = false);
 	bool m_bMadeGeneratorSet = false;          // the frame maker was told the generator asked for
 
 	// Frame generation: every refresh, or every k-th, shows the film at its own moment
@@ -689,6 +691,14 @@ private:
 	unsigned m_fgShortNoted = 0;               // pictures with no time noted in the trace, the first few
 	std::atomic<int> m_cadenceAhead = 0;       // how much earlier samples are asked for so that one can be made, 100 ns
 	unsigned m_cadenceMadeFailed = 0;          // forced slips a made picture could not be had for
+	// The hiccups' interpolated frame where the frame generation makes none, VFG's model one step
+	// cheaper where it has no room (CFrameMaker::StepDown): decided on what it takes against a
+	// refresh before a hiccup needs it, and on two hiccups in a row it had no time for.
+	void CadenceJudgeVfg();
+	void CadenceVfgShort(bool bVfg);
+	void CadenceVfgDown(const std::wstring& why);
+	unsigned m_cadenceVfgShort = 0;            // hiccups in a row VFG had no time for
+	bool m_bCadenceRetimeEcho = false;         // a hiccup refused on EchoFG's time: timed again
 	// MPCVR_CADENCE_DUMP: the first made pictures kept with the two they were made between
 	Tex2D_t m_TexCadenceDump[3];
 	bool m_bCadenceDumpPending = false;

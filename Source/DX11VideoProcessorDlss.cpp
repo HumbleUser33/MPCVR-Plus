@@ -440,6 +440,7 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 	const bool bNew = m_bMotionNewPicture;
 	m_bMotionNewPicture = false;
 	m_bMotionMeasured = false;
+	m_bMotionForMade = false;
 	m_bMotionCutTraced = false;
 
 	// DLSS 5 NR's network is given its vectors whatever its stabilizer does.
@@ -473,7 +474,9 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 	const bool bDlaaStep = bDlaa || bSRDlaa;
 	const bool bDlaaCamera = bDlaaStep && m_iMotionDlaa == MOTION_VEC_Camera;
 	const bool bDlaaStrict = bDlaaStep && m_iMotionDlaa == MOTION_VEC_Auto;
-	const bool bMadeStage = bFG || (CadenceSlips() == CADENCE_SLIPS_OnCutOrMade && CadenceActive() && !MadeOnEchoStorm());
+	// The hiccups' interpolated frame likewise: nothing where VFG makes it, and EchoFG in its place
+	// for a hiccup VFG has no time for measures the pair itself, as it was timed (CadenceMake).
+	const bool bMadeStage = bFG || (CadenceSlips() == CADENCE_SLIPS_OnCutOrMade && CadenceActive() && bEchoFG && !MadeOnEchoStorm());
 	// Camera + raw: the camera model's cleaned vectors, the raw ones and the raw ones backward
 	// (CadenceMake), on the strict ones as well where they are all there is: the same pictures
 	// once the raw vectors are given back (--tfgmotion --fgcombine).
@@ -564,6 +567,7 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 	m_DlssStageTimes.End(m_pDeviceContext, CGpuStageTimes::Motion);
 	m_motionId = m_cutCounter;
 	m_bMotionMeasured = true;
+	m_bMotionForMade = bMadeStage;
 	if (m_PacingTrace.Enabled() && m_MotionStage.CutMeasured()) {
 		m_SRCutReadback.Copy(m_pDevice, m_pDeviceContext, m_MotionStage.GetCutState(), m_rtStart);
 		m_bMotionCutTraced = true;

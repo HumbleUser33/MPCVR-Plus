@@ -211,6 +211,7 @@ void CFrameMaker::StartVfg()
 	}
 	m_vfgState.store(kVfgLoading);
 	m_vfgTimes.Clear();
+	m_vfgTimedOnPictures = 0;
 	CComPtr<ID3D11Device> pDevice = m_pDevice;
 	const UINT w = Width(), h = Height(), mode = m_vfgMode, flow = m_vfgFlow;
 	m_vfgThread = std::thread([this, pDevice, w, h, format, mode, flow]() {
@@ -234,6 +235,7 @@ void CFrameMaker::StopVfgModel()
 	m_vfgPair = 0;
 	m_bVfgTimed = false;
 	m_vfgTimes.Clear();
+	m_vfgTimedOnPictures = 0;
 	if (m_vfgState.load() != kVfgFailed) {
 		m_vfgState.store(kVfgNone);   // made again at the next Prepare
 	}
@@ -296,6 +298,7 @@ void CFrameMaker::Release()
 	m_bProbeOpen = false;
 	m_echoTimes.Clear();
 	m_vfgTimes.Clear();
+	m_vfgTimedOnPictures = 0;
 	m_probeCount = m_probeNext = 0;
 	m_rect.SetRectEmpty();
 	m_format = DXGI_FORMAT_UNKNOWN;
@@ -498,13 +501,14 @@ bool CFrameMaker::MeasurePair(ID3D11DeviceContext* pContext, const UINT encoding
 }
 
 bool CFrameMaker::Make(ID3D11DeviceContext* pContext, const float t, const int index, ID3D11ShaderResourceView* pMotion,
-	const UINT encoding, bool bTime, ID3D11ShaderResourceView* pRaw, ID3D11ShaderResourceView* pBackward)
+	const UINT encoding, bool bTime, ID3D11ShaderResourceView* pRaw, ID3D11ShaderResourceView* pBackward, const bool bEchoFG)
 {
 	if (!m_bReady || !HavePair() || index < 0 || index >= kMaxMade) {
 		return false;
 	}
-	// VFG once its model is loaded, timed by CUDA's events; EchoFG until then, and if it fails.
-	if (m_wanted == Generator::Vfg && VfgReady() && MakeVfg(pContext, t, index)) {
+	// VFG once its model is loaded, timed by CUDA's events; EchoFG until then, if it fails, and
+	// where it is asked for in VFG's place.
+	if (!bEchoFG && m_wanted == Generator::Vfg && VfgReady() && MakeVfg(pContext, t, index)) {
 		m_madeByVfg[index] = true;
 		return true;
 	}
@@ -586,10 +590,20 @@ bool CFrameMaker::Make(ID3D11DeviceContext* pContext, const float t, const int i
 // VFG is not left at a fraction of its clock.
 double CFrameMaker::MadeMs() const
 {
-	if (Times().count <= 0) {
-		return MakesVfg() && m_vfgWarmMs > 0 ? m_vfgWarmMs : 2.0 + 4.0 * m_rect.Width() * m_rect.Height() / 1e6;
+	return MadeMsOf(MakesVfg());
+}
+
+double CFrameMaker::EchoMs() const
+{
+	return MadeMsOf(false);
+}
+
+double CFrameMaker::MadeMsOf(const bool bVfg) const
+{
+	if ((bVfg ? m_vfgTimes : m_echoTimes).count <= 0) {
+		return bVfg && m_vfgWarmMs > 0 ? m_vfgWarmMs : 2.0 + 4.0 * m_rect.Width() * m_rect.Height() / 1e6;
 	}
-	return Median(Part::All);
+	return Median(Part::All, bVfg);
 }
 
 // The parts are for the statistics alone: what decides is the whole, MadeMs. Their medians are
@@ -597,18 +611,17 @@ double CFrameMaker::MadeMs() const
 double CFrameMaker::PairMotionMs() const
 {
 	return m_shownMotion == Motion::OpticalFlow || m_shownMotion == Motion::EchoStorm || m_shownMotion == Motion::StageMerged
-		? Median(Part::Motion) : -1.0;
+		? Median(Part::Motion, false) : -1.0;   // EchoFG's alone measures motion here
 }
 
 double CFrameMaker::SynthMs() const
 {
-	return Median(Part::Synthesis);
+	return Median(Part::Synthesis, MakesVfg());
 }
 
-double CFrameMaker::Median(const Part part) const
+double CFrameMaker::Median(const Part part, const bool bVfg) const
 {
-	const MadeTimes& times = Times();
-	const bool bVfg = MakesVfg();
+	const MadeTimes& times = bVfg ? m_vfgTimes : m_echoTimes;
 	const double probe = bVfg ? 0.0 : ProbeMs();
 	float now[MadeTimes::kMost];
 	int n = 0;
@@ -682,6 +695,8 @@ double CFrameMaker::ReadTimes(ID3D11DeviceContext* pContext)
 		if (ms >= 0) {
 			m_bVfgTimed = false;
 			m_vfgTimes.Add(ms, 0.0, MadeTimes::kMost);
+			m_vfgTimedOnPictures++;
+			m_bLastReadVfg = true;
 			made = ms;
 		}
 	}
@@ -693,6 +708,7 @@ double CFrameMaker::ReadTimes(ID3D11DeviceContext* pContext)
 		}
 		if (hr == S_OK) {
 			m_echoTimes.Add(ms, ProbeMs(), kEchoTimes, m_bTimedPair ? motionMs : -1.0);
+			m_bLastReadVfg = false;
 			made = ms;
 		}
 	}

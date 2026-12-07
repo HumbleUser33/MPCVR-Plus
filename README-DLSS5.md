@@ -2775,9 +2775,11 @@ Two boxes of the Presentation tab's *Frame Pacing Workarounds* say where they go
   within 12.5 ms of its time in a 3:2 cadence, against 8.3 ms where they fall, and within 17 ms at
   29.97 and 59.94; at a film's own rate the step was already kept to three quarters of a refresh,
   and the repeat or the picture left out that the drift owes waits for a cut within it.
-- and **Otherwise, show an interpolated frame (EchoFG)** (*on a cut, else made*): the same, and a slip
-  that no cut came in time for shows a picture made between the two, by EchoFG (below), on the
-  refresh it adds. A picture left out at a film's own rate stays one.
+- and **Otherwise, an interpolated frame (VFG, else EchoFG)** (*on a cut, else made*): the same, and
+  a slip that no cut came in time for shows a picture made between the two, on the refresh it adds:
+  NVIDIA VFG's where it runs and has the time, EchoFG's otherwise (below). A picture left out at a
+  film's own rate stays one. Until December 2026 it was *Otherwise, show an interpolated frame
+  (EchoFG)*, and EchoFG's alone.
 
 **Ticked, they run only where slips come often enough to be seen.** Watching for a cut means
 copying every picture out and measuring it, 0.2 ms a picture at 1280x720 on the RTX 4060, for a
@@ -2929,6 +2931,41 @@ on the same films at 60Hz:
 
 EchoFG took 5.7 ms there on the 4K film, 5.3 on the 1080p film enlarged to 3840x1600 and 2.2 in the
 window; no slip went on a 3.
+
+**NVIDIA VFG's, since December 2026.** The box asks for VFG where it runs -- the 64-bit filter, its
+runtime installed and a GPU it takes (*Frame generation*) -- with the Frame generation tab's *VFG
+model*, which is live for it, and EchoFG makes the frame otherwise and while the model loads. Whether
+the model has the time is decided by measurement before the first hiccup, never on one: what it took
+as it was loaded (`CVfgGenerator::WarmUp`), where that is past a refresh and a half -- the film
+playing stretches it --, then two frames made on the pair at hand and not shown. The model is kept
+if its time, a low one of its last nine, and 1 ms more fit in a refresh: the frame takes a repeat's
+place. Otherwise the model below is loaded, high to medium to low, and EchoFG only after low
+(`CadenceJudgeVfg`). At each hiccup the renderer waits for the GPU up to the last moment the quicker
+of VFG and EchoFG allows, then has VFG make the frame if its time still fits before its refresh,
+else EchoFG on EchoFG's own time, else the slip is a plain one; two hiccups in a row VFG has no
+time for step its model down too. EchoFG is timed three times on frames not shown, its median the
+time, and once more after a hiccup refused on it: the first frame either makes is made cold, and
+EchoFG's first, alone, once took 71.1 ms of GPU at 1280x720 where the films after it in the same
+process took 0.8 to 2.2 -- every hiccup of that film was refused, and no frame was made again to
+learn better. The *Cadence* step of the
+statistics says `VFG` and the model, with the one asked for where that was too slow (`medium (high
+is too slow here)`), and the pacing trace notes each step down and each hiccup EchoFG made in VFG's
+place. On the RTX 4060 the low and medium models fit a 60Hz refresh at 1080p and at 4K, the high one
+at neither, 31.6 ms a frame at 1080p (*VFG model*, below).
+
+Measured with `playback_test --file --cadence 2 --framegen 0`, every slip forced
+(`MPCVR_CADENCE_NOCUT=1`), the film at 800x450 in a 1280x720 window at 60Hz, on the RTX 4060,
+90 seconds each (`pacing_report.py` on the trace):
+
+| VFG model asked for | before the first hiccup | frames timed, ms of GPU | hiccups | made | visible |
+|---|---|---|---|---|---|
+| Medium | kept | VFG 4.0, 4.1; EchoFG 4.5, 1.4, 1.4 | 14 | 14, VFG's | 0 |
+| High | 36.5 ms as it was loaded: medium | EchoFG 4.8, 1.7, 18.1; VFG medium 4.0, 4.0 | 13 | 13, VFG's | 0 |
+
+The Cadence step said `medium (high is too slow here)` under High. Before EchoFG was timed three
+times, VFG's runtime not found beside the filter, the first film of the process timed EchoFG once,
+at 71.1 ms, and its 13 hiccups were all plain and visible; the two films after it in the same
+process, with DLSS SR and with DLSS 5 NR and DLSS SR, timed it at 2.2 and 0.8 ms and made all 13.
 
 **DXGI's refresh count going astray.** The second of 3,3s and 2,2s came 6.6 s after a made picture and
 not on one. The frame statistics DXGI gives with each `Present` pair a refresh count with that
@@ -3199,8 +3236,8 @@ same two now.
 own. The frame generation then stands aside: no motion is measured for it, no picture kept, no
 model loaded, no sample asked for earlier, and the statistics' *Frame gen* line says *nothing to
 make* with the two rates. A hiccup owed there -- the target 24 and a 23.976 fps film, one every
-42 s -- is interpolated too, as *Otherwise, show an interpolated frame (EchoFG)* does it, whatever the
-Presentation tab's two boxes say.
+42 s -- is interpolated too, as *Otherwise, an interpolated frame (VFG, else EchoFG)* does it, whatever
+the Presentation tab's two boxes say.
 
 **Some frames wait in the swap chain.** The pictures made between two drawn ones need the second
 drawn, and the render thread is free to draw it once it has presented the next to last frame of the
@@ -3656,7 +3693,7 @@ See *Frame generation*. Direct3D 11 and render ahead.
 | Setting | Default | What it does |
 |---|---|---|
 | Pictures made by | Off | *Auto*: NVIDIA VFG where its runtime is installed and the GPU takes it, EchoFG elsewhere. *NVIDIA VFG*: VFG alone, nothing where it cannot run. *EchoFG*: on any card. With any of them on, the Presentation tab's two hiccup boxes are greyed: the hiccups are interpolated. Registry `FrameGen` |
-| VFG model | Medium | *Low*, *Medium*, *High*: NVIDIA VFG's model, with *Auto* or *NVIDIA VFG*; 64-bit only. On the film at 1080p, RTX 4060: 38.44 dB for 1.1 ms of GPU a picture, 38.85 for 4.4 ms, 38.93 for 31.6 ms. When the GPU has no time for it, the renderer takes the one below, then EchoFG, and the statistics say so. Registry `FrameGenVfgQuality` |
+| VFG model | Medium | *Low*, *Medium*, *High*: NVIDIA VFG's model, with *Auto* or *NVIDIA VFG*, and with the frame generation off for the hiccups' interpolated frame (*Otherwise, an interpolated frame (VFG, else EchoFG)*); 64-bit only. On the film at 1080p, RTX 4060: 38.44 dB for 1.1 ms of GPU a picture, 38.85 for 4.4 ms, 38.93 for 31.6 ms. When the GPU has no time for it, the renderer takes the one below, then EchoFG, and the statistics say so. Registry `FrameGenVfgQuality` |
 | Target framerate | Screen's own | 24 to 240 fps: the screen is put in that rate as the film starts and back three seconds after it is closed, and every refresh has its picture; a display mode the player asks for meanwhile is given that rate instead. A screen without it: its slowest multiple, or left as it is. *Screen's own* leaves it alone. Registry `FrameGenTarget`, 0 for the screen's own |
 | Motion vectors resolution | Auto | 1/4, 1/3, 1/2, 2/3, Full or Auto: the fraction of the film's picture Optical Flow measures the motion on, once a picture, for DLSS 5 NR, DLSS SR, the DLAA Picture cleaner and EchoFG; that NVIDIA VFG's low and medium models measure their own on; and that EchoStorm takes on the pair EchoFG is given, at the pictures' size, half or a quarter, whichever has at least those lines (*EchoStorm's size*). Auto is as fine as the finest of those that run asks for (*Optical Flow, once*), VFG's 540 lines, and EchoStorm's own rule. Called *Optical Flow resolution* until December 2026. Was DLSS 5 NR's own, on its working picture; the saved value is kept and means the film's picture now. Applies on the next picture. Registry `DlssNRFlowDivider` |
 | Motion vectors: For DLSS SR | Auto (Camera) | The vectors DLSS Super Resolution takes as it enlarges. *Auto (Camera)*: each block drawn to the global motion found on blurred frames as a camera moves, unless it moves on its own (*The camera model*). *Raw*: Optical Flow as it comes, which made DLSS SR shimmer more (*DLSS Super Resolution*). Both leave the picture on a cut. Greyed without DLSS SR. Registry `MotionForDlssSR`, 0 *Auto*, 1 *Raw* |
@@ -3677,7 +3714,7 @@ See *Frame generation*. Direct3D 11 and render ahead.
 | Render ahead: a refresh chosen for each picture | on | See *Render ahead* and *A refresh chosen for every picture*. Gives every picture a refresh chosen in advance, and starts each early enough for it. Needs Direct3D 11, and the flip model for the first of the two. Registry `DlssRenderAhead` |
 | *Frame Pacing Workarounds*, greyed with render ahead off: | | |
 | Hide the 60Hz hiccup on scene changes | off | See *Cadence slips: on a scene cut, or a picture made between two*. The refresh a film at 23.976, 29.97 or 59.94 fps owes a screen at 60Hz every few seconds -- two pictures in a row held three refreshes at 23.976 -- waits for the next change of shot, where it is not seen. It runs only where such hiccups come often: 23.976, 29.97 and 59.94 fps at 60Hz (and 120 or 144Hz), 23.976 fps on a 24Hz mode and 24 fps on 23.976Hz; elsewhere nothing is copied or measured and the statistics have no *Hiccups* line. Registry `CadenceSlips` 1 |
-| Otherwise, show an interpolated frame (EchoFG) | off | When no change of shot comes in time, the refresh added shows a frame EchoFG makes between the two pictures, on the motion the Frame generation tab's *Motion vectors* give it, Edge Aegis and the resolution included. Needs the box above, and Direct3D feature level 11_1. Registry `CadenceSlips` 2 |
+| Otherwise, an interpolated frame (VFG, else EchoFG) | off | When no change of shot comes in time, the refresh added shows a frame made between the two pictures: NVIDIA VFG's where it runs, with the Frame generation tab's *VFG model*, stepped down before the first hiccup where it has no time for a refresh, high to medium to low, then EchoFG; EchoFG's otherwise, and for a hiccup VFG has no time for, on the motion *For EchoFG* gives it. See *NVIDIA VFG's, since December 2026*. Needs the box above, and Direct3D feature level 11_1. Called *Otherwise, show an interpolated frame (EchoFG)* until December 2026. Registry `CadenceSlips` 2 |
 | Windows 23Hz stutter: rebuild the swap chain | on | See *A swap chain that starts skipping flips*. A bug of Windows' graphics kernel, which after a while at 23.976Hz holds every picture to 1/23 s: the swap chain is rebuilt when pictures ready in time are shown late. Unticked, the stutter stays as Windows leaves it. Registry `SwapChainRenew` |
 | Show statistics | off | The statistics over the picture; Ctrl+J in MPC-HC |
 | Size | Fixed size | Whether the statistics keep their size or grow with the window |
@@ -3808,7 +3845,7 @@ steps work in.
 | Scaling | From what size to what size, and what does it, with all it costs: the processor's second turn after DLSS 5 NR or the Picture cleaner, DLSS SR, or an mpv prescaler, each with the resize shader that finishes the job; under DLSS SR a *motion* line only when it was given no vectors, and why. `SuperResolution*` when the driver's Super Resolution runs, and `(No Super Resolution when chroma by shaders)` when it was asked for on a 4:4:4 picture. When the processor resized in its own step, a time here is only the resize shader copying the picture to its place -- a film with black bars, or one in a window -- and the line says `placed by the shaders`: 0.5 ms for a 2.39:1 film on a 4K screen, which is not Super Resolution's (that is in the processor's time). With *DLSS SR* ticked and not enlarging, a sub-line says why |
 | DLAA | *Apply DLAA Picture Cleaner*: DLSS's DLAA, its mode, its preset and the size it runs at; its vectors are on the *Motion* step. Where it runs: before the *Scaling* step at the film's size, or after it at the size the picture is shown at; before DLSS 5 NR on the same side, or after it with *Run it after DLSS 5 NR*. Asked for and not running, it says why |
 | Finish | What runs at the size the picture is shown at: a correction, the tone mapping, the sharpening and its level, the player's shaders, the dither |
-| Cadence | With *Hide the 60Hz hiccup on scene changes*: the picture copied out of the back buffer and measured for a scene change, every picture while a hiccup may come. Under it, *EchoFG* is the interpolated frame (*Otherwise, show an interpolated frame (EchoFG)*): the median of its last five times on the GPU, each brought to the GPU's clock of the moment, and not in the total, since it is made every few seconds and not for every picture. The motion it stands on, where it is measured on the pair, is on the *Motion* step; the two together decide whether one is made |
+| Cadence | With *Hide the 60Hz hiccup on scene changes*: the picture copied out of the back buffer and measured for a scene change, every picture while a hiccup may come. Under it, *VFG* or *EchoFG* is the interpolated frame (*Otherwise, an interpolated frame (VFG, else EchoFG)*), VFG with its model: VFG's time a low one of its last nine, EchoFG's the median of its last five times on the GPU, each brought to the GPU's clock of the moment, and not in the total, since it is made every few seconds and not for every picture. The motion it stands on, where it is measured on the pair, is on the *Motion* step; the two together decide whether one is made |
 | Frame gen | With *Frame generation*: who makes the pictures (VFG and its model, the one left as too slow for this GPU, or EchoFG and why not VFG), the target, *every refresh* without one or *no N Hz mode* on a screen that has none for it, and what one picture made costs the GPU, not in the total; their motion is on the *Motion* step, and EchoFG's time here is the picture alone. Under it, how many were made; how many shown as the drawn picture nearer them, for a cut (`cuts`) and for want of time (`no time`); how many `skipped`, their refresh past already; and *screen*, the display mode the player asked for and was given the target's rate instead of. Where the film is on the screen against its time is *On screen*'s. On a screen no faster than the film, *nothing to make* and the two rates |
 
 Each time is the mean of the last 32 pictures, measured on the GPU with timestamps read back
@@ -4203,7 +4240,7 @@ one, or a picture made for one (written on a line of its own, at its own time be
 and whether the slips' detector called it a cut; its cut columns hold that detector's measures
 when DLSS Super Resolution's own does not run. `pacing_report.py` counts the slips of a 3:2
 cadence and how each was taken. `MPCVR_CADENCE_NOCUT=1` traces what the detector says and takes
-no slip on it, so that every slip is forced and, with *Otherwise, show an interpolated frame (EchoFG)*,
+no slip on it, so that every slip is forced and, with *Otherwise, an interpolated frame (VFG, else EchoFG)*,
 covered by one;
 `MPCVR_CADENCE_DUMP=<folder>` keeps the first six made pictures (see *Cadence slips*).
 

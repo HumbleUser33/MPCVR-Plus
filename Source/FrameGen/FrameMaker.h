@@ -146,9 +146,10 @@ public:
 	// bTime: the GPU time of it measured, when no measurement is waiting to be read.
 	// With Source::Merged, pMotion is the camera field and pRaw the raw one, made one here once
 	// a pair, pBackward (Last's pixels from Before's) checking it where given; without pRaw,
-	// pMotion is taken as it is.
+	// pMotion is taken as it is. bEchoFG: EchoFG's even where VFG makes the pictures, for a
+	// hiccup VFG has no time for (EchoMs).
 	bool Make(ID3D11DeviceContext* pContext, float t, int index, ID3D11ShaderResourceView* pMotion, UINT encoding, bool bTime,
-		ID3D11ShaderResourceView* pRaw = nullptr, ID3D11ShaderResourceView* pBackward = nullptr);
+		ID3D11ShaderResourceView* pRaw = nullptr, ID3D11ShaderResourceView* pBackward = nullptr, bool bEchoFG = false);
 	Tex2D_t& Made(int index) { return m_madeByVfg[index] ? m_vfgOut[index] : m_made[index]; }
 	Motion LastMotion() const { return m_motion; }
 
@@ -157,6 +158,15 @@ public:
 	// timed, guessed from the size. VFG's: a low one of the last nine, from its model's own
 	// warming up on (CVfgGenerator::WarmUp).
 	double MadeMs() const;
+	// EchoFG's own, whoever makes the pictures now: a hiccup VFG has no time for is made by EchoFG
+	// where this fits (CDX11VideoProcessor::CadencePresentMade).
+	double EchoMs() const;
+	int EchoTimedCount() const { return m_echoTimes.count; }
+	// Of VFG's times, those of pictures made, its warming up left out: none yet, and the renderer
+	// makes one on the pair at hand, not shown (CDX11VideoProcessor::CadenceTakePicture). And what
+	// the model took as it was loaded, -1 until then.
+	int VfgTimedCount() const { return m_vfgTimedOnPictures; }
+	double VfgWarmMs() const { return m_vfgWarmMs; }
 	// The same, of its two parts, for the statistics: the motion measured here on the pair, which
 	// the first picture made of a pair has (-1 where the motion is not measured here: the stage's,
 	// VFG's own), and the picture made from it.
@@ -164,6 +174,7 @@ public:
 	double SynthMs() const;
 	int TimedCount() const { return Times().count; }
 	bool TimingPending() const { return m_bTimingPending || m_bVfgTimed; }
+	bool LastReadVfg() const { return m_bLastReadVfg; }   // whose time ReadTimes returned last
 	// The GPU's pace: around work every picture has (the copy and the cut test), timed while
 	// made pictures may be wanted.
 	void BeginProbe(ID3D11Device* pDevice, ID3D11DeviceContext* pContext);
@@ -195,6 +206,8 @@ private:
 	bool m_madeByVfg[kMaxMade] = {};
 	uint64_t m_vfgPair = 0;             // the pair its buffers hold
 	bool m_bVfgTimed = false;           // the time waiting to be read is VFG's, from CUDA
+	bool m_bLastReadVfg = false;
+	int m_vfgTimedOnPictures = 0;       // of m_vfgTimes, those of pictures made
 
 	CRect m_rect;
 	DXGI_FORMAT m_format = DXGI_FORMAT_UNKNOWN;
@@ -252,8 +265,9 @@ private:
 	MadeTimes m_echoTimes, m_vfgTimes;
 	const MadeTimes& Times() const { return MakesVfg() ? m_vfgTimes : m_echoTimes; }
 	enum class Part { All, Motion, Synthesis };
-	// A part of the last times, each brought to the GPU's pace now; -1 with none.
-	double Median(Part part) const;
+	// A part of VFG's or EchoFG's last times, each brought to the GPU's pace now; -1 with none.
+	double Median(Part part, bool bVfg) const;
+	double MadeMsOf(bool bVfg) const;
 	CComPtr<ID3D11Query> m_pProbe[3];    // disjoint, before the copy, after the cut test
 	bool m_bProbePending = false;
 	bool m_bProbeOpen = false;

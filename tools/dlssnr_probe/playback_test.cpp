@@ -1953,15 +1953,17 @@ static int ShowGreying()
 	// a generator chosen, VFG's model with a choice that may ask for VFG; the hiccup boxes of the
 	// Presentation tab only with it off; and nothing else on the page moves with it.
 	printf("\nThe frame generation\n\n");
-	printf("%-9s %-9s %-9s %-8s %-8s %-9s %-8s %-6s\n", "D3D11", "ahead", "frame gen", "list", "rate", "VFG model", "hiccups", "others");
+	printf("%-9s %-9s %-9s %-8s %-8s %-8s %-9s %-8s %-6s\n", "D3D11", "ahead", "frame gen", "made", "list", "rate", "VFG model", "hiccups", "others");
 	int wrongFg = 0;
 	for (const bool bD3D11 : { false, true }) {
 		for (const bool bAhead : { false, true }) {
 			for (const int fg : { (int)FRAMEGEN_Off, (int)FRAMEGEN_Auto, (int)FRAMEGEN_Vfg, (int)FRAMEGEN_EchoFG }) {
+			for (const int slips : { (int)CADENCE_SLIPS_OnCut, (int)CADENCE_SLIPS_OnCutOrMade }) {
 				Settings_t sets;
 				sets.bUseD3D11 = bD3D11;
 				sets.bDlssRenderAhead = bAhead;
 				sets.iFrameGen = fg;
+				sets.iCadenceSlips = slips;
 				const Greying g = GreyingFor(sets, true, true, false);
 				Settings_t plain = sets;
 				plain.iFrameGen = FRAMEGEN_Off;
@@ -1971,23 +1973,26 @@ static int ShowGreying()
 					&& g.bDlssSRBox == p.bDlssSRBox && g.bDlaaAfterBox == p.bDlaaAfterBox && g.bHdrCurveBox == p.bHdrCurveBox;
 				const bool bList = bD3D11 && bAhead;
 				const bool bWrong = g.bFrameGenList != bList || g.bFrameGenTarget != (bList && fg != FRAMEGEN_Off)
-					|| g.bFrameGenVfg != (bList && (fg == FRAMEGEN_Auto || fg == FRAMEGEN_Vfg))
+					|| g.bFrameGenVfg != (bList && (fg == FRAMEGEN_Auto || fg == FRAMEGEN_Vfg
+						|| (fg == FRAMEGEN_Off && slips == CADENCE_SLIPS_OnCutOrMade)))
 					|| g.bCadenceSlips != (bList && fg == FRAMEGEN_Off) || !bOthersKept;
 				wrongFg += bWrong;
-				printf("%-9s %-9s %-9s %-8s %-8s %-9s %-8s %-6s%s\n", bD3D11 ? "yes" : "no", bAhead ? "on" : "off",
+				printf("%-9s %-9s %-9s %-8s %-8s %-8s %-9s %-8s %-6s%s\n", bD3D11 ? "yes" : "no", bAhead ? "on" : "off",
 					fg == FRAMEGEN_Off ? "off" : fg == FRAMEGEN_Auto ? "auto" : fg == FRAMEGEN_Vfg ? "VFG" : "EchoFG",
+					slips == CADENCE_SLIPS_OnCutOrMade ? "ticked" : "-",
 					g.bFrameGenList ? "live" : "GREYED", g.bFrameGenTarget ? "live" : "GREYED", g.bFrameGenVfg ? "live" : "GREYED",
 					g.bCadenceSlips ? "live" : "GREYED", bOthersKept ? "kept" : "MOVED", bWrong ? "   <-- WRONG" : "");
+			}
 			}
 		}
 	}
 	printf("\n%s\n", wrongFg
 		? "The frame generation's list has to be live with Direct3D 11 and render ahead, its rate with a\n"
-		  "generator chosen, VFG's model with Auto or VFG, the hiccup boxes only with it off, and nothing\n"
-		  "else on the page may move with it."
+		  "generator chosen, VFG's model with Auto or VFG or, with it off, the hiccups' interpolated frame\n"
+		  "(made), the hiccup boxes only with it off, and nothing else on the page may move with it."
 		: "The frame generation's list is live with Direct3D 11 and render ahead, its rate with a generator\n"
-		  "chosen, VFG's model with Auto or VFG, the hiccup boxes only with it off, and nothing else on the\n"
-		  "page moves with it.");
+		  "chosen, VFG's model with Auto or VFG or, with it off, the hiccups' interpolated frame (made), the\n"
+		  "hiccup boxes only with it off, and nothing else on the page moves with it.");
 	wrong += wrongFg;
 
 	// The motion vectors: each DLSS step's list with that step -- DLSS SR's with DLSS SR, DLSS 5
@@ -2037,7 +2042,8 @@ static int ShowGreying()
 						const bool bList = bD3D11 && bAhead;
 						const bool bMade = bList && (fg == FRAMEGEN_Auto || fg == FRAMEGEN_EchoFG
 							|| (fg == FRAMEGEN_Off && slips == CADENCE_SLIPS_OnCutOrMade));
-						const bool bVfg = bList && (fg == FRAMEGEN_Auto || fg == FRAMEGEN_Vfg);
+						const bool bVfg = bList && (fg == FRAMEGEN_Auto || fg == FRAMEGEN_Vfg
+							|| (fg == FRAMEGEN_Off && slips == CADENCE_SLIPS_OnCutOrMade));
 						// Edge Aegis's half resolution: greyed with Auto and plain EchoStorm, live with the two
 						// entries that have Edge Aegis wherever EchoFG's list is.
 						Settings_t aegis = plain;
@@ -4454,6 +4460,21 @@ int wmain(int argc, wchar_t* argv[])
 			continue;
 		}
 		CheckDlaaAfter(r, config);
+		// --cadence: who made the hiccups' interpolated frames, VFG and its model or EchoFG, as the
+		// Cadence step says it at the end, and the hiccups counted.
+		if (g_filmCadence >= 0) {
+			for (const wchar_t* who : { L"VFG", L"EchoFG" }) {
+				double ms = -1;
+				const std::wstring line = StepLine(r.statsAll, who, &ms);
+				if (!line.empty()) {
+					wprintf(L"   Cadence %-6s: %s%s\n", who, line.c_str(), ms >= 0 ? std::format(L", {:.1f} ms", ms).c_str() : L"");
+				}
+			}
+			const std::wstring hiccups = StatsLine(r.statsAll, L"Hiccups       : ");
+			if (!hiccups.empty()) {
+				wprintf(L"   Hiccups      : %s\n", hiccups.c_str());
+			}
+		}
 		if (g_bSharpenCal) {
 			if (r.picture.empty()) {
 				printf("   FAILED: no displayed picture\n");

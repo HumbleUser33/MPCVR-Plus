@@ -159,7 +159,10 @@ inline Greying GreyingFor(const Settings_t& s, bool bWin8, bool bWin10, bool bDo
 	const bool bRenderAhead = s.bUseD3D11 && s.bDlssRenderAhead;
 	g.bFrameGenList = bRenderAhead;
 	g.bFrameGenTarget = bRenderAhead && s.iFrameGen != FRAMEGEN_Off;
-	g.bFrameGenVfg = bRenderAhead && (s.iFrameGen == FRAMEGEN_Auto || s.iFrameGen == FRAMEGEN_Vfg);
+	// VFG's model where VFG may make the pictures: the frame generation at Auto or VFG, or with it
+	// off the hiccups' interpolated frame, VFG's where it runs and has the time.
+	g.bFrameGenVfg = bRenderAhead && (s.iFrameGen == FRAMEGEN_Auto || s.iFrameGen == FRAMEGEN_Vfg
+		|| (s.iFrameGen == FRAMEGEN_Off && s.iCadenceSlips == CADENCE_SLIPS_OnCutOrMade));
 	g.bCadenceSlips = bRenderAhead && s.iFrameGen == FRAMEGEN_Off;
 
 	// The motion vectors, measured once for all who take them (MeasureMotion), each step's list

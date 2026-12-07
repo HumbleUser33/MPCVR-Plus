@@ -698,12 +698,11 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"once an hour or so goes where it falls." },
 	{ IDC_CADENCE_MADE,
 		L"When no change of shot comes in time, the hiccup's extra refresh shows a frame "
-		"interpolated between the two pictures (EchoFG) instead of holding one, on the motion the "
-		"Frame generation tab's Motion vectors give it: what EchoFG stands on, Edge Aegis and the "
-		"resolution.\n"
-		"It costs the GPU about as much as a picture, once every few seconds, and asks for each "
-		"picture earlier while it waits. A frame not ready in time falls back to the plain hiccup. "
-		"Needs Direct3D feature level 11_1." },
+		"interpolated between the two pictures instead of holding one: NVIDIA VFG's where it runs "
+		"(VFG model, Frame generation tab), else EchoFG's (For EchoFG).\n"
+		"A VFG model with no time for one refresh steps down before the first hiccup: high, medium, "
+		"low, then EchoFG. A frame not ready in time leaves the plain hiccup. Needs Direct3D feature "
+		"level 11_1." },
 	{ IDC_FRAMEGEN,
 		L"Every refresh of the screen shows the film as it is at that refresh's own moment, a "
 		"picture made between the two drawn around it: a film at 24 fps on a 60Hz screen moves "
@@ -723,7 +722,8 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"for 31.6 ms, and 45 at 3840x1600. A 24 fps film at 60Hz takes two pictures every 42 ms: "
 		"the high model is too slow for it there.\n"
 		"When the model asked for is too slow, the renderer takes the one below, then EchoFG, and "
-		"the statistics say so. Another model is loaded while EchoFG makes the pictures." },
+		"the statistics say so. Another model is loaded while EchoFG makes the pictures.\n"
+		"It also makes the hiccups' interpolated frame (Presentation tab)." },
 	{ IDC_FRAMEGEN_TARGET,
 		L"The pictures a second the frame generation shows. The screen is put in that rate as the "
 		"film starts -- 60 fps is 60Hz, 120 fps 120Hz -- and back three seconds after it is closed; "
@@ -1361,7 +1361,8 @@ void CVRSettingsPPage::EnableControls()
 	for (const int id : { IDC_FRAMEGEN_GROUP, IDC_STATIC_FRAMEGEN, IDC_FRAMEGEN, IDC_FRAMEGEN_STATUS, IDC_STATIC_FRAMEGEN_NOTE }) {
 		Enable(id, grey.bFrameGenList);
 	}
-	// VFG's model with a list that may ask for VFG; the 32-bit filter has no VFG.
+	// VFG's model where VFG may make the pictures, the hiccups' included; the 32-bit filter has
+	// no VFG.
 #ifdef _WIN64
 	const bool bVfgModel = grey.bFrameGenVfg;
 #else
