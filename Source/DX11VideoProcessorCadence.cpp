@@ -195,8 +195,9 @@ void CDX11VideoProcessor::CadenceReadTiming()
 // The picture at t between the last two into the made picture index; with bTime, its GPU time
 // measured around it. Its motion is the stage's when the stage measured this picture after the
 // one before (MeasureMotion), the vectors brought to the video area on the screen -- raw, or
-// cleaned when that is asked for (Settings_t::iMotionMade) -- which is one measurement for
-// everything; otherwise, and for EchoStorm's, the frame maker measures the pair itself.
+// the camera model's with the raw ones for Camera + raw (Settings_t::iMotionMade) -- which is
+// one measurement for everything; otherwise, and for EchoStorm's, the frame maker measures the
+// pair itself.
 bool CDX11VideoProcessor::CadenceMake(const float t, const int index, const bool bTime)
 {
 	ID3D11ShaderResourceView* pMotion = nullptr;
@@ -294,13 +295,12 @@ void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 	// lines of the pair, EchoStorm the pair's size up to 2560 wide and half of it above.
 	// This is the cadence slips' interpolated frame's as much as the frame generation's.
 	{
-		const bool bCamera = m_iMotionMade == MOTION_MADE_Camera;
+		// The list's entries; those it no longer offers (Optical Flow raw, cleaned, camera) are
+		// its Auto, as the settings read them.
 		const bool bMerged = m_iMotionMade == MOTION_MADE_Merged;
 		const CFrameMaker::Source source = bMerged ? CFrameMaker::Source::Merged
-			: (m_iMotionMade == MOTION_MADE_Cleaned || bCamera) ? CFrameMaker::Source::Cleaned
-			: m_iMotionMade == MOTION_MADE_EchoStorm ? CFrameMaker::Source::EchoStorm : CFrameMaker::Source::OpticalFlow;
-		CMotionStage::FlowSettings flow = (bMerged || bCamera) ? CDlssStabilizer::ForDlssCamera()
-			: source != CFrameMaker::Source::Cleaned ? CMotionStage::FlowSettings() : CDlssStabilizer::ForDlssSR();
+			: MadeOnEchoStorm() ? CFrameMaker::Source::EchoStorm : CFrameMaker::Source::OpticalFlow;
+		CMotionStage::FlowSettings flow = bMerged ? CDlssStabilizer::ForDlssCamera() : CMotionStage::FlowSettings();
 		const float divider = MotionDivider();
 		const int filmH = m_srcRect.Height();
 		UINT echoScale = 0;
@@ -314,7 +314,7 @@ void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 			echoScale = asked >= 4.0f - 1e-4f ? 4 : asked >= 2.0f - 1e-4f ? 2 : 1;
 		}
 		m_FrameMaker.SetMotion(source, flow, echoScale);
-		m_FrameMaker.SetEdgeAegis(m_bMotionEdgeAegis, m_bMotionEdgeAegisHalf);
+		m_FrameMaker.SetEdgeAegis(m_iMotionMade == MOTION_MADE_EchoStormAegis, m_bMotionEdgeAegisHalf);
 		// VFG's own, of the film's picture as well: its 540 lines at Auto.
 		m_FrameMaker.SetVfgFlow(divider > 0 && filmH > 0 ? (UINT)std::lround((float)filmH / divider) : 0);
 	}

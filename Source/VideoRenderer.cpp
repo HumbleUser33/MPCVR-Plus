@@ -135,6 +135,9 @@
 #define OPT_FrameGenVfgQuality             L"FrameGenVfgQuality"
 #define OPT_MotionEdgeAegis                L"MotionEdgeAegis"
 #define OPT_MotionEdgeAegisHalf            L"MotionEdgeAegisHalf"
+#define OPT_MotionSR                       L"MotionForDlssSR"
+#define OPT_MotionNR                       L"MotionForDlssNR"
+#define OPT_MotionDlaa                     L"MotionForDlaa"
 
 static std::atomic_int g_nInstance = 0;
 
@@ -451,6 +454,30 @@ static void ReadSettings(CRegKey& key, Settings_t& sets)
 	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_MotionEdgeAegisHalf, dw)) {
 		sets.bMotionEdgeAegisHalf = !!dw;
 	}
+	// Each DLSS step's vectors. Where a key has none yet, the one list they had before:
+	// Raw stays raw for DLSS Super Resolution and DLSS 5 NR, Cleaned and Camera are their
+	// Auto now; the DLAA had none of its own and takes its Auto.
+	const int motionDlss = sets.iMotionDlss == MOTION_DLSS_Raw ? MOTION_VEC_Raw : MOTION_VEC_Auto;
+	sets.iMotionSR = sets.iMotionNR = motionDlss;
+	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_MotionSR, dw)) {
+		sets.iMotionSR = discard<int>((int)dw, MOTION_VEC_Auto, MOTION_VEC_Auto, MOTION_VEC_COUNT - 1);
+	}
+	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_MotionNR, dw)) {
+		sets.iMotionNR = discard<int>((int)dw, MOTION_VEC_Auto, MOTION_VEC_Auto, MOTION_VEC_COUNT - 1);
+	}
+	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_MotionDlaa, dw)) {
+		sets.iMotionDlaa = discard<int>((int)dw, MOTION_VEC_Auto, MOTION_VEC_Auto, MOTION_VEC_COUNT - 1);
+	}
+	// EchoFG's: what the list no longer offers is its Auto, and EchoStorm with the Edge Aegis
+	// box that used to be beside it is the list's EchoStorm, Edge Aegis (WriteSettings).
+	if (sets.iMotionMade == MOTION_MADE_OpticalFlow || sets.iMotionMade == MOTION_MADE_Cleaned
+			|| sets.iMotionMade == MOTION_MADE_Camera) {
+		sets.iMotionMade = MOTION_MADE_Auto;
+	}
+	if (sets.iMotionMade == MOTION_MADE_EchoStorm && sets.bMotionEdgeAegis) {
+		sets.iMotionMade = MOTION_MADE_EchoStormAegis;
+	}
+	sets.bMotionEdgeAegis = sets.iMotionMade == MOTION_MADE_EchoStormAegis;
 }
 
 static void WriteSettings(CRegKey& key, const Settings_t& sets)
@@ -544,11 +571,18 @@ static void WriteSettings(CRegKey& key, const Settings_t& sets)
 	key.SetDWORDValue(OPT_HdrCurveStrength,    sets.iHdrCurveStrength);
 	key.SetDWORDValue(OPT_FrameGen,            sets.iFrameGen);
 	key.SetDWORDValue(OPT_FrameGenTarget,      sets.iFrameGenTarget);
-	key.SetDWORDValue(OPT_MotionDlss,          sets.iMotionDlss);
-	key.SetDWORDValue(OPT_MotionMade,          sets.iMotionMade);
+	// For an older build, the one list DLSS had, from the two steps it served, and EchoFG's
+	// EchoStorm, Edge Aegis as EchoStorm and the box it had then.
+	const bool bEchoStormAegis = sets.iMotionMade == MOTION_MADE_EchoStormAegis;
+	key.SetDWORDValue(OPT_MotionDlss,          sets.iMotionSR == MOTION_VEC_Raw && sets.iMotionNR == MOTION_VEC_Raw
+		? MOTION_DLSS_Raw : MOTION_DLSS_Camera);
+	key.SetDWORDValue(OPT_MotionMade,          bEchoStormAegis ? MOTION_MADE_EchoStorm : sets.iMotionMade);
 	key.SetDWORDValue(OPT_FrameGenVfgQuality,  sets.iFrameGenVfgQuality);
-	key.SetDWORDValue(OPT_MotionEdgeAegis,     sets.bMotionEdgeAegis);
+	key.SetDWORDValue(OPT_MotionEdgeAegis,     bEchoStormAegis);
 	key.SetDWORDValue(OPT_MotionEdgeAegisHalf, sets.bMotionEdgeAegisHalf);
+	key.SetDWORDValue(OPT_MotionSR,            sets.iMotionSR);
+	key.SetDWORDValue(OPT_MotionNR,            sets.iMotionNR);
+	key.SetDWORDValue(OPT_MotionDlaa,          sets.iMotionDlaa);
 }
 
 // The settings are this renderer's own. The original is often on the same machine -- MPC-HC

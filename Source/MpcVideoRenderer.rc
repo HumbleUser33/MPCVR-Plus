@@ -373,13 +373,16 @@ BEGIN
     LTEXT           "Motion vectors resolution",IDC_STATIC_FLOW_DIVIDER,242,30,204,8
     CONTROL         "",IDC_SLIDER10,"msctls_trackbar32",WS_TABSTOP | 0x400,242,40,160,14
     EDITTEXT        IDC_EDIT12,406,41,40,12,ES_AUTOHSCROLL | ES_READONLY,WS_EX_RIGHT
-    LTEXT           "Given to DLSS",IDC_STATIC_MOTION_DLSS,242,64,70,8
-    COMBOBOX        IDC_MOTION_DLSS,316,62,130,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "EchoFG stands on",IDC_STATIC_MOTION_MADE,242,82,70,8
-    COMBOBOX        IDC_MOTION_MADE,316,80,130,80,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    CONTROL         "Enable Edge Aegis",IDC_MOTION_EDGE_AEGIS,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,250,96,196,10
-    CONTROL         "Half resolution on 4K sources",IDC_MOTION_EDGE_AEGIS_HALF,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,258,108,188,10
-    LTEXT           "Measured once a picture, before anything enlarges it, for DLSS 5 NR, DLSS SR, the DLAA cleaner and EchoFG. The stabilizer always takes the raw vectors. NVIDIA VFG and EchoStorm measure their own, at that resolution too; VFG takes the change of shot.",IDC_STATIC_MOTION_NOTE,242,122,204,48
+    LTEXT           "For DLSS SR",IDC_STATIC_MOTION_DLSS,242,62,70,8
+    COMBOBOX        IDC_MOTION_DLSS,316,60,130,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "For DLSS 5 NR",IDC_STATIC_MOTION_NR,242,80,70,8
+    COMBOBOX        IDC_MOTION_NR,316,78,130,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "For DLAA",IDC_STATIC_MOTION_DLAA,242,98,70,8
+    COMBOBOX        IDC_MOTION_DLAA,316,96,130,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "For EchoFG",IDC_STATIC_MOTION_MADE,242,116,70,8
+    COMBOBOX        IDC_MOTION_MADE,316,114,130,80,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    CONTROL         "Edge Aegis at half resolution on 4K sources",IDC_MOTION_EDGE_AEGIS_HALF,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,242,132,204,10
+    LTEXT           "One measurement a picture, before anything enlarges it, for every step. DLSS 5 NR's stabilizer always takes the raw vectors; NVIDIA VFG and EchoStorm measure their own.",IDC_STATIC_MOTION_NOTE,242,146,204,24
 END
 
 IDD_SECTION_PRESENT DIALOGEX 0, 0, 460, 180

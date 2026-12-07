@@ -462,7 +462,6 @@
 #define IDC_STATIC_DLAA_AFTER_NOTE         1388
 #define IDC_DLAA_AFTER_NR                  1389
 // The DLAA after scaling's box had this number; it is in DLSS Super Resolution's now.
-#define IDC_MOTION_EDGE_AEGIS              1390
 // The HDR curve's tab (Source/HdrCurve.h): 1391-1399, then the numbers left free below,
 // 1293-1299, 1223, 1234-1236 and 1264. The labels have numbers so that they grey with
 // their boxes.
@@ -507,6 +506,12 @@
 #define IDC_DLAA_PLACE                     4034
 #define IDC_STATIC_DLAA_PRESET             4035
 #define IDC_DLAA_PRESET                    4036
+// The Motion vectors group's lists for DLSS 5 NR and the DLAA; DLSS SR's and EchoFG's keep the
+// numbers of the two lists they were (IDC_MOTION_DLSS, IDC_MOTION_MADE).
+#define IDC_STATIC_MOTION_NR               4037
+#define IDC_MOTION_NR                      4038
+#define IDC_STATIC_MOTION_DLAA             4039
+#define IDC_MOTION_DLAA                    4040
 #define IDC_STATIC_SDRTM                1066
 #define IDC_COMBO_SDRTM                 1067
 #define IDC_STATIC_DVTM                 1068

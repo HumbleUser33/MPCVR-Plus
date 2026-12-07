@@ -47,9 +47,10 @@
 //   - with Work::bCut, whether the picture opens a new shot (cs_dlss_scene_cut.hlsl).
 // Each consumer then takes it in its own shape and at its own size (Vectors): the raw
 // vectors and the trust in them (PASS 1), which the stabilizer and a picture made between
-// two want; or the cleaned ones (PASS 3), which DLSS takes unless told otherwise (Settings_t::
-// iMotionDlss), sent out of the picture on a cut for DLSS SR and not for DLSS 5 NR, whose
-// network leaves no trail at one. A consumer whose picture is the stage's turned, flipped or
+// two want; or the cleaned ones (PASS 3), which each DLSS step takes unless told otherwise
+// (Settings_t::iMotionSR, iMotionNR, iMotionDlaa), the DLAA's proved a second time where another
+// step takes them unproved (Work::strictProof), sent out of the picture on a cut for DLSS SR and
+// the DLAA and not for DLSS 5 NR, whose network leaves no trail at one. A consumer whose picture is the stage's turned, flipped or
 // cut by a window (Place) gets them through a view of its own (ps_motion_view.hlsl), and so do
 // raw vectors sent out on a cut.
 //
@@ -108,16 +109,22 @@ public:
 
 	// What a picture's measurement goes on to: the global motion and the blocks for the
 	// cleaned vectors (needs FlowSettings::snap), and the cut test (needs cutDetect too).
+	// strictProof, with bClean: the blocks drawn a second time, each kept vector proved as
+	// FlowSettings::vectorProof proves it, for Kind::Strict -- unless the settings prove them
+	// already, when the cleaned vectors are those.
 	struct Work {
 		bool bClean = false;
 		bool bCut = false;
+		float strictProof = 0.0f;
 	};
 
 	// RawBack: the raw vectors the other way, from a pixel of the picture before to where it is
 	// now, out of the same measurement (PASS 1 on the engine's backward flow, which needs
 	// FlowSettings::bidirectional), with the trust in them; never sent out of the picture. What
-	// Edge Aegis checks EchoFG's Camera + raw against.
-	enum class Kind { Raw, Cleaned, RawBack };
+	// Edge Aegis checks EchoFG's Camera + raw against. Strict: the cleaned vectors with each
+	// kept vector proved (Work::strictProof), as the DLAA has them, for a consumer that wants
+	// them while another keeps the cleaned ones -- DLSS 5 NR's network beside the Picture cleaner.
+	enum class Kind { Raw, Cleaned, RawBack, Strict };
 
 	// Where a consumer's picture lies in the stage's: its pixel (x, y), from the corner, is
 	// the stage's (m[0] x + m[1] y + m[2], m[3] x + m[4] y + m[5]). Not mapped: the stage's
@@ -239,7 +246,10 @@ private:
 	void MeasureGlobalMotion(ID3D11DeviceContext* pContext, bool bCut);
 	void DrawRaw(ID3D11DeviceContext* pContext, ID3D11RenderTargetView* pMotion, ID3D11RenderTargetView* pConfidence, UINT w, UINT h,
 		bool bBackward = false);
-	void DrawCleaned(ID3D11DeviceContext* pContext, ID3D11RenderTargetView* pMotion, UINT w, UINT h, bool bCut);
+	void DrawCleaned(ID3D11DeviceContext* pContext, ID3D11RenderTargetView* pMotion, UINT w, UINT h, bool bCut, bool bStrict = false);
+	// The blocks Kind::Strict is drawn from: the second PASS 4's, or the cleaned ones when the
+	// settings prove them already.
+	ID3D11ShaderResourceView* StrictBlocks() const;
 	void DrawView(ID3D11DeviceContext* pContext, Slot& slot);
 	void Draw(ID3D11DeviceContext* pContext, ID3D11PixelShader* pShader,
 		std::initializer_list<ID3D11RenderTargetView*> targets, UINT width, UINT height,
@@ -285,12 +295,17 @@ private:
 	CQuadPass                  m_Pass;   // the constants and the quad every pass draws with
 
 	Target  m_BlockField[2];             // RGBA32F, a pixel per vector block: PASS 4, this picture and the last
+	Target  m_StrictField[2];            // the same, PASS 4 again with Work::strictProof
+	int     m_iStrictField = 0;
+	bool    m_bStrictHistory = false;    // m_StrictField[m_iStrictField] is the picture just before this one
+	bool    m_bStrictDrawn = false;      // the last new picture's strict blocks were drawn
 	Slot    m_slots[kSlots];
 	// What a mapped consumer's view is drawn from: the stage's own size.
 	Target  m_BaseRaw, m_BaseRawConfidence;   // RG16F, R8
 	Target  m_BaseCleaned[2];                 // RG16F: not sent out on a cut, sent out
 	Target  m_BaseRawBack, m_BaseRawBackConfidence;   // RG16F, R8
-	uint64_t m_baseDrawnFor[4] = {};          // raw, cleaned, cleaned with the cut, raw backward
+	Target  m_BaseStrict[2];                  // RG16F: not sent out on a cut, sent out
+	uint64_t m_baseDrawnFor[6] = {};          // raw, cleaned, cleaned with the cut, raw backward, strict, strict with the cut
 
 	CDlssOpticalFlow m_Flow;
 

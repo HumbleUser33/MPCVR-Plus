@@ -163,9 +163,11 @@ static int g_filmFrameGenTarget = 0; // --fgtarget N: at N pictures a second, th
 static int g_filmFrameGenTargetTo = -1; // --fgtargetto N: and changed to N three seconds in, as Apply does
 static int g_filmFrameGenTo = -1;       // --framegento N: or the frame generation itself
 static int g_filmVfgQuality = -1; // --vfgquality 0..2: NVIDIA VFG's model (FRAMEGEN_VFG_*)
-static int g_filmMotionDlss = -1; // --motiondlss 0|1: the vectors DLSS is given (MOTION_DLSS_*)
-static int g_filmMotionMade = -1; // --motionmade 0..5: what EchoFG's pictures stand on (MOTION_MADE_*)
-static int g_filmEdgeAegis = -1;  // --edgeaegis 0|1|2: Edge Aegis on EchoStorm's vectors; 2, at half resolution on 4K pictures
+static int g_filmMotionSR = -1;   // --motionsr 0..2: the vectors DLSS SR is given as it enlarges (MOTION_VEC_*)
+static int g_filmMotionNR = -1;   // --motionnr 0..2: DLSS 5 NR's network's
+static int g_filmMotionDlaa = -1; // --motiondlaa 0..2: the DLAA's, the Picture cleaner's and DLSS SR's own
+static int g_filmMotionMade = -1; // --motionmade 0..6: what EchoFG's pictures stand on (MOTION_MADE_*)
+static int g_filmEdgeAegisHalf = -1; // --edgeaegishalf 0|1: Edge Aegis at half resolution on 4K pictures
 static int g_filmFlowDivider = -1; // --flowdivider 0..5: Optical Flow's resolution (DLSSNR_FLOW_*)
 static int g_filmNRStab = -1;      // --nrstab 0..100: DLSS 5 NR's stabilizer; at 0 the network keeps its vectors
 static int g_filmPeakCuts = -1;   // --peakcuts 0|1: the measured peak starts over at a cut
@@ -1988,66 +1990,76 @@ static int ShowGreying()
 		  "page moves with it.");
 	wrong += wrongFg;
 
-	// The motion vectors: what DLSS is given, with any DLSS step; what EchoFG's pictures stand
-	// on, where EchoFG may make them (the frame generation but NVIDIA VFG alone, or with it off
-	// the hiccups' made pictures), which MeasureMotion and CadenceTakePicture hand it; Optical
-	// Flow's resolution with either, and with NVIDIA VFG, which measures its own motion at it
-	// (CVfgGenerator); Edge Aegis with EchoFG's list where that asks for EchoStorm, the only vectors
-	// it is run on (CFrameMaker::MeasurePair); and nothing else on the page moves with them.
+	// The motion vectors: each DLSS step's list with that step -- DLSS SR's with DLSS SR, DLSS 5
+	// NR's with DLSS 5 NR, the DLAA's with the Picture cleaner or DLSS SR's own DLAA -- and what
+	// EchoFG's pictures stand on where EchoFG may make them (the frame generation but NVIDIA VFG
+	// alone, or with it off the hiccups' made pictures), which MeasureMotion and CadenceTakePicture
+	// hand it; Optical Flow's resolution with any of them, and with NVIDIA VFG, which measures its
+	// own motion at it (CVfgGenerator); Edge Aegis's half resolution with EchoFG's list on an entry
+	// that has Edge Aegis, Camera + raw or EchoStorm's (CFrameMaker::MeasurePair); and nothing else
+	// on the page moves with them.
 	printf("\nThe motion vectors\n\n");
-	printf("%-6s %-6s %-6s %-9s %-8s %-8s %-8s %-11s %-10s %-6s\n", "D3D11", "DLSS", "ahead", "frame gen", "hiccups", "DLSS's", "EchoFG's", "resolution",
-		"Edge Aegis", "others");
+	printf("%-6s %-7s %-6s %-9s %-8s %-6s %-6s %-6s %-8s %-11s %-8s %-6s\n", "D3D11", "DLSS", "ahead", "frame gen", "hiccups", "SR's", "NR's",
+		"DLAA's", "EchoFG's", "resolution", "EA half", "others");
 	int wrongMotion = 0;
 	for (const bool bD3D11 : { false, true }) {
-		for (const int dlss : { 0, 1, 2, 3 }) {   // none, DLSS 5 NR, DLSS SR, the DLAA Picture cleaner
+		for (const int dlss : { 0, 1, 2, 3, 4 }) {   // none, DLSS 5 NR, DLSS SR, DLSS SR with its DLAA, the Picture cleaner
 			for (const bool bAhead : { false, true }) {
 				for (const int fg : { (int)FRAMEGEN_Off, (int)FRAMEGEN_Auto, (int)FRAMEGEN_Vfg, (int)FRAMEGEN_EchoFG }) {
 					for (const int slips : { (int)CADENCE_SLIPS_OnCut, (int)CADENCE_SLIPS_OnCutOrMade }) {
 						Settings_t sets;
 						sets.bUseD3D11 = bD3D11;
 						sets.bDlssNR = dlss == 1;
-						sets.bDlssSR = dlss == 2;
-						sets.bDlaaAfterScaling = dlss == 3;
+						sets.bDlssSR = dlss == 2 || dlss == 3;
+						sets.bDlssSRDlaa = dlss == 3;
+						sets.bDlaaAfterScaling = dlss == 4;
 						sets.bDlssRenderAhead = bAhead;
 						sets.iFrameGen = fg;
 						sets.iCadenceSlips = slips;
 						const Greying g = GreyingFor(sets, true, true, false);
 						Settings_t plain = sets;
-						plain.iMotionDlss = MOTION_DLSS_Raw;
+						plain.iMotionSR = MOTION_VEC_Raw;
+						plain.iMotionNR = MOTION_VEC_Raw;
+						plain.iMotionDlaa = MOTION_VEC_Camera;
 						plain.iMotionMade = MOTION_MADE_EchoStorm;
 						plain.iDlssNRFlowDivider = 1;
+						plain.bMotionEdgeAegisHalf = false;
 						const Greying p = GreyingFor(plain, true, true, false);
 						const bool bOthersKept = g.bUpscalingList == p.bUpscalingList && g.bDownscalingList == p.bDownscalingList
 							&& g.bSuperRes == p.bSuperRes && g.bChromaList == p.bChromaList && g.bCleaning == p.bCleaning
 							&& g.bDlssSRBox == p.bDlssSRBox && g.bDlaaAfterBox == p.bDlaaAfterBox && g.bHdrCurveBox == p.bHdrCurveBox
 							&& g.bFrameGenList == p.bFrameGenList && g.bFrameGenTarget == p.bFrameGenTarget && g.bFrameGenVfg == p.bFrameGenVfg
-							&& g.bCadenceSlips == p.bCadenceSlips
-							&& g.bMotionDlss == p.bMotionDlss && g.bMotionMade == p.bMotionMade && g.bMotionResolution == p.bMotionResolution;
-						const bool bDlss = bD3D11 && dlss != 0;
+							&& g.bCadenceSlips == p.bCadenceSlips && g.bMotionSR == p.bMotionSR && g.bMotionNR == p.bMotionNR
+							&& g.bMotionDlaa == p.bMotionDlaa && g.bMotionMade == p.bMotionMade && g.bMotionResolution == p.bMotionResolution;
+						const bool bSR = bD3D11 && (dlss == 2 || dlss == 3);
+						const bool bNR = bD3D11 && dlss == 1;
+						const bool bDlaa = bD3D11 && (dlss == 3 || dlss == 4);
 						const bool bList = bD3D11 && bAhead;
 						const bool bMade = bList && (fg == FRAMEGEN_Auto || fg == FRAMEGEN_EchoFG
 							|| (fg == FRAMEGEN_Off && slips == CADENCE_SLIPS_OnCutOrMade));
 						const bool bVfg = bList && (fg == FRAMEGEN_Auto || fg == FRAMEGEN_Vfg);
-						// Edge Aegis: greyed with Auto, live with EchoStorm wherever EchoFG's list is.
+						// Edge Aegis's half resolution: greyed with Auto and plain EchoStorm, live with the two
+						// entries that have Edge Aegis wherever EchoFG's list is.
 						Settings_t aegis = plain;
-						aegis.bMotionEdgeAegis = true;
+						aegis.iMotionMade = MOTION_MADE_EchoStormAegis;
 						const Greying a = GreyingFor(aegis, true, true, false);
-						// Camera + raw always has Edge Aegis: its box greyed, the half resolution live.
 						Settings_t merged = plain;
 						merged.iMotionMade = MOTION_MADE_Merged;
 						const Greying m = GreyingFor(merged, true, true, false);
-						const bool bWrong = g.bMotionDlss != bDlss || g.bMotionMade != bMade
-							|| g.bMotionResolution != (bDlss || bMade || bVfg) || g.bMotionEdgeAegis || p.bMotionEdgeAegis != bMade
-							|| p.bMotionEdgeAegisHalf || a.bMotionEdgeAegisHalf != bMade
-							|| m.bMotionEdgeAegis || m.bMotionEdgeAegisHalf != bMade || !bOthersKept;
+						const bool bWrong = g.bMotionSR != bSR || g.bMotionNR != bNR || g.bMotionDlaa != bDlaa || g.bMotionMade != bMade
+							|| g.bMotionResolution != (bSR || bNR || bDlaa || bMade || bVfg)
+							|| g.bMotionEdgeAegisHalf || p.bMotionEdgeAegisHalf || a.bMotionEdgeAegisHalf != bMade
+							|| m.bMotionEdgeAegisHalf != bMade || !bOthersKept;
 						wrongMotion += bWrong;
 						if (bWrong || (bD3D11 && bAhead)) {
-							printf("%-6s %-6s %-6s %-9s %-8s %-8s %-8s %-11s %-10s %-6s%s\n", bD3D11 ? "yes" : "no",
-								dlss == 0 ? "none" : dlss == 1 ? "NR" : dlss == 2 ? "SR" : "DLAA", bAhead ? "on" : "off",
+							printf("%-6s %-7s %-6s %-9s %-8s %-6s %-6s %-6s %-8s %-11s %-8s %-6s%s\n", bD3D11 ? "yes" : "no",
+								dlss == 0 ? "none" : dlss == 1 ? "NR" : dlss == 2 ? "SR" : dlss == 3 ? "SR+DLAA" : "cleaner",
+								bAhead ? "on" : "off",
 								fg == FRAMEGEN_Off ? "off" : fg == FRAMEGEN_Auto ? "auto" : fg == FRAMEGEN_Vfg ? "VFG" : "EchoFG",
 								slips == CADENCE_SLIPS_OnCutOrMade ? "made" : "cut",
-								g.bMotionDlss ? "live" : "GREYED", g.bMotionMade ? "live" : "GREYED", g.bMotionResolution ? "live" : "GREYED",
-								p.bMotionEdgeAegis ? "live" : "GREYED", bOthersKept ? "kept" : "MOVED", bWrong ? "   <-- WRONG" : "");
+								g.bMotionSR ? "live" : "GREYED", g.bMotionNR ? "live" : "GREYED", g.bMotionDlaa ? "live" : "GREYED",
+								g.bMotionMade ? "live" : "GREYED", g.bMotionResolution ? "live" : "GREYED",
+								a.bMotionEdgeAegisHalf ? "live" : "GREYED", bOthersKept ? "kept" : "MOVED", bWrong ? "   <-- WRONG" : "");
 						}
 					}
 				}
@@ -2055,13 +2067,13 @@ static int ShowGreying()
 		}
 	}
 	printf("\n%s\n", wrongMotion
-		? "The vectors DLSS is given have to be live with a DLSS step, EchoFG's where EchoFG may make pictures,\n"
-		  "the resolution with either or VFG, Edge Aegis with EchoFG's on EchoStorm, its half resolution\n"
-		  "there and on Camera + raw, which greys the box, and nothing else on the page may move with them."
-		: "The vectors DLSS is given are live with a DLSS step, EchoFG's where EchoFG may make pictures, the\n"
-		  "resolution with either or VFG, Edge Aegis with EchoFG's on EchoStorm (shown as it is then), its\n"
-		  "half resolution there and on Camera + raw, which greys the box, and nothing else on the page\n"
-		  "moves with them (the rows with Direct3D 11 and render ahead shown).");
+		? "Each DLSS step's vectors have to be live with that step, the DLAA's with the Picture cleaner or DLSS\n"
+		  "SR's DLAA, EchoFG's where EchoFG may make pictures, the resolution with any of them or VFG, Edge\n"
+		  "Aegis's half resolution with an entry that has Edge Aegis, and nothing else on the page may move."
+		: "Each DLSS step's vectors are live with that step, the DLAA's with the Picture cleaner or DLSS SR's\n"
+		  "DLAA, EchoFG's where EchoFG may make pictures, the resolution with any of them or VFG, Edge Aegis's\n"
+		  "half resolution with an entry that has Edge Aegis (shown for EchoStorm, Edge Aegis), and nothing\n"
+		  "else on the page moves with them (the rows with Direct3D 11 and render ahead shown).");
 	wrong += wrongMotion;
 	printf("%d failure(s)\n", wrong);
 	return wrong ? 1 : 0;
@@ -2303,15 +2315,20 @@ static Result RunConfig(HMODULE hFilter, HWND hwnd, const Config& config, SIZE s
 		if (g_filmVfgQuality >= 0) {
 			sets.iFrameGenVfgQuality = g_filmVfgQuality;
 		}
-		if (g_filmMotionDlss >= 0) {
-			sets.iMotionDlss = g_filmMotionDlss;
+		if (g_filmMotionSR >= 0) {
+			sets.iMotionSR = g_filmMotionSR;
+		}
+		if (g_filmMotionNR >= 0) {
+			sets.iMotionNR = g_filmMotionNR;
+		}
+		if (g_filmMotionDlaa >= 0) {
+			sets.iMotionDlaa = g_filmMotionDlaa;
 		}
 		if (g_filmMotionMade >= 0) {
 			sets.iMotionMade = g_filmMotionMade;
 		}
-		if (g_filmEdgeAegis >= 0) {
-			sets.bMotionEdgeAegis = g_filmEdgeAegis != 0;
-			sets.bMotionEdgeAegisHalf = g_filmEdgeAegis == 2;
+		if (g_filmEdgeAegisHalf >= 0) {
+			sets.bMotionEdgeAegisHalf = g_filmEdgeAegisHalf != 0;
 		}
 		if (g_filmFlowDivider >= 0) {
 			sets.iDlssNRFlowDivider = g_filmFlowDivider;
@@ -2394,8 +2411,9 @@ static Result RunConfig(HMODULE hFilter, HWND hwnd, const Config& config, SIZE s
 			printf("   framegen kept: %d, target %d\n", back.iFrameGen, back.iFrameGenTarget);
 		}
 		// The motion vectors.
-		if (g_filmMotionDlss >= 0 || g_filmMotionMade >= 0 || g_filmFlowDivider >= 0) {
-			printf("   motion kept  : DLSS %d, EchoFG %d, resolution %d\n", back.iMotionDlss, back.iMotionMade, back.iDlssNRFlowDivider);
+		if (g_filmMotionSR >= 0 || g_filmMotionNR >= 0 || g_filmMotionDlaa >= 0 || g_filmMotionMade >= 0 || g_filmFlowDivider >= 0) {
+			printf("   motion kept  : DLSS SR %d, DLSS 5 NR %d, DLAA %d, EchoFG %d, resolution %d\n", back.iMotionSR, back.iMotionNR,
+				back.iMotionDlaa, back.iMotionMade, back.iDlssNRFlowDivider);
 		}
 		// NVIDIA VFG's model, the last field of Settings_t now.
 		if (g_filmVfgQuality >= 0) {
@@ -3966,12 +3984,16 @@ int wmain(int argc, wchar_t* argv[])
 			g_filmFrameGenTarget = std::clamp(_wtoi(argv[i + 1]), 0, FRAMEGEN_TARGET_MAX);
 		} else if (!wcscmp(argv[i], L"--vfgquality") && i + 1 < argc) {
 			g_filmVfgQuality = std::clamp(_wtoi(argv[i + 1]), 0, FRAMEGEN_VFG_COUNT - 1);
-		} else if (!wcscmp(argv[i], L"--motiondlss") && i + 1 < argc) {
-			g_filmMotionDlss = std::clamp(_wtoi(argv[i + 1]), 0, MOTION_DLSS_COUNT - 1);
+		} else if (!wcscmp(argv[i], L"--motionsr") && i + 1 < argc) {
+			g_filmMotionSR = std::clamp(_wtoi(argv[i + 1]), 0, MOTION_VEC_COUNT - 1);
+		} else if (!wcscmp(argv[i], L"--motionnr") && i + 1 < argc) {
+			g_filmMotionNR = std::clamp(_wtoi(argv[i + 1]), 0, MOTION_VEC_COUNT - 1);
+		} else if (!wcscmp(argv[i], L"--motiondlaa") && i + 1 < argc) {
+			g_filmMotionDlaa = std::clamp(_wtoi(argv[i + 1]), 0, MOTION_VEC_COUNT - 1);
 		} else if (!wcscmp(argv[i], L"--motionmade") && i + 1 < argc) {
 			g_filmMotionMade = std::clamp(_wtoi(argv[i + 1]), 0, MOTION_MADE_COUNT - 1);
-		} else if (!wcscmp(argv[i], L"--edgeaegis") && i + 1 < argc) {
-			g_filmEdgeAegis = std::clamp(_wtoi(argv[i + 1]), 0, 2);
+		} else if (!wcscmp(argv[i], L"--edgeaegishalf") && i + 1 < argc) {
+			g_filmEdgeAegisHalf = std::clamp(_wtoi(argv[i + 1]), 0, 1);
 		} else if (!wcscmp(argv[i], L"--flowdivider") && i + 1 < argc) {
 			g_filmFlowDivider = std::clamp(_wtoi(argv[i + 1]), 0, DLSSNR_FLOW_LAST);
 		} else if (!wcscmp(argv[i], L"--nrstab") && i + 1 < argc) {

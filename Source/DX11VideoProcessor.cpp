@@ -507,9 +507,10 @@ CDX11VideoProcessor::CDX11VideoProcessor(CMpcVideoRenderer* pFilter, const Setti
 	m_bDlssNRAfterUpscale  = config.bDlssNRAfterUpscale;
 	m_iDlssNRStabilizer    = config.iDlssNRStabilizer;
 	m_iDlssNRFlowDivider   = config.iDlssNRFlowDivider;
-	m_iMotionDlss          = config.iMotionDlss;
+	m_iMotionSR            = config.iMotionSR;
+	m_iMotionNR            = config.iMotionNR;
+	m_iMotionDlaa          = config.iMotionDlaa;
 	m_iMotionMade          = config.iMotionMade;
-	m_bMotionEdgeAegis     = config.bMotionEdgeAegis;
 	m_bMotionEdgeAegisHalf = config.bMotionEdgeAegisHalf;
 	m_iDlssNRWorkingScale  = config.iDlssNRWorkingScale;
 	m_bDlssSR              = config.bDlssSR;
@@ -5673,9 +5674,10 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 		// another size, and every consumer asks its vectors in the shape it is told.
 		m_iDlssNRStabilizer    = config.iDlssNRStabilizer;
 		m_iDlssNRFlowDivider   = config.iDlssNRFlowDivider;
-		m_iMotionDlss          = config.iMotionDlss;
+		m_iMotionSR            = config.iMotionSR;
+		m_iMotionNR            = config.iMotionNR;
+		m_iMotionDlaa          = config.iMotionDlaa;
 		m_iMotionMade          = config.iMotionMade;
-		m_bMotionEdgeAegis     = config.bMotionEdgeAegis;
 		m_bMotionEdgeAegisHalf = config.bMotionEdgeAegisHalf;
 
 		// Only a different DLL justifies tearing the whole session down.

@@ -361,10 +361,11 @@ private:
 	Tex2D_t m_TexDlssPicture;           // the picture on its own, when it is a part of a larger texture
 	CSize m_DlssNRPictureSize;
 	int  m_iDlssNRFlowDivider = DLSSNR_FLOW_DEF;   // Optical Flow on the film's picture divided by this, for everyone; 0: Auto
-	int  m_iMotionDlss = MOTION_DLSS_Cleaned;      // the vectors DLSS is given, MOTION_DLSS_*
+	int  m_iMotionSR = MOTION_VEC_Auto;            // the vectors DLSS SR is given as it enlarges, MOTION_VEC_*
+	int  m_iMotionNR = MOTION_VEC_Auto;            // DLSS 5 NR's network
+	int  m_iMotionDlaa = MOTION_VEC_Auto;          // the DLAA: the Picture cleaner, DLSS SR where it enlarges nothing
 	int  m_iMotionMade = MOTION_MADE_Auto;         // what EchoFG's pictures stand on, MOTION_MADE_*
-	bool m_bMotionEdgeAegis = false;               // and Edge Aegis on EchoStorm's vectors
-	bool m_bMotionEdgeAegisHalf = true;            // at half resolution on a picture more than 2560 wide
+	bool m_bMotionEdgeAegisHalf = true;            // Edge Aegis at half resolution on a picture more than 2560 wide
 	bool m_bDlssNewPicture = false;     // the next DLSS pass sees a new picture, not a redraw
 	ID3D11Texture2D* m_pDlssNRVectorsGiven = nullptr;   // what the network holds as its vectors; identity only
 	// A session whose evaluation failed is started again, a moment later and no more
@@ -426,6 +427,8 @@ private:
 	// Whether the pass will run on a picture of rSrc shown in dstRect: DLSS enlarges it, or
 	// holds its size or follows the downscalers with DLAA (DlssSRPass).
 	bool DlssSRWillRun(const CRect& rSrc, const CRect& dstRect, int rotation) const;
+	// And whether it then enlarges nothing, its DLAA, which takes the DLAA's vectors.
+	bool DlssSRAsDlaa(const CRect& rSrc, const CRect& dstRect, int rotation) const;
 
 	// The motion of every picture, measured once on the first picture of the chain in RGB,
 	// before DLSS 5 NR and anything that enlarges it, for all that want it: DLSS 5 NR and
@@ -640,6 +643,9 @@ private:
 	int  m_iFrameGenTarget = FRAMEGEN_TARGET_Screen;
 	int  m_iFrameGenVfgQuality = FRAMEGEN_VFG_Medium;
 	CFrameMaker::Generator FgGenerator() const;   // the generator the setting asks the frame maker for
+	// EchoFG stands on EchoStorm's vectors, which the frame maker measures on its pair, Edge
+	// Aegis checking them or not: nothing for it from the motion stage.
+	bool MadeOnEchoStorm() const { return m_iMotionMade == MOTION_MADE_EchoStorm || m_iMotionMade == MOTION_MADE_EchoStormAegis; }
 	static constexpr int kMaxFrames = CFrameMaker::kMaxMade + 1;
 	CPresentSchedule::Plan m_fgFrames[kMaxFrames];
 	// The frames of this picture's interval, each made or taken: all but the last presented on
@@ -945,7 +951,7 @@ private:
 	// at, in a post-scale texture, or the film at its own size before the resizing.
 	// S_FALSE where no feature can be made for its size: the picture goes on as it is.
 	HRESULT DlaaCleanerPass(Tex2D_t* pInputTexture, const CRect& rect, Tex2D_t** ppResult);
-	HRESULT DlssSRRun(UINT featW, UINT featH, Tex2D_t** ppResult);
+	HRESULT DlssSRRun(UINT featW, UINT featH, bool bDlaa, Tex2D_t** ppResult);
 	// The cleaner as a step after the resizing, or before it, wherever it is asked for and can
 	// run: counted from the settings, not from whether a picture got through.
 	bool DlaaAfterStepCounted() const;

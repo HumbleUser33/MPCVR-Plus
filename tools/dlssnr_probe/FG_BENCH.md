@@ -218,6 +218,13 @@ the three fields drawn, the merge and Edge Aegis), against Optical Flow raw alon
   (3.46 against 7.23 ms), which the filter does by default above 2560 pixels; at 1080p the filter
   keeps the picture's size.
 
+What the filter kept of it (7 December 2026): the Motion vectors group has a list for each step,
+and *For EchoFG* offers *Auto (Raw)*, *Camera + raw, Edge Aegis*, *EchoStorm* and *EchoStorm, Edge
+Aegis*. Optical Flow cleaned or as the camera model has it, alone, left the list: neither passes
+raw anywhere above. The cleaned field of *Camera + raw* is the camera model's, or the DLAA's strict
+one where that is the only one measured, the two the same pictures within 0.01 dB once the raw
+vectors are given back.
+
 ## 2. The generators
 
 ### x2, the film at 1080p and at 4K, Optical Flow raw for those that take vectors
@@ -337,7 +344,11 @@ way, the passes run there, the vectors brought back -- it does better than at th
 and as well as none on the film (`--tfgmotion --fgea`): 38.36 dB, the edges 39.04, against 38.20 and
 38.89 at the picture's size and 38.35 and 38.99 without it; the vectors' error on the scenes at 4K
 4.410 px against 4.745 and 5.076; 2.1 ms for the passes against 6.1. On by default with it, the
-filter's "Half resolution on 4K sources".
+filter's "Edge Aegis at half resolution on 4K sources".
+
+The box that turned it on became an entry of *For EchoFG* on 7 December 2026, *EchoStorm, Edge
+Aegis*, beside *Camera + raw, Edge Aegis*; a setting saved with the box ticked is read as that
+entry. The filter's path is unchanged.
 
 ### EchoStorm's size on the pair (2 December 2026)
 

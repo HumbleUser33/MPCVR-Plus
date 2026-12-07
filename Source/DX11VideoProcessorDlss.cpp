@@ -200,8 +200,8 @@ HRESULT CDX11VideoProcessor::DlssNRPass(Tex2D_t* pInputTexture, const CRect& rSr
 
 	// What it steadies with, at the working size: the raw motion it warps its history by
 	// and the trust in it, as it was measured with. And the network's vectors, whatever the
-	// stabilizer does: cleaned the way DLSS SR's are (CDlssStabilizer::ForDlssNR) unless raw
-	// ones are asked for (Settings_t::iMotionDlss), and not sent out of the picture on a cut,
+	// stabilizer does: the camera model's cleaned ones unless raw ones are asked for
+	// (Settings_t::iMotionNR), and not sent out of the picture on a cut,
 	// where it leaves no trail: steadier than without them, and nothing lost behind what
 	// moves (--tstab). They used to take a box on the page, then to come and go with the
 	// stabilizer.
@@ -217,7 +217,7 @@ HRESULT CDX11VideoProcessor::DlssNRPass(Tex2D_t* pInputTexture, const CRect& rSr
 		CMotionStage::Output cleaned = raw;
 		cleaned.kind = CMotionStage::Kind::Cleaned;
 		cleaned.bCut = false;
-		const bool bRawVectors = m_iMotionDlss == MOTION_DLSS_Raw;
+		const bool bRawVectors = m_iMotionNR == MOTION_VEC_Raw;
 		const int slot = bRawVectors ? kMotionNRRaw : kMotionNRVectors;
 		// The network holds the vectors it was given: taken from it before they are made anew
 		// or another slot's are given.
@@ -432,9 +432,9 @@ void CDX11VideoProcessor::ReleaseMotion()
 // DLSS 5 NR's network and its stabilizer, DLSS SR, the DLAA Picture cleaner, the pictures EchoFG
 // makes, and the cadence slips' scene cut while one of them runs. rotation and the flip are
 // what still turns the picture on its way to the screen, for those on the screen's side of
-// the resizing. Each takes the vectors in the shape it is told: DLSS cleaned or raw
-// (Settings_t::iMotionDlss), EchoFG raw unless told otherwise (iMotionMade), the stabilizer
-// raw always, as it was made for.
+// the resizing. Each takes the vectors in the shape its own list says: DLSS SR as it enlarges,
+// DLSS 5 NR's network and the DLAA (Settings_t::iMotionSR, iMotionNR, iMotionDlaa), EchoFG
+// (iMotionMade); the stabilizer raw always, as it was made for.
 void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, const int rotation, const CRect& dstRect)
 {
 	const bool bNew = m_bMotionNewPicture;
@@ -454,7 +454,7 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 	// picture on the whole of one at 1080p, and named in the statistics beside EchoStorm.
 	const bool bEchoFG = m_bMadeGeneratorSet ? m_FrameMaker.Wanted() == CFrameMaker::Generator::EchoFG || m_FrameMaker.VfgFailed()
 		: FgGenerator() == CFrameMaker::Generator::EchoFG;
-	const bool bFG = FgEvery() > 0 && m_VendorId == PCIV_NVIDIA && bEchoFG && m_iMotionMade != MOTION_MADE_EchoStorm;
+	const bool bFG = FgEvery() > 0 && m_VendorId == PCIV_NVIDIA && bEchoFG && !MadeOnEchoStorm();
 	if (!bNR && !bSR && !bDlaa && !bFG) {
 		if (m_MotionStage.IsCreated()) {
 			ReleaseMotion();
@@ -463,25 +463,30 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 		return;
 	}
 
-	// What each consumer takes: DLSS one shape, EchoFG another, the stabilizer raw, the Picture
-	// cleaner always cleaned. EchoStorm is measured by the frame maker on its pair, not here.
-	const bool bMadeStage = bFG || (CadenceSlips() == CADENCE_SLIPS_OnCutOrMade && CadenceActive() && m_iMotionMade != MOTION_MADE_EchoStorm);
-	const bool bMadeCleaned = bMadeStage && (m_iMotionMade == MOTION_MADE_Cleaned || m_iMotionMade == MOTION_MADE_Camera);
-	// Camera + raw: the camera model's cleaned vectors, the raw ones and the raw ones backward (CadenceMake).
+	// What each consumer takes, its own list's: DLSS SR as it enlarges, DLSS 5 NR's network and
+	// the DLAA -- the Picture cleaner, and DLSS SR where it enlarges nothing -- the camera model's
+	// vectors or the raw ones, the DLAA's Auto the camera model's proved; the stabilizer raw;
+	// EchoFG raw, or Camera + raw. EchoStorm is measured by the frame maker on its pair, not here.
+	const bool bSRDlaa = bSR && DlssSRAsDlaa(rect, dstRect, rotation);
+	const bool bNRCamera = bNR && m_iMotionNR != MOTION_VEC_Raw;
+	const bool bSRCamera = bSR && !bSRDlaa && m_iMotionSR != MOTION_VEC_Raw;
+	const bool bDlaaStep = bDlaa || bSRDlaa;
+	const bool bDlaaCamera = bDlaaStep && m_iMotionDlaa == MOTION_VEC_Camera;
+	const bool bDlaaStrict = bDlaaStep && m_iMotionDlaa == MOTION_VEC_Auto;
+	const bool bMadeStage = bFG || (CadenceSlips() == CADENCE_SLIPS_OnCutOrMade && CadenceActive() && !MadeOnEchoStorm());
+	// Camera + raw: the camera model's cleaned vectors, the raw ones and the raw ones backward
+	// (CadenceMake), on the strict ones as well where they are all there is: the same pictures
+	// once the raw vectors are given back (--tfgmotion --fgcombine).
 	const bool bMadeMerged = bMadeStage && m_iMotionMade == MOTION_MADE_Merged;
-	const bool bDlssCleaned = m_iMotionDlss != MOTION_DLSS_Raw;
-	// The cleaned vectors' global motion refined on blurred frames as a camera moves: for the
-	// Picture cleaner always, and wherever a step that takes the cleaned vectors asks for it.
-	// The stage measures once for everyone, so every cleaned vector has it then, as with the
-	// cleaner every one has its proof (CDlssStabilizer::ForDlaaCleaner).
-	const bool bCamera = bDlaa || (bDlssCleaned && (bNR || bSR) && m_iMotionDlss == MOTION_DLSS_Camera)
-		|| (bMadeCleaned && m_iMotionMade == MOTION_MADE_Camera) || bMadeMerged;
+	const bool bCamera = bNRCamera || bSRCamera || bDlaaCamera;
 
 	const UINT w = (UINT)rect.Width(), h = (UINT)rect.Height();
-	// DLSS SR's flow frame, its box reaching a pixel past its own, when DLSS SR or the
-	// DLAA runs; the stabilizer's, unblurred, when DLSS 5 NR alone does.
-	CMotionStage::FlowSettings flow = bDlaa ? CDlssStabilizer::ForDlaaCleaner()
-		: bCamera ? CDlssStabilizer::ForDlssCamera() : CDlssStabilizer::ForDlssSR();
+	// One measurement, the camera model's: its kept vectors proved for everyone where the DLAA's
+	// strict ones are all the cleaned ones asked for, proved a second time for the DLAA alone
+	// where another step takes them unproved (CMotionStage::Work::strictProof). DLSS SR's flow
+	// frame, its box reaching a pixel past its own, when DLSS SR or the DLAA runs; the
+	// stabilizer's, unblurred, when DLSS 5 NR alone does.
+	CMotionStage::FlowSettings flow = bDlaaStrict && !bCamera ? CDlssStabilizer::ForDlaaCleaner() : CDlssStabilizer::ForDlssCamera();
 	flow.flowBlur = (bSR || bDlaa) ? 1 : 0;
 	flow.flowFactor = MotionFlowFactor(h, bNR, bSR || bDlaaBefore, bDlaaAfter, dstRect);
 	if (!m_MotionStage.Matches(w, h, flow)) {
@@ -494,37 +499,43 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 	m_bMotionFlip = m_bFlip;
 	// For the statistics' Motion step, who takes them how.
 	{
-		std::wstring cleaned, raw;
+		std::wstring camera, strict, raw;
 		const auto add = [](std::wstring& to, const wchar_t* what) {
 			to += to.empty() ? L"" : L", ";
 			to += what;
 		};
-		std::wstring& dlss = bDlssCleaned ? cleaned : raw;
 		if (bNR) {
-			add(dlss, L"DLSS 5 NR");
+			add(bNRCamera ? camera : raw, L"DLSS 5 NR");
 		}
 		if (bNR && m_iDlssNRStabilizer > 0) {
 			add(raw, L"the stabilizer");
 		}
-		if (bSR) {
-			add(dlss, L"DLSS SR");
+		const auto addDlaa = [&](const wchar_t* who) {
+			add(bDlaaStrict ? strict : bDlaaCamera ? camera : raw, who);
+		};
+		if (bSRDlaa) {
+			addDlaa(L"DLSS SR's DLAA");
+		} else if (bSR) {
+			add(bSRCamera ? camera : raw, L"DLSS SR");
 		}
 		if (bDlaa) {
-			add(cleaned, L"the DLAA cleaner");
+			addDlaa(L"the DLAA cleaner");
 		}
 		if (bMadeStage && !bMadeMerged) {
-			add(bMadeCleaned ? cleaned : raw, L"EchoFG");
+			add(raw, L"EchoFG");
 		}
 		std::wstring text = m_MotionStage.GetStatusLine();
-		if (!cleaned.empty()) {
-			text += (bDlaa ? L": camera, strict, for " : bCamera ? L": camera for " : L": cleaned for ") + cleaned;
-		}
-		if (!raw.empty()) {
-			text += (cleaned.empty() ? L": raw for " : L"; raw for ") + raw;
-		}
-		if (bMadeMerged) {
-			text += (cleaned.empty() && raw.empty() ? L": " : L"; ") + std::wstring(L"camera and raw for EchoFG");
-		}
+		bool bFirst = true;
+		const auto say = [&](const std::wstring& who, const wchar_t* how) {
+			if (!who.empty()) {
+				text += (bFirst ? L": " : L"; ") + std::wstring(how) + L" for " + who;
+				bFirst = false;
+			}
+		};
+		say(camera, L"camera");
+		say(strict, L"camera, strict,");
+		say(raw, L"raw");
+		say(bMadeMerged ? L"EchoFG" : L"", L"camera and raw");
 		if (text != m_strMotion) {
 			m_strMotion = text;
 			UpdateStatsStatic();
@@ -545,7 +556,8 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 	}
 
 	CMotionStage::Work work;
-	work.bClean = (bDlssCleaned && (bNR || bSR)) || bDlaa || bMadeCleaned || bMadeMerged;   // the global motion and the blocks, for whoever takes them
+	work.bClean = bCamera || bDlaaStrict || bMadeMerged;   // the global motion and the blocks, for whoever takes them
+	work.strictProof = bDlaaStrict && bCamera ? CDlssStabilizer::ForDlaaCleaner().vectorProof : 0.0f;
 	work.bCut = bSR || bDlaa || FgEvery() > 0 || CadenceActive();
 	m_DlssStageTimes.Begin(m_pDeviceContext, CGpuStageTimes::Motion);
 	m_MotionStage.Measure(m_pDeviceContext, pView, work, ++m_cutCounter);
@@ -556,6 +568,14 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 		m_SRCutReadback.Copy(m_pDevice, m_pDeviceContext, m_MotionStage.GetCutState(), m_rtStart);
 		m_bMotionCutTraced = true;
 	}
+}
+
+bool CDX11VideoProcessor::DlssSRAsDlaa(const CRect& rSrc, const CRect& dstRect, const int rotation) const
+{
+	const bool bTurned = (rotation == 90 || rotation == 270);
+	const UINT outW = bTurned ? dstRect.Height() : dstRect.Width();
+	const UINT outH = bTurned ? dstRect.Width() : dstRect.Height();
+	return m_bDlssSRDlaa && outW <= (UINT)rSrc.Width() && outH <= (UINT)rSrc.Height();
 }
 
 bool CDX11VideoProcessor::DlssSRWillRun(const CRect& rSrc, const CRect& dstRect, const int rotation) const
@@ -637,7 +657,7 @@ HRESULT CDX11VideoProcessor::DlssSRPass(Tex2D_t* pInputTexture, const CRect& rSr
 	if (FAILED(hr)) {
 		return hr;
 	}
-	return DlssSRRun(featW, featH, ppResult);
+	return DlssSRRun(featW, featH, bDlaa || bDlaaDown, ppResult);
 }
 
 // The DLAA Picture cleaner: rect of pInputTexture run through DLSS at a ratio of one -- after
@@ -673,22 +693,23 @@ HRESULT CDX11VideoProcessor::DlaaCleanerPass(Tex2D_t* pInputTexture, const CRect
 	if (FAILED(hr)) {
 		return hr;
 	}
-	return DlssSRRun(w, h, ppResult);
+	return DlssSRRun(w, h, true, ppResult);
 }
 
 // What DLSS Super Resolution and the Picture cleaner share, once the picture is in
-// the feature's input at w x h: its motion, and the network.
-HRESULT CDX11VideoProcessor::DlssSRRun(const UINT featW, const UINT featH, Tex2D_t** ppResult)
+// the feature's input at w x h: its motion, and the network. bDlaa: nothing is enlarged,
+// the Picture cleaner or DLSS Super Resolution at a ratio of one, which take the DLAA's vectors.
+HRESULT CDX11VideoProcessor::DlssSRRun(const UINT featW, const UINT featH, const bool bDlaa, Tex2D_t** ppResult)
 {
 	// Motion only for a new picture: a redraw shows the same one, which has not
 	// moved. The shared stage's (MeasureMotion), about 540 lines, each block drawn to
 	// the picture's global motion where it lies within the noise of it
-	// (CDlssStabilizer::ForDlssSR; ForDlssCamera, that global motion found as a camera
-	// moves, where it is asked for, and ForDlaaCleaner for the Picture cleaner): a still
-	// background gets the motion of the whole picture, none or the film's own weave, and
-	// a pan the pan; sent out of the picture on a cut, so that DLSS drops the history of
-	// the shot before. Raw vectors, which may
-	// be asked for (Settings_t::iMotionDlss) and leave the picture on a cut as well, made
+	// (CDlssStabilizer::ForDlssCamera, that global motion found as a camera moves, its kept
+	// vectors proved as well for the DLAA, ForDlaaCleaner): a still background gets the motion
+	// of the whole picture, none or the film's own weave, and a pan the pan; sent out of the
+	// picture on a cut, so that DLSS drops the history of the shot before. Raw vectors, which
+	// may be asked for (Settings_t::iMotionSR, iMotionDlaa) and leave the picture on a cut as
+	// well, made
 	// still backgrounds shimmer and left the grain along the frame's edges (--tsrstill). Finer
 	// flow -- the source size, a vector per pixel, the slowest search -- measured no
 	// better, on still pictures (--tsrq) as on films (--tsrclip), for 3 ms more. It used
@@ -701,11 +722,12 @@ HRESULT CDX11VideoProcessor::DlssSRRun(const UINT featW, const UINT featH, Tex2D
 	m_bDlssSRNewPicture = false;
 	if (bNewPicture) {
 		if (m_MotionStage.IsCreated()) {
-			// The Picture cleaner takes the cleaned vectors whatever the list says; it runs only
-			// where DLSS SR is off.
-			const bool bRaw = m_bDlssSR && m_iMotionDlss == MOTION_DLSS_Raw;
+			// Enlarging, DLSS SR's own list; at a ratio of one, the DLAA's, whose Auto is the
+			// camera model's vectors proved (MeasureMotion).
+			const int vectors = bDlaa ? m_iMotionDlaa : m_iMotionSR;
 			CMotionStage::Output o;
-			o.kind = bRaw ? CMotionStage::Kind::Raw : CMotionStage::Kind::Cleaned;
+			o.kind = vectors == MOTION_VEC_Raw ? CMotionStage::Kind::Raw
+				: bDlaa && vectors == MOTION_VEC_Auto ? CMotionStage::Kind::Strict : CMotionStage::Kind::Cleaned;
 			o.width = featW;
 			o.height = featH;
 			o.bCut = true;

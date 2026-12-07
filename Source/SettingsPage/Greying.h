@@ -71,10 +71,11 @@ struct Greying {
 	bool bFrameGenTarget;    // its target rate, and its label and note
 	bool bFrameGenVfg;       // NVIDIA VFG's model, and its label
 	bool bCadenceSlips;      // the Presentation tab's two hiccup boxes
-	bool bMotionDlss;        // the vectors DLSS is given, and their label
+	bool bMotionSR;          // the vectors DLSS Super Resolution is given as it enlarges, and the label
+	bool bMotionNR;          // DLSS 5 NR's network's
+	bool bMotionDlaa;        // the DLAA's: the Picture cleaner's, DLSS Super Resolution's DLAA's
 	bool bMotionMade;        // what EchoFG's pictures stand on, and its label
-	bool bMotionEdgeAegis;   // Edge Aegis on EchoStorm's vectors
-	bool bMotionEdgeAegisHalf;   // and its half resolution on 4K pictures
+	bool bMotionEdgeAegisHalf;   // Edge Aegis at half resolution on 4K pictures
 	bool bMotionResolution;  // the motion vectors' resolution, its label and value
 };
 
@@ -161,19 +162,18 @@ inline Greying GreyingFor(const Settings_t& s, bool bWin8, bool bWin10, bool bDo
 	g.bFrameGenVfg = bRenderAhead && (s.iFrameGen == FRAMEGEN_Auto || s.iFrameGen == FRAMEGEN_Vfg);
 	g.bCadenceSlips = bRenderAhead && s.iFrameGen == FRAMEGEN_Off;
 
-	// The motion vectors, measured once for all who take them (MeasureMotion): DLSS's with any
-	// DLSS step asked for; EchoFG's where EchoFG may make pictures -- the frame generation
-	// unless NVIDIA VFG alone is asked for, or with it off the hiccups' made pictures, Edge Aegis
-	// and EchoStorm's size included. The resolution with either, and with VFG, which measures its
-	// own motion at it too.
-	g.bMotionDlss = s.bUseD3D11 && (s.bDlssNR || s.bDlssSR || s.bDlaaAfterScaling);
+	// The motion vectors, measured once for all who take them (MeasureMotion), each step's list
+	// live with the step asked for: DLSS Super Resolution; DLSS 5 NR; the DLAA, the Picture
+	// cleaner or DLSS Super Resolution's own; EchoFG where it may make pictures -- the frame
+	// generation unless NVIDIA VFG alone is asked for, or with it off the hiccups' made pictures,
+	// EchoStorm's size included. Edge Aegis's half resolution with an entry that has Edge Aegis.
+	// The resolution with any of them, and with VFG, which measures its own motion at it too.
+	g.bMotionSR = bDlssSR;
+	g.bMotionNR = s.bUseD3D11 && s.bDlssNR;
+	g.bMotionDlaa = bCleaner || (bDlssSR && s.bDlssSRDlaa);
 	g.bMotionMade = bRenderAhead && (s.iFrameGen == FRAMEGEN_Auto || s.iFrameGen == FRAMEGEN_EchoFG
 		|| (s.iFrameGen == FRAMEGEN_Off && s.iCadenceSlips == CADENCE_SLIPS_OnCutOrMade));
-	// Edge Aegis is for EchoStorm's vectors, and is live with them asked for; Optical Flow's are
-	// taken as they are, but in Camera + raw, which always has it: its half resolution is live
-	// there too.
-	g.bMotionEdgeAegis = g.bMotionMade && s.iMotionMade == MOTION_MADE_EchoStorm;
-	g.bMotionEdgeAegisHalf = (g.bMotionEdgeAegis && s.bMotionEdgeAegis) || (g.bMotionMade && s.iMotionMade == MOTION_MADE_Merged);
-	g.bMotionResolution = g.bMotionDlss || g.bMotionMade || g.bFrameGenVfg;
+	g.bMotionEdgeAegisHalf = g.bMotionMade && (s.iMotionMade == MOTION_MADE_Merged || s.iMotionMade == MOTION_MADE_EchoStormAegis);
+	g.bMotionResolution = g.bMotionSR || g.bMotionNR || g.bMotionDlaa || g.bMotionMade || g.bFrameGenVfg;
 	return g;
 }

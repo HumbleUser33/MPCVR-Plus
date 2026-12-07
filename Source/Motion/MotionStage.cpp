@@ -340,6 +340,11 @@ void CMotionStage::Release()
 	m_BlockField[1] = Target{};
 	m_iBlockField = 0;
 	m_bBlockHistory = false;
+	m_StrictField[0] = Target{};
+	m_StrictField[1] = Target{};
+	m_iStrictField = 0;
+	m_bStrictHistory = false;
+	m_bStrictDrawn = false;
 	m_pCSGlobalMotion.Release();
 	m_pCSRefineStep.Release();
 	m_pCSRefineSolve.Release();
@@ -381,6 +386,8 @@ void CMotionStage::Release()
 	m_BaseCleaned[1] = Target{};
 	m_BaseRawBack = Target{};
 	m_BaseRawBackConfidence = Target{};
+	m_BaseStrict[0] = Target{};
+	m_BaseStrict[1] = Target{};
 	std::fill(std::begin(m_baseDrawnFor), std::end(m_baseDrawnFor), 0);
 	m_pDevice.Release();
 	m_pInputLayout   = nullptr;
@@ -415,6 +422,7 @@ void CMotionStage::Reset()
 {
 	m_Flow.Reset();
 	m_bBlockHistory = false;
+	m_bStrictHistory = false;
 	m_bCutStateStale = true;   // no cut across a seek: the residuals before it are not this shot's
 	m_bGlobalStale  = true;    // nor a zoom
 	m_bHaveMotion   = false;
@@ -560,6 +568,7 @@ void CMotionStage::Measure(ID3D11DeviceContext* pContext, ID3D11ShaderResourceVi
 {
 	m_bCutMeasured = false;
 	m_bCleaned = false;
+	m_bStrictDrawn = false;
 	m_measuredOnLast = 0;
 	if (!m_width || !pContext || !pInput) {
 		return;
@@ -587,7 +596,7 @@ void CMotionStage::Measure(ID3D11DeviceContext* pContext, ID3D11ShaderResourceVi
 		// then blends them into its own size (PASS 3, DrawCleaned).
 		const float scaleX = (float)m_width / m_Flow.Width(), scaleY = (float)m_height / m_Flow.Height();
 		const int write = 1 - m_iBlockField;
-		const float blockConstants[28] = {
+		float blockConstants[28] = {
 			scaleX, scaleY, (float)m_Flow.GridSize(), kConsistency,
 			(float)m_Flow.Width(), (float)m_Flow.Height(), kCostLow, kCostHigh,
 			m_Flow.Bidirectional() ? 1.0f : 0.0f, m_Flow.HasCost() ? 1.0f : 0.0f, m_FlowSettings.snapLow, m_FlowSettings.snapHigh,
@@ -603,7 +612,34 @@ void CMotionStage::Measure(ID3D11DeviceContext* pContext, ID3D11ShaderResourceVi
 		m_iBlockField = write;
 		m_bBlockHistory = true;
 		m_bCleaned = true;
+
+		// The strict blocks, where a consumer wants them and the settings do not prove them
+		// already: the same pass on the same flow and global motion, each kept vector proved,
+		// steadied against its own last picture, a pixel per block.
+		if (work.strictProof > 0 && m_FlowSettings.vectorProof <= 0) {
+			HRESULT hr = S_OK;
+			for (int i = 0; i < 2 && SUCCEEDED(hr) && !m_StrictField[1].pTexture; i++) {
+				hr = CPassTarget::Create(m_pDevice, m_Flow.OutputWidth(), m_Flow.OutputHeight(), DXGI_FORMAT_R32G32B32A32_FLOAT, m_StrictField[i]);
+			}
+			if (SUCCEEDED(hr)) {
+				const int writeStrict = 1 - m_iStrictField;
+				blockConstants[17] = m_bStrictHistory ? 1.0f : 0.0f;
+				blockConstants[25] = work.strictProof;
+				Draw(pContext, m_pPSBlockMotion, { m_StrictField[writeStrict].pRenderTarget }, m_Flow.OutputWidth(), m_Flow.OutputHeight(),
+					{ m_Flow.ForwardFlow(), m_Flow.BackwardFlow(), m_Flow.ForwardCost(), m_pGlobalMotionView,
+					  m_StrictField[m_iStrictField].pShaderResource, m_Flow.CurrentFrame(), m_Flow.PreviousFrame(),
+					  bCut ? m_pCutStateView.p : nullptr },
+					blockConstants, std::size(blockConstants));
+				m_iStrictField = writeStrict;
+				m_bStrictDrawn = true;
+			} else {
+				m_StrictField[0] = Target{};
+				m_StrictField[1] = Target{};
+			}
+		}
 	}
+	// Strict blocks not drawn for this picture are no history for the next.
+	m_bStrictHistory = m_bStrictDrawn;
 	if (m_bCutMeasured && id) {
 		CutSlot& slot = m_cutSlots[m_nextCutSlot];
 		m_nextCutSlot = (m_nextCutSlot + 1) % kCutSlots;
@@ -707,6 +743,10 @@ HRESULT CMotionStage::EnsureBase(const Kind kind, const bool bCut)
 				hr = CPassTarget::Create(m_pDevice, m_width, m_height, DXGI_FORMAT_R8_UNORM, m_BaseRawBackConfidence);
 			}
 		}
+	} else if (kind == Kind::Strict) {
+		if (!m_BaseStrict[bCut ? 1 : 0].pTexture) {
+			hr = CPassTarget::Create(m_pDevice, m_width, m_height, DXGI_FORMAT_R16G16_FLOAT, m_BaseStrict[bCut ? 1 : 0]);
+		}
 	} else if (!m_BaseCleaned[bCut ? 1 : 0].pTexture) {
 		hr = CPassTarget::Create(m_pDevice, m_width, m_height, DXGI_FORMAT_R16G16_FLOAT, m_BaseCleaned[bCut ? 1 : 0]);
 	}
@@ -735,7 +775,13 @@ void CMotionStage::DrawRaw(ID3D11DeviceContext* pContext, ID3D11RenderTargetView
 	}
 }
 
-void CMotionStage::DrawCleaned(ID3D11DeviceContext* pContext, ID3D11RenderTargetView* pMotion, const UINT w, const UINT h, const bool bCut)
+ID3D11ShaderResourceView* CMotionStage::StrictBlocks() const
+{
+	return m_bStrictDrawn ? m_StrictField[m_iStrictField].pShaderResource.p : m_BlockField[m_iBlockField].pShaderResource.p;
+}
+
+void CMotionStage::DrawCleaned(ID3D11DeviceContext* pContext, ID3D11RenderTargetView* pMotion, const UINT w, const UINT h, const bool bCut,
+	const bool bStrict)
 {
 	// PASS 4's blocks blended into the consumer's size (PASS 3); out of the picture on a
 	// cut, twice its size away, wherever a pixel is.
@@ -743,7 +789,7 @@ void CMotionStage::DrawCleaned(ID3D11DeviceContext* pContext, ID3D11RenderTarget
 	const float snapConstants[8] = { scaleX, scaleY, (float)m_Flow.GridSize(), m_FlowSettings.snapDeadZone,
 		2.0f * w, 2.0f * h, (float)m_Flow.Width(), (float)m_Flow.Height() };
 	Draw(pContext, m_pPSSnapMotion, { pMotion }, w, h,
-		{ m_BlockField[m_iBlockField].pShaderResource, m_pGlobalMotionView, bCut ? m_pCutStateView.p : nullptr },
+		{ bStrict ? StrictBlocks() : m_BlockField[m_iBlockField].pShaderResource.p, m_pGlobalMotionView, bCut ? m_pCutStateView.p : nullptr },
 		snapConstants, std::size(snapConstants));
 }
 
@@ -752,10 +798,12 @@ void CMotionStage::DrawView(ID3D11DeviceContext* pContext, Slot& slot)
 	const Output& o = slot.output;
 	const bool bBack = o.kind == Kind::RawBack;
 	const bool bRaw = o.kind == Kind::Raw || bBack;
-	const int base = bBack ? 3 : bRaw ? 0 : (o.bCut ? 2 : 1);
+	const bool bStrict = o.kind == Kind::Strict;
+	const int base = bBack ? 3 : bRaw ? 0 : bStrict ? (o.bCut ? 5 : 4) : (o.bCut ? 2 : 1);
 	if (FAILED(EnsureBase(o.kind, o.bCut))) {
 		return;
 	}
+	Target& cleaned = bStrict ? m_BaseStrict[o.bCut ? 1 : 0] : m_BaseCleaned[o.bCut ? 1 : 0];
 	Target& raw = bBack ? m_BaseRawBack : m_BaseRaw;
 	Target& rawConfidence = bBack ? m_BaseRawBackConfidence : m_BaseRawConfidence;
 	// The stage's own size first, once a picture whoever asks for it.
@@ -763,7 +811,7 @@ void CMotionStage::DrawView(ID3D11DeviceContext* pContext, Slot& slot)
 		if (bRaw) {
 			DrawRaw(pContext, raw.pRenderTarget, rawConfidence.pRenderTarget, m_width, m_height, bBack);
 		} else {
-			DrawCleaned(pContext, m_BaseCleaned[o.bCut ? 1 : 0].pRenderTarget, m_width, m_height, o.bCut);
+			DrawCleaned(pContext, cleaned.pRenderTarget, m_width, m_height, o.bCut, bStrict);
 		}
 		m_baseDrawnFor[base] = m_pictures;
 	}
@@ -794,7 +842,7 @@ void CMotionStage::DrawView(ID3D11DeviceContext* pContext, Slot& slot)
 			{ raw.pShaderResource, rawConfidence.pShaderResource, pCut }, constants, std::size(constants));
 	} else {
 		Draw(pContext, m_pPSView, { slot.pTarget }, o.width, o.height,
-			{ m_BaseCleaned[o.bCut ? 1 : 0].pShaderResource, nullptr, pCut }, constants, std::size(constants));
+			{ cleaned.pShaderResource, nullptr, pCut }, constants, std::size(constants));
 	}
 }
 
@@ -815,15 +863,18 @@ ID3D11Texture2D* CMotionStage::Vectors(ID3D11DeviceContext* pContext, const int 
 		return nullptr;
 	}
 	if (s.drawnFor != m_pictures && m_pictures) {
+		// Strict blocks come with the cleaned ones, drawn again or the same when proved already.
 		const bool bBack = output.kind == Kind::RawBack;
-		const bool bCleanable = output.kind == Kind::Raw ? true : bBack ? m_Flow.Bidirectional() : m_bCleaned;
+		const bool bStrict = output.kind == Kind::Strict;
+		const bool bCleanable = output.kind == Kind::Raw ? true : bBack ? m_Flow.Bidirectional()
+			: m_bCleaned && (!bStrict || m_bStrictDrawn || m_FlowSettings.vectorProof > 0);
 		if (m_bHaveMotion && bCleanable) {
 			if (output.place.bMapped || (output.kind == Kind::Raw && output.bCut)) {
 				DrawView(pContext, s);
 			} else if (output.kind == Kind::Raw || bBack) {
 				DrawRaw(pContext, s.pTarget, s.confidence.pRenderTarget, output.width, output.height, bBack);
 			} else {
-				DrawCleaned(pContext, s.pTarget, output.width, output.height, output.bCut);
+				DrawCleaned(pContext, s.pTarget, output.width, output.height, output.bCut, bStrict);
 			}
 		} else {
 			// No flow for this picture, or no blocks to clean: no motion, no trust.

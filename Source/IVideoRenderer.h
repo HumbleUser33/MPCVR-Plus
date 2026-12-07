@@ -274,26 +274,39 @@ enum : int {
     FRAMEGEN_VFG_COUNT
 };
 
-// The motion vectors DLSS is given -- DLSS 5 NR's network and DLSS Super Resolution
-// (Settings_t::iMotionDlss): NVIDIA Optical Flow cleaned (each block drawn to the picture's
-// global motion within its noise, the moving ones steadied), or as it comes, or cleaned with
-// the global motion found on blurred frames as a camera moves -- a translation, a zoom and a
-// rotation (CDlssStabilizer::ForDlssCamera), the list's Camera. The DLAA Picture cleaner takes
-// the last always, its kept vectors proved as well (ForDlaaCleaner): "camera, strict" in the
-// statistics. Appended only.
+// The motion vectors DLSS was given, DLSS 5 NR's network and DLSS Super Resolution alike, until
+// each step had a list of its own (MOTION_VEC_*): Settings_t::iMotionDlss, which is no longer
+// read and is still written, from those lists, for an older build. Appended only.
 enum : int {
     MOTION_DLSS_Cleaned = 0,
     MOTION_DLSS_Raw,
     MOTION_DLSS_Camera,
     MOTION_DLSS_COUNT
 };
+// The motion vectors a DLSS step is given (Settings_t::iMotionSR, iMotionNR, iMotionDlaa), all
+// out of one measurement of NVIDIA Optical Flow a picture. Raw: as Optical Flow gives them.
+// Camera: each block drawn to the picture's global motion where it lies within the noise of it,
+// that motion found on blurred frames as a camera moves -- a translation, a zoom and a rotation
+// (CDlssStabilizer::ForDlssCamera) -- the blocks that move on their own steadied. Auto is the best
+// measured for the step: Camera for DLSS Super Resolution and DLSS 5 NR's network, and for the
+// DLAA Camera with each kept vector proved on the frames as well (ForDlaaCleaner), "camera,
+// strict" in the statistics. Appended only.
+enum : int {
+    MOTION_VEC_Auto = 0,
+    MOTION_VEC_Raw,
+    MOTION_VEC_Camera,
+    MOTION_VEC_COUNT
+};
 // What EchoFG's pictures stand on, the frame generation's and the cadence slips' alike
 // (Settings_t::iMotionMade). Auto: Optical Flow as it comes where it runs, EchoStorm's own
 // estimate elsewhere -- the best measured on a film at every size (harness --tfgmotion
-// --fgvariants). NVIDIA VFG measures its own and takes none of these. Camera: Optical Flow
-// cleaned as MOTION_DLSS_Camera has it. Merged, the list's Camera + raw: that, given Optical
+// --fgvariants). NVIDIA VFG measures its own and takes none of these. Merged, the list's
+// Camera + raw, Edge Aegis: Optical Flow cleaned as MOTION_VEC_Camera has it, given Optical
 // Flow's raw vector a pixel at a time where it matches the picture before better, then Edge
-// Aegis checking it against the raw vectors backward (CEdgeAegis::RunMerged). Appended only.
+// Aegis checking that against the raw vectors backward (CEdgeAegis::RunMerged). EchoStormAegis:
+// EchoStorm's, Edge Aegis checking them against EchoStorm's backward. OpticalFlow, Cleaned and
+// Camera are no longer offered and are read as Auto; EchoStormAegis is saved as EchoStorm with
+// the old Edge Aegis box ticked, which an older build reads as the same. Appended only.
 enum : int {
     MOTION_MADE_Auto = 0,
     MOTION_MADE_OpticalFlow,
@@ -301,6 +314,7 @@ enum : int {
     MOTION_MADE_EchoStorm,
     MOTION_MADE_Camera,
     MOTION_MADE_Merged,
+    MOTION_MADE_EchoStormAegis,
     MOTION_MADE_COUNT
 };
 
@@ -495,8 +509,9 @@ struct Settings_t {
 	int  iFrameGen;
 	int  iFrameGenTarget;
 
-	// The motion vectors: what DLSS is given, MOTION_DLSS_*, and what EchoFG's pictures stand
-	// on, MOTION_MADE_*. With iDlssNRFlowDivider, on the frame generation's tab.
+	// The motion vectors: what DLSS was given, MOTION_DLSS_*, which iMotionSR, iMotionNR and
+	// iMotionDlaa replace, and what EchoFG's pictures stand on, MOTION_MADE_*. With
+	// iDlssNRFlowDivider, on the frame generation's tab.
 	int  iMotionDlss;
 	int  iMotionMade;
 
@@ -504,9 +519,10 @@ struct Settings_t {
 	// when the GPU has no time for it.
 	int  iFrameGenVfgQuality;
 
-	// Edge Aegis, Veyra's refinement of the vectors along the edges, on EchoStorm's vectors when
-	// EchoFG is told to stand on them (MOTION_MADE_EchoStorm), and always on MOTION_MADE_Merged's;
-	// at half resolution on a picture more than 2560 wide with bMotionEdgeAegisHalf, on either.
+	// Edge Aegis, Veyra's refinement of the vectors along the edges: on EchoStorm's vectors once
+	// with bMotionEdgeAegis, now with MOTION_MADE_EchoStormAegis, which the box is read as and
+	// written from; on MOTION_MADE_Merged's always. At half resolution on a picture more than
+	// 2560 wide with bMotionEdgeAegisHalf, on either.
 	bool bMotionEdgeAegis;
 	bool bMotionEdgeAegisHalf;
 
@@ -514,6 +530,13 @@ struct Settings_t {
 	// a picture is cleaned best by another model than the one that enlarges it best.
 	int  iDlaaPlace;
 	int  iDlaaPreset;
+
+	// The motion vectors each DLSS step is given, MOTION_VEC_*: DLSS Super Resolution as it
+	// enlarges, DLSS 5 NR's network, and the DLAA -- the Picture cleaner, and DLSS Super
+	// Resolution where it enlarges nothing. On the frame generation's tab, with iMotionMade.
+	int  iMotionSR;
+	int  iMotionNR;
+	int  iMotionDlaa;
 
 	Settings_t() {
 		SetDefault();
@@ -634,6 +657,9 @@ struct Settings_t {
 		bMotionEdgeAegisHalf            = true;
 		iDlaaPlace                      = DLAA_PLACE_After;   // where it ran before it had a choice
 		iDlaaPreset                     = DLSSSR_PRESET_DEF;
+		iMotionSR                       = MOTION_VEC_Auto;
+		iMotionNR                       = MOTION_VEC_Auto;
+		iMotionDlaa                     = MOTION_VEC_Auto;
 	}
 };
 

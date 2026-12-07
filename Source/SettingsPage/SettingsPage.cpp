@@ -453,50 +453,35 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"On a film EchoFG made 38.18, 38.16 and 38.09 dB at the three at 1080p, for 1.3, 0.8 and 0.5 "
 		"ms a pair; at 4K 38.41, 38.44 and 38.43, for 4.6, 1.8 and 1.3 ms." },
 	{ IDC_MOTION_DLSS,
-		L"The motion vectors DLSS 5 NR's network and DLSS Super Resolution are given.\n"
-		"Cleaned, recommended: each block is drawn to the picture's global motion where it lies "
-		"within its noise, and the moving ones are steadied, so a still background stays still and "
-		"a moving subject does not shimmer. Camera: the same, the global motion found on frames "
-		"blurred first and as a camera moves -- a translation, a zoom and a rotation; under DLSS "
-		"Super Resolution on grained film the pans 0.5 to 0.8 dB better, a still picture under old "
-		"film grain a little grainier, and DLSS 5 NR the same either way. "
-		"Raw: NVIDIA Optical Flow as it comes; under DLSS Super Resolution a still background "
-		"shimmered half as much again, and a moving subject six times as much.\n"
-		"The DLAA Picture cleaner always takes Camera, strict: a block keeps a motion of its own "
-		"only where that matches the pictures at least twice as well as the camera's. While it "
-		"runs every step given cleaned vectors gets those, the motion being measured once.\n"
-		"On a change of shot all leave the picture, so that DLSS Super Resolution forgets the "
-		"shot before." },
+		L"The motion vectors DLSS Super Resolution is given as it enlarges.\n"
+		"Auto (Camera), recommended: the picture's motion found as a camera moves -- a pan, a "
+		"zoom, a rotation -- and each block drawn to it unless it moves on its own. Raw: NVIDIA "
+		"Optical Flow as it comes; a still background shimmers more.\n"
+		"On a change of shot they leave the picture, so DLSS forgets the shot before." },
+	{ IDC_MOTION_NR,
+		L"The motion vectors DLSS 5 NR's network is given.\n"
+		"Auto (Camera), recommended: the network shimmers less with them than with raw ones. Raw: "
+		"NVIDIA Optical Flow as it comes.\n"
+		"The stabilizer always takes the raw vectors, with its own trust in each." },
+	{ IDC_MOTION_DLAA,
+		L"The motion vectors the DLAA is given: the Picture cleaner (Detail tab), and DLSS Super "
+		"Resolution where it enlarges nothing.\n"
+		"Auto (Camera, strict), recommended: Camera, where a block keeps a motion of its own only "
+		"if that matches the pictures at least twice as well, so grain is not taken for motion. "
+		"Camera and Raw as for DLSS SR." },
 	{ IDC_MOTION_MADE,
-		L"What the pictures EchoFG makes stand on, for the frame generation and the 60Hz "
-		"hiccups alike. NVIDIA VFG measures its own.\n"
-		"Auto, recommended: NVIDIA Optical Flow as it comes where it runs, EchoStorm elsewhere. "
-		"Against the pictures truly between two on a film, EchoFG made 38.3 dB on Optical Flow, "
-		"38.2 on EchoStorm and 37.4 on Optical Flow cleaned, camera or not: the cleaning "
-		"that steadies DLSS draws moving things to the motion of the whole, and a picture made half "
-		"way shows it.\n"
-		"Camera + raw, Edge Aegis: the camera field, given Optical Flow's raw vector a pixel at a time "
-		"where it matches the picture before better, then Edge Aegis checking it against Optical "
-		"Flow's vectors the other way round. Under heavy film grain it was level with Optical Flow "
-		"raw over the whole picture (34.57 dB at 1080p, 34.74 against 34.82 at 4K) and better along "
-		"the edges, where a pan brings new picture in (34.21 against 33.80, and 34.47 against 34.30); "
-		"on clean film 0.18 dB below it. It costs 3.1 ms a picture of the film at 1080p on an RTX "
-		"4060 where Optical Flow raw takes 0.9, and 6.5 at 4K with Edge Aegis at half resolution." },
-	{ IDC_MOTION_EDGE_AEGIS,
-		L"Veyra's Edge Aegis, on EchoStorm's vectors: each one refined along the edges by matching "
-		"the two pictures again, checked against the vectors EchoStorm measures the other way round, "
-		"and filled from its neighbours where it still does not hold. For the frame generation and "
-		"the 60Hz hiccups alike.\n"
-		"On scenes whose motion is known it brought EchoStorm's error from 2.07 to 1.86 pixels. On a "
-		"film EchoFG made 38.12 dB with it and 38.18 without at 1080p. It costs EchoStorm once more, "
-		"backward, and 1.5 ms at 1080p on an RTX 4060. Off is recommended.\n"
-		"EchoFG's Camera + raw always runs it, on Optical Flow's vectors." },
+		L"What the pictures EchoFG makes stand on, for the frame generation and the hiccups alike. "
+		"NVIDIA VFG measures its own.\n"
+		"Auto (Raw), recommended: NVIDIA Optical Flow as it comes, or EchoStorm where it does not "
+		"run.\n"
+		"Camera + raw, Edge Aegis: better edges under heavy grain, for 3.1 ms a picture at 1080p "
+		"on an RTX 4060 (raw: 0.9).\n"
+		"EchoStorm: EchoFG's own estimate. Edge Aegis checks its edges both ways, for 1.5 ms more "
+		"at 1080p." },
 	{ IDC_MOTION_EDGE_AEGIS_HALF,
-		L"Edge Aegis on a picture more than 2560 pixels wide at half its size each way, the vectors "
-		"brought back, on EchoStorm's or under Camera + raw. On EchoStorm's, on a film at 4K EchoFG "
-		"made 38.36 dB, against 38.20 with Edge Aegis at the picture's size and 38.35 without it, for "
-		"2.1 ms on an RTX 4060 where the picture's size took 6.1; under Camera + raw the same picture "
-		"for 3.5 ms where it took 7.2. Recommended." },
+		L"Edge Aegis at half size on a picture more than 2560 pixels wide, under Camera + raw or "
+		"EchoStorm: the same picture or a slightly better one, for half the time (3.5 ms against "
+		"7.2 at 4K under Camera + raw). Recommended." },
 	{ IDC_COMBO11,
 		L"The look the network aims for. Default is recommended; Natural and Cinematic are "
 		"NVIDIA's other styles." },
@@ -1017,17 +1002,19 @@ void CVRSettingsPPage::FillCombos()
 	for (const int rate : { 24, 25, 30, 48, 50, 60, 72, 90, 100, 120, 144, 240 }) {
 		Combo_AddData(Item(IDC_FRAMEGEN_TARGET), std::format(L"{} fps", rate).c_str(), rate);
 	}
-	// The motion vectors: what DLSS is given, what EchoFG's pictures stand on.
-	// Each list in the order of its entries' kinship, the value saved being the item's data.
-	Combo_AddData(Item(IDC_MOTION_DLSS), L"Cleaned",                            MOTION_DLSS_Cleaned);
-	Combo_AddData(Item(IDC_MOTION_DLSS), L"Camera",                             MOTION_DLSS_Camera);
-	Combo_AddData(Item(IDC_MOTION_DLSS), L"Raw",                                MOTION_DLSS_Raw);
-	Combo_AddData(Item(IDC_MOTION_MADE), L"Auto (Optical Flow, else EchoStorm)", MOTION_MADE_Auto);
-	Combo_AddData(Item(IDC_MOTION_MADE), L"Optical Flow, raw",                  MOTION_MADE_OpticalFlow);
-	Combo_AddData(Item(IDC_MOTION_MADE), L"Optical Flow, cleaned",              MOTION_MADE_Cleaned);
-	Combo_AddData(Item(IDC_MOTION_MADE), L"Optical Flow, camera",               MOTION_MADE_Camera);
-	Combo_AddData(Item(IDC_MOTION_MADE), L"Camera + raw, Edge Aegis",           MOTION_MADE_Merged);
-	Combo_AddData(Item(IDC_MOTION_MADE), L"EchoStorm",                          MOTION_MADE_EchoStorm);
+	// The motion vectors each step is given, Auto first with what it is, the value saved being
+	// the item's data.
+	Combo_AddData(Item(IDC_MOTION_DLSS), L"Auto (Camera)",            MOTION_VEC_Auto);
+	Combo_AddData(Item(IDC_MOTION_DLSS), L"Raw",                      MOTION_VEC_Raw);
+	Combo_AddData(Item(IDC_MOTION_NR),   L"Auto (Camera)",            MOTION_VEC_Auto);
+	Combo_AddData(Item(IDC_MOTION_NR),   L"Raw",                      MOTION_VEC_Raw);
+	Combo_AddData(Item(IDC_MOTION_DLAA), L"Auto (Camera, strict)",    MOTION_VEC_Auto);
+	Combo_AddData(Item(IDC_MOTION_DLAA), L"Camera",                   MOTION_VEC_Camera);
+	Combo_AddData(Item(IDC_MOTION_DLAA), L"Raw",                      MOTION_VEC_Raw);
+	Combo_AddData(Item(IDC_MOTION_MADE), L"Auto (Raw)",               MOTION_MADE_Auto);
+	Combo_AddData(Item(IDC_MOTION_MADE), L"Camera + raw, Edge Aegis", MOTION_MADE_Merged);
+	Combo_AddData(Item(IDC_MOTION_MADE), L"EchoStorm",                MOTION_MADE_EchoStorm);
+	Combo_AddData(Item(IDC_MOTION_MADE), L"EchoStorm, Edge Aegis",    MOTION_MADE_EchoStormAegis);
 
 	// Veyra's presets, and the values as typed.
 	Combo_AddData(Item(IDC_HDRCURVE_PRESET), L"Dark lift",       HdrCurve::DarkLift);
@@ -1221,9 +1208,11 @@ void CVRSettingsPPage::SetControls()
 	Combo_SelectData(Item(IDC_FRAMEGEN_VFG), m_SetsPP.iFrameGenVfgQuality);
 	Combo_SelectData(Item(IDC_FRAMEGEN_TARGET), m_SetsPP.iFrameGenTarget);
 	ShowFrameGenStatus();
-	Combo_SelectData(Item(IDC_MOTION_DLSS), m_SetsPP.iMotionDlss);
+	// SR's and NR's lists offer no Camera, their Auto: a value set elsewhere shows as it.
+	Combo_SelectData(Item(IDC_MOTION_DLSS), m_SetsPP.iMotionSR == MOTION_VEC_Raw ? MOTION_VEC_Raw : MOTION_VEC_Auto);
+	Combo_SelectData(Item(IDC_MOTION_NR), m_SetsPP.iMotionNR == MOTION_VEC_Raw ? MOTION_VEC_Raw : MOTION_VEC_Auto);
+	Combo_SelectData(Item(IDC_MOTION_DLAA), m_SetsPP.iMotionDlaa);
 	Combo_SelectData(Item(IDC_MOTION_MADE), m_SetsPP.iMotionMade);
-	SetCheck(IDC_MOTION_EDGE_AEGIS, m_SetsPP.bMotionEdgeAegis);
 	SetCheck(IDC_MOTION_EDGE_AEGIS_HALF, m_SetsPP.bMotionEdgeAegisHalf);
 	Send(IDC_COMBO6, CB_SETCURSEL, m_SetsPP.iResizeStats, 0);
 	Send(IDC_SLIDER8, TBM_SETPOS, TRUE, (LPARAM)(m_SetsPP.iVideoDelay / VIDEO_DELAY_STEP));
@@ -1385,14 +1374,19 @@ void CVRSettingsPPage::EnableControls()
 		Enable(id, grey.bFrameGenTarget);
 	}
 	ShowFrameGenTarget();
-	// The motion vectors, with what takes them.
+	// The motion vectors, each list with the step that takes them.
 	for (const int id : { IDC_STATIC_MOTION_DLSS, IDC_MOTION_DLSS }) {
-		Enable(id, grey.bMotionDlss);
+		Enable(id, grey.bMotionSR);
+	}
+	for (const int id : { IDC_STATIC_MOTION_NR, IDC_MOTION_NR }) {
+		Enable(id, grey.bMotionNR);
+	}
+	for (const int id : { IDC_STATIC_MOTION_DLAA, IDC_MOTION_DLAA }) {
+		Enable(id, grey.bMotionDlaa);
 	}
 	for (const int id : { IDC_STATIC_MOTION_MADE, IDC_MOTION_MADE }) {
 		Enable(id, grey.bMotionMade);
 	}
-	Enable(IDC_MOTION_EDGE_AEGIS, grey.bMotionEdgeAegis);
 	Enable(IDC_MOTION_EDGE_AEGIS_HALF, grey.bMotionEdgeAegisHalf);
 	for (const int id : { IDC_MOTION_GROUP, IDC_STATIC_FLOW_DIVIDER, IDC_SLIDER10, IDC_EDIT12, IDC_STATIC_MOTION_NOTE }) {
 		Enable(id, grey.bMotionResolution);
@@ -1798,7 +1792,6 @@ INT_PTR CVRSettingsPPage::OnSectionMessage(HWND hDlg, UINT uMsg, WPARAM wParam, 
 				{ IDC_CHECK26, &m_SetsPP.bDlssRenderAhead,     true  },
 				{ IDC_CHECK27, &m_SetsPP.bVPReplaceChroma,     true  },
 				{ IDC_SWAPCHAIN_RENEW, &m_SetsPP.bSwapChainRenew, false },
-				{ IDC_MOTION_EDGE_AEGIS, &m_SetsPP.bMotionEdgeAegis, true },   // its half resolution follows it
 				{ IDC_MOTION_EDGE_AEGIS_HALF, &m_SetsPP.bMotionEdgeAegisHalf, false },
 			};
 			for (const auto& c : checks) {
@@ -2009,7 +2002,9 @@ INT_PTR CVRSettingsPPage::OnSectionMessage(HWND hDlg, UINT uMsg, WPARAM wParam, 
 				{ IDC_FRAMEGEN,     &m_SetsPP.iFrameGen,              true  },   // the hiccup boxes follow it
 				{ IDC_FRAMEGEN_TARGET, &m_SetsPP.iFrameGenTarget,     true  },   // the note beside it
 				{ IDC_FRAMEGEN_VFG, &m_SetsPP.iFrameGenVfgQuality,    false },
-				{ IDC_MOTION_DLSS,  &m_SetsPP.iMotionDlss,            false },
+				{ IDC_MOTION_DLSS,  &m_SetsPP.iMotionSR,              false },
+				{ IDC_MOTION_NR,    &m_SetsPP.iMotionNR,              false },
+				{ IDC_MOTION_DLAA,  &m_SetsPP.iMotionDlaa,            false },
 				{ IDC_MOTION_MADE,  &m_SetsPP.iMotionMade,            true  },   // Edge Aegis follows it
 			};
 			for (const auto& c : byData) {

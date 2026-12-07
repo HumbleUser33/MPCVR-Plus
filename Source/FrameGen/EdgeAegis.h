@@ -30,7 +30,7 @@
 // pictures again, checked against the vectors of the other direction, and filled from their
 // neighbours where they still do not hold.
 //
-// It is offered on EchoStorm's vectors (Settings_t::bMotionEdgeAegis), with the backward field
+// It is offered on EchoStorm's vectors (MOTION_MADE_EchoStormAegis), with the backward field
 // EchoStorm measures on the pair turned round. What it is worth there (tools/dlssnr_probe/
 // FG_BENCH.md, --tfgmotion, RTX 4060): EchoStorm's error on scenes whose motion is known, 2.07
 // pixels to 1.86; EchoFG on a film, 38.18 dB to 38.12 at 1080p and 38.35 to 38.20 at 4K, for 1.5
