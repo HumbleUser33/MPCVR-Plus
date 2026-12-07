@@ -3569,8 +3569,9 @@ The tables below say the same, with the measurements the tooltips leave out. DLS
 64-bit filter: in the 32-bit one the **DLSS 5 NR** tab is not there.
 
 **Default**, at the bottom of the page, puts every tab back to its defaults, the video delay
-included, except the DLSS settings, which have their own button on the DLSS 5 NR tab, and the
-presets.
+included, and presets 8 to 10 back to the three the filter comes with (see *Presets*). It keeps
+the DLSS 5 NR tab, which has its own button, DLSS Super Resolution, the Picture cleaner, the HDR
+curve's tune key and presets 1 to 7.
 
 ### Source
 
@@ -3769,6 +3770,27 @@ They are stored beside the settings, in `HKCU\Software\MPC-BE Filters\MPC Video
 Renderer Plus\Presets\1` to `\10`, under the same value names as the settings themselves plus
 `Name` and `Key` (the virtual key, plus 0x100 for Shift, 0x200 for Ctrl, 0x400 for Alt), written and read by the same code: a setting added later is in the presets
 without anyone thinking of it.
+
+The filter comes with three presets, in the last three slots, as the maintainer plays films with
+them:
+
+| Slot | Name | Key | What it holds |
+|---|---|---|---|
+| 8 | Faster Quality | Shift+8 | The light chain: Jinc2m enlarges, Catmull-Rom on the colour, the bit depth on Auto, no sharpening |
+| 9 | Movie High Quality | Shift+9 | FSRCNNX 16 AR enlarges, RAVU-zoom for small enlargements, EWA Lanczos Sharp on the colour, CAS at level 3, 16-bit float, RTX Video HDR, the channel's logo hidden |
+| 10 | Anim High Quality | Shift+0 | Anime4K CNN x2 M AR enlarges, small enlargements too, RAVU-zoom on the colour, CAS at level 2, debanding at level 1, 16-bit float, RTX Video HDR, the channel's logo hidden |
+
+All three leave the resizing to the shaders (*Use the video processor for resizing* off), use the
+Chroma tab's method instead of the video processor's, shrink with Spline36, prefer Dolby Vision
+over PQ and HLG and give the dither a new pattern each picture; everything else is the default.
+They are written in `Source/ShippedPresets.h`.
+
+They go in once, the first time a version that has them starts: each in its slot if nothing was
+saved there and the slot has no name nor key, so a preset of one's own is never overwritten, and
+without its key when another preset, the DLSS 5 NR toggle or the HDR curve's tune already
+answers it. `ShippedPresets` in the filter's key says they went in. The page's *Default* puts
+them back in slots 8 to 10 on Apply, whatever those hold, and leaves slots 1 to 7 as they are;
+`Reset_Settings.cmd` empties everything, and the next start puts them in again.
 
 The feature is also reachable programmatically through `IExFilterConfig`:
 `Flt_SetBool("dlssNR", true/false)` and `Flt_GetBool("dlssNR", &b)`. `Flt_GetString("statsText")`

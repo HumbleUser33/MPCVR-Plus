@@ -28,6 +28,7 @@
 #include "Greying.h"
 #include "HostDialogTheme.h"
 #include "../HdrCurve.h"
+#include "../ShippedPresets.h"
 #include "../FrameGen/vfg/VfgGenerator.h"
 #include "../FrameGen/ScreenRate.h"
 
@@ -185,9 +186,10 @@ static void RememberSection(int section)
 static const struct { int id; const wchar_t* text; } g_hints[] = {
 	// The page
 	{ IDC_BUTTON1,
-		L"Restores the default settings of every tab, the video delay included.\n"
+		L"Restores the default settings of every tab, the video delay included, and presets 8 to 10 "
+		"to the three the filter comes with: Faster Quality, Movie High Quality, Anim High Quality.\n"
 		"Kept as they are: the DLSS 5 NR tab, which has its own Default button, DLSS Super Resolution "
-		"(Scaling tab), the Picture cleaner (Detail tab), the HDR curve's tune key and the presets." },
+		"(Scaling tab), the Picture cleaner (Detail tab), the HDR curve's tune key and presets 1 to 7." },
 
 	// Source
 	{ IDC_CHECK1,
@@ -1577,6 +1579,7 @@ INT_PTR CVRSettingsPPage::OnReceiveMessage(HWND hwnd, UINT uMsg, WPARAM wParam, 
 			m_SetsPP = defaults;
 			SetControls();
 			EnableControls();
+			ShowShippedPresets();
 			SetDirty();
 			return (INT_PTR)1;
 		}
@@ -2372,6 +2375,7 @@ bool CVRSettingsPPage::OnPresetCommand(int nID, int action)
 			NameOf(slot, name, (int)std::size(name));
 			if (SUCCEEDED(m_pVideoRenderer->SavePreset(slot, sets, name, PresetKeyShown(slot)))) {
 				Enable(IDC_PRESET_LOAD1 + slot, TRUE);
+				m_shipPending &= ~(1u << slot);
 			}
 		}
 		return true;
@@ -2380,7 +2384,12 @@ bool CVRSettingsPPage::OnPresetCommand(int nID, int action)
 	if (int slot = Row(IDC_PRESET_LOAD1); slot >= 0) {
 		if (action == BN_CLICKED) {
 			Settings_t sets;
-			if (S_OK == m_pVideoRenderer->LoadPreset(slot, sets)) {
+			// One Default has put back and Apply not yet written is the one its row shows.
+			const ShippedPresets::Preset* pShipped = (m_shipPending & (1u << slot)) ? ShippedPresets::InSlot(slot) : nullptr;
+			if (pShipped) {
+				sets = ShippedPresets::SettingsOf(*pShipped);
+			}
+			if (pShipped || S_OK == m_pVideoRenderer->LoadPreset(slot, sets)) {
 				// What belongs to the installation, the room and the screen stays as
 				// the page has it (KeepOutOfPreset), as when a preset's key recalls it.
 				KeepOutOfPreset(sets, m_SetsPP);
@@ -2408,6 +2417,31 @@ void CVRSettingsPPage::ApplyPresetNames()
 		wchar_t name[64] = {};
 		::GetWindowTextW(hName, name, (int)std::size(name));
 		m_pVideoRenderer->SetPresetInfo(slot, name, PresetKeyShown(slot));
+	}
+}
+
+// Default's side of the presets the filter comes with: their names and keys in their rows,
+// a key that another row, the DLSS 5 NR toggle or the HDR curve's tune already takes shown as
+// None, as choosing it in the list would have it. What they hold goes in with Apply.
+void CVRSettingsPPage::ShowShippedPresets()
+{
+	for (const auto& p : ShippedPresets::kPresets) {
+		if (!Item(IDC_PRESET_NAME1 + p.slot) || !Item(IDC_PRESET_KEY1 + p.slot)) {
+			return;   // the section is not there
+		}
+		int key = p.key;
+		for (int other = 0; other < PRESET_COUNT; other++) {
+			if (other != p.slot && PresetKeyShown(other) == key) {
+				key = 0;
+			}
+		}
+		if (key == m_SetsPP.iDlssNRToggleKey || key == TuneKeyShown()) {
+			key = 0;
+		}
+		SetText(IDC_PRESET_NAME1 + p.slot, p.name);
+		Combo_SelectData(Item(IDC_PRESET_KEY1 + p.slot), key & 0xFF);
+		Combo_SelectData(Item(IDC_PRESET_MOD1 + p.slot), key & ~0xFF);
+		m_shipPending |= 1u << p.slot;
 	}
 }
 
@@ -2440,6 +2474,17 @@ HRESULT CVRSettingsPPage::OnApplyChanges()
 
 	m_pVideoRenderer->SetSettings(m_SetsPP);
 	m_pVideoRenderer->SaveSettings();
+	if (m_shipPending) {
+		if (CComQIPtr<IExFilterConfig> pIExFilterConfig = m_pVideoRenderer.p) {
+			pIExFilterConfig->Flt_SetInt("cmd_shipPresets", (int)m_shipPending);
+		}
+		for (const auto& p : ShippedPresets::kPresets) {
+			if (m_shipPending & (1u << p.slot)) {
+				Enable(IDC_PRESET_LOAD1 + p.slot, TRUE);
+			}
+		}
+		m_shipPending = 0;
+	}
 	ApplyPresetNames();
 
 	m_oldSDRDisplayNits = m_SetsPP.iSDRDisplayNits;

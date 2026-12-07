@@ -30,6 +30,7 @@
 #include "Version.h"
 #include "VideoRenderer.h"
 #include "HdrCurve.h"
+#include "ShippedPresets.h"
 #include "SubPic/XySubPicProvider.h"
 #include "SubPic/XySubPicQueueImpl.h"
 
@@ -138,6 +139,8 @@
 #define OPT_MotionSR                       L"MotionForDlssSR"
 #define OPT_MotionNR                       L"MotionForDlssNR"
 #define OPT_MotionDlaa                     L"MotionForDlaa"
+// in the filter's own key, never a preset's: the presets it comes with went in (ShippedPresets.h)
+#define OPT_ShippedPresets                 L"ShippedPresets"
 
 static std::atomic_int g_nInstance = 0;
 
@@ -621,6 +624,80 @@ static std::wstring PresetKeyPath(int slot)
 	return std::format(L"{}\\Presets\\{}", OPT_REGKEY_VIDEORENDERER, slot + 1);
 }
 
+// The presets the filter comes with (ShippedPresets.h). At a start, once: each in its slot if
+// nothing was saved there and it has no name nor key, so that a user's own preset is never
+// overwritten. The settings page's Default asks again for the slots in again, on Apply, and
+// those are written whatever they hold. A key that another preset, the DLSS 5 NR toggle or
+// the HDR curve's tune already answers is not taken: the hook can do one thing with a key.
+static void ShipPresets(unsigned again, int toggleKey, int tuneKey)
+{
+	CRegKey plus;
+	if (ERROR_SUCCESS != plus.Open(HKEY_CURRENT_USER, OPT_REGKEY_VIDEORENDERER, KEY_READ | KEY_WRITE)) {
+		// No key of ours while the original's is there is a copy that failed, which the next
+		// start tries again (TakeSettingsOver) as long as nothing makes ours in the meantime.
+		CRegKey original;
+		if (ERROR_SUCCESS == original.Open(HKEY_CURRENT_USER, OPT_REGKEY_ORIGINAL, KEY_READ)
+				|| ERROR_SUCCESS != plus.Create(HKEY_CURRENT_USER, OPT_REGKEY_VIDEORENDERER)) {
+			return;
+		}
+	}
+	DWORD shipped = 0;
+	if (!again && ERROR_SUCCESS == plus.QueryDWORDValue(OPT_ShippedPresets, shipped)
+			&& shipped >= (DWORD)ShippedPresets::kVersion) {
+		return;
+	}
+
+	bool bTaken[PRESET_COUNT] = {};
+	int keys[PRESET_COUNT] = {};
+	for (int slot = 0; slot < PRESET_COUNT; slot++) {
+		CRegKey key;
+		if (ERROR_SUCCESS != key.Open(HKEY_CURRENT_USER, PresetKeyPath(slot).c_str(), KEY_READ)) {
+			continue;
+		}
+		DWORD dw = 0;
+		if (ERROR_SUCCESS == key.QueryDWORDValue(L"Key", dw)) {
+			keys[slot] = (int)(dw & PRESETKEY_Mask);
+		}
+		wchar_t name[64] = {};
+		ULONG chars = (ULONG)std::size(name);
+		const LONG named = key.QueryStringValue(L"Name", name, &chars);
+		bTaken[slot] = (ERROR_SUCCESS == key.QueryDWORDValue(L"Saved", dw) && dw) || keys[slot]
+			|| named == ERROR_MORE_DATA || (named == ERROR_SUCCESS && name[0]);
+	}
+
+	for (const auto& p : ShippedPresets::kPresets) {
+		if (again ? !(again & (1u << p.slot)) : bTaken[p.slot]) {
+			continue;
+		}
+		int vk = p.key;
+		for (int slot = 0; slot < PRESET_COUNT; slot++) {
+			if (slot != p.slot && keys[slot] == vk) {
+				vk = 0;
+			}
+		}
+		if (vk == toggleKey || vk == tuneKey) {
+			vk = 0;
+		}
+		// Nothing left of what the slot held: the 32-bit filter writes no DLSS value, and one
+		// left from an earlier preset would be the 64-bit filter's.
+		RegDeleteTreeW(HKEY_CURRENT_USER, PresetKeyPath(p.slot).c_str());
+		CRegKey key;
+		if (ERROR_SUCCESS != key.Create(HKEY_CURRENT_USER, PresetKeyPath(p.slot).c_str())) {
+			continue;
+		}
+		const Settings_t sets = ShippedPresets::SettingsOf(p);
+		WriteSettings(key, sets);
+#ifndef _WIN64
+		key.SetDWORDValue(OPT_VPRTXVideoHDR, sets.bVPRTXVideoHDR);   // the 64-bit filter's to read
+#endif
+		key.SetDWORDValue(L"Saved", 1);
+		key.SetStringValue(L"Name", p.name);
+		key.SetDWORDValue(L"Key", (DWORD)vk);
+		keys[p.slot] = vk;
+	}
+	plus.SetDWORDValue(OPT_ShippedPresets, ShippedPresets::kVersion);
+}
+
 
 static const wchar_t g_szClassName[] = L"VRWindow";
 
@@ -751,6 +828,7 @@ CMpcVideoRenderer::CMpcVideoRenderer(LPUNKNOWN pUnk, HRESULT* phr)
 			m_Sets.iHdrCurveTuneKey = (dw & 0xFF) ? (int)(dw & PRESETKEY_Mask) : 0;
 		}
 	}
+	ShipPresets(0, m_Sets.iDlssNRToggleKey, m_Sets.iHdrCurveTuneKey);
 	ReadPresetKeys();
 
 	if (!IsWindows10OrGreater()) {
@@ -2660,6 +2738,16 @@ STDMETHODIMP CMpcVideoRenderer::Flt_SetInt(LPCSTR field, int value)
 	// reports only, 0 stops a scan under way.
 	if (!strcmp(field, "cmd_hdrCurveTune")) {
 		return StartHdrTune(value);
+	}
+
+	// The settings page's Default, on Apply: the presets the filter comes with put back in
+	// their slots, one bit a slot (ShippedPresets.h). The page writes the names and keys its
+	// rows show after this.
+	if (!strcmp(field, "cmd_shipPresets")) {
+		ShipPresets((unsigned)value & ShippedPresets::AllSlots(), m_Sets.iDlssNRToggleKey, m_Sets.iHdrCurveTuneKey);
+		ReadPresetKeys();
+		InstallToggleKeyHook();
+		return S_OK;
 	}
 
 	// A logo of the settings page's list taken at once, as its buttons act: the i-th of

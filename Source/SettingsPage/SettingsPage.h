@@ -156,4 +156,9 @@ private:
 	int  PresetKeyShown(int slot);
 	bool OnPresetCommand(int nID, int action);
 	void ApplyPresetNames();
+	// Default shows the presets the filter comes with in their rows, and Apply has the filter
+	// write them (ShippedPresets.h): one bit a slot still to write. Save on one of those rows
+	// takes it out, since what was just saved there is what the row holds.
+	void ShowShippedPresets();
+	unsigned m_shipPending = 0;
 };

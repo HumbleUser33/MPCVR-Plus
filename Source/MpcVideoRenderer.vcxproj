@@ -170,6 +170,7 @@
     <ClInclude Include="IVideoRenderer.h" />
     <ClInclude Include="HdrCurve.h" />
     <ClInclude Include="HdrCurveTune.h" />
+    <ClInclude Include="ShippedPresets.h" />
     <ClInclude Include="HdrCurveTuneProbe.h" />
     <ClInclude Include="MediaSampleSideData.h" />
     <ClInclude Include="NvidiaAppSettings.h" />

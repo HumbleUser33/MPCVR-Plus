@@ -236,6 +236,9 @@
     <ClInclude Include="HdrCurveTune.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="ShippedPresets.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="HdrCurveTuneProbe.h">
       <Filter>Header Files</Filter>
     </ClInclude>
