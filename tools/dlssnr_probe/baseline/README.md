@@ -1,9 +1,9 @@
 # The reference numbers
 
-`run_all_report.txt` here is what the whole battery measured on 2 December 2026, on an
+`run_all_report.txt` here is what the whole battery measured on 7 December 2026, on an
 RTX 4060 (driver 621.40) with the Windows desktop in HDR, Windows' hardware-accelerated GPU
 scheduling on and NVIDIA's *Prefer maximum performance* set in the driver's global settings,
-all forty-nine steps green. The filter and the tools are the code of `5035f01d`, as the
+all forty-nine steps green. The filter and the tools are the code of `507414df`, as the
 report's commit line says, both built by MSVC 14.44. `run_all.cmd` masks
 the working folder and the user's profile in it (`<repo>`, `%USERPROFILE%`). It is the thing a
 merge from upstream is compared against, at step 8 of
@@ -38,6 +38,40 @@ down. The tables move with:
 So the baseline is a local artefact of a known-good state, not a universal truth. When a
 merge lands and the numbers are explained, replace this file with the new report — that is
 step 10.
+
+## 7 December 2026: a motion list for each step, the Picture cleaner, the presets shipped
+
+Against the report it replaces (`5035f01d`, 2 December), 3892 rows compared, 42 moved, none
+gone and 48 new, no failure in either; forty-nine steps, as before. The machine is the one of
+2 December, NVIDIA's driver 621.40 from the same folder of the driver store, and the filter's
+settings were the saved ones, the HDR curve set off for the run. The code since: the DLAA as a
+picture cleaner before or after the scaling, and its bench (`5176d437`, `52cba92d`,
+`abda93f2`, `966b18dc`, `ce5c4b10`); the global motion refined on blurred frames as a camera,
+and the kept vectors proved for the cleaner (`4325346d`, `3bf5394e`, `6c6d0ac2`); a motion
+vectors list for each step, Cleaned gone and Edge Aegis an entry of EchoFG's (`a81087b9`); the
+hiccups' interpolated frame by NVIDIA VFG, else EchoFG (`113e0ac5`); the settings page's texts
+(`c2c3e1b7`); the three presets the filter comes with (`507414df`); and the report masked from
+a worktree (`adc07711`).
+
+- The 48 new rows: "the DLSS passes against the harness" (`--tsrport`) checks the camera
+  model's vectors and the Picture cleaner's (camera, strict) against the CPU as it checks the
+  translation's, in both of its runs: 16 rows for each of its three scenes, every check `[ok`.
+- 42 rows moved:
+  - 27 of that same step, as "shape changed" or values a row apart: each frame prints one line
+    more, the zoom and rotation checked to float precision, so the rows after it are matched
+    one place off. With that line set aside the translation's blocks are the same to the
+    character; its table of times gained two columns (camera model, Picture cleaner's) and its
+    other columns moved by 0.03 ms at most, less than from one reference to the next;
+  - 11 of the logo step, its logos through x264 (the sections below); the largest 47.48 to
+    47.95 dB;
+  - "HDR curve on, Dark and bright", 24.0 to 23.3 pictures a second while the settings change:
+    35 pictures counted in a window of 1.5 s that holds 36, none skipped. The same table moved
+    by one picture the other way on 2 December;
+  - 3 times printed bare: the pipeline's upload to done (8.03 to 8.22, 8.95 to 10.05 ms), and
+    the Total of the snapshot step and of the HDR curve on an RTX Video HDR picture (2.2 to
+    2.1 ms).
+
+None of these is a change in what the code computes.
 
 ## 2 December 2026: the motion measured once, and the frame generation
 
