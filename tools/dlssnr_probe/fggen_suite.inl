@@ -13,14 +13,16 @@
 //   --tfggen [--fggens vfg,echo,...] [--fgsize 1080|2160] [--fgstep 2|4] [--fgsource sr|raw|combined|...]
 //            [--fgvfgmode 0|1|2] [--fggrain 1|2] [--fgfiltercells] [--fgechograin 1]
 //            [--fgoccmodes 7,3,..] [--fgocctau 60,..] [--fgocckappa 8,..] [--fgoccramp 20,..] [--fgocccap 1,..]
-//            [--fgsave N [--fgsavefrom M]] [--fgpairlog]
+//            [--fgsave N [--fgsavefrom M] [--fgsavefields]] [--fgpairlog]
 //
 // --fggrain gives the sources and the generators the film with a film grain on every picture (1
 // as --tfgmotion's film grain, 2 its heavy one), the truth staying the clean picture; --fgfiltercells
 // gives EchoFG and OccFG the cells the filter's frame maker does, 4 pixels above 2560 wide;
 // --fgechograin 1 gives EchoFG the renderer's grain matching; --fgsave N saves the pictures made of N
-// pairs as BMP, from the M-th with --fgsavefrom; --fgpairlog prints each pair's uncovered column,
-// a generator after the other, to find the pairs worth a look.
+// pairs as BMP, from the M-th with --fgsavefrom, and with --fgsavefields the pair itself, the
+// picture after it and the fields given as raw floats (fg_field_v|w|n|nb_<pair>.f32, two a pixel),
+// for a look along a row; --fgpairlog prints each pair's uncovered column, a generator after the
+// other, to find the pairs worth a look.
 // With the motion of Optical Flow (bFlow), three columns more: the pixels where its two fields, each
 // way round, disagree by 2 px or more (occlusions, and where the motion is unsure), widened, all
 // the pairs' together; then the points of the picture now alone (uncovered: what a subject leaves
@@ -36,7 +38,11 @@
 //   (128), Optical Flow's motion of the picture now to the picture after the pair, and of the
 //   picture before since the picture before it, each where the film has it with no cut between
 //   (the motion measured at the generators' own size only), and with kSideCheck (256) each of the
-//   two measured the other way round as well;
+//   two measured the other way round as well; with kLayer (512) the background layer over the trail,
+//   its motion the picture after's, or with kLayerCam (1024) the pair's median vector standing for
+//   the camera's, or with kLayerFar (2048) the background's beyond the trail; with kShow (4096) the
+//   decisions as colours in place of the picture (its numbers mean nothing); with kSure (8192) one
+//   frame alone only where the picture either side says so (FG_BENCH.md);
 // - vfg: NVIDIA Video Frame Generation (VFX SDK 1.3.0, the nvidia-vfx wheel's runtime in
 //   external\nvidia-vfx\wheel\nvvfx\libs), its own motion, through the CUDA driver API:
 //   the two pictures copied into device memory, the one made copied back out;
@@ -85,6 +91,7 @@ struct FgPair {
 	ID3D11ShaderResourceView* prev = nullptr;       // before -> the picture before it, Optical Flow's, for OccFG's kPrev
 	ID3D11ShaderResourceView* nextBack = nullptr;   // the picture after -> now, the same measurement's (kSideCheck)
 	ID3D11ShaderResourceView* prevBack = nullptr;   // the picture before -> before, the same (kSideCheck)
+	ID3D11ShaderResourceView* camera = nullptr;     // the camera's motion as the pair's median vector, everywhere (kLayerCam)
 	uint64_t pairId = 0;                            // a number of its own for each pair
 	bool bReset = false;                            // the first pair of a stretch
 };
@@ -309,7 +316,7 @@ public:
 		bool ok = true;
 		auto make = [&] {
 			ok = m_synth->Make(ctx, p.beforeView, p.nowView, p.vectors, p.backward, m_uav, t, encoding, 203.0f, 0.6f, 0.0f, m_rule, p.pairId,
-				p.next, p.prev, p.nextBack, p.prevBack);
+				p.next, p.prev, p.nextBack, p.prevBack, p.camera);
 		};
 		ms = GpuMs(dev, ctx, 1, [&] {
 			if (index == 1) {
@@ -2090,6 +2097,7 @@ struct FgGenOptions {
 	float echoGrain = 0.0f;               // EchoFG's grain matching: 1 as the renderer has it, 0 none
 	int saveFrom = 1;                     // --fgsavefrom M: --fgsave's pairs from the M-th on
 	bool bPairLog = false;                // --fgpairlog: each pair's uncovered PSNR, a line a pair
+	bool bSaveFields = false;             // --fgsavefields: with --fgsave, the pair, the picture after and the fields
 };
 
 static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstring& gens, int size, int step, const std::wstring& sourceName,
@@ -2209,11 +2217,18 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 	double maskPixels = 0, maskOf = 0;
 	// OccFG's kNext and kPrev: the pictures either side of the pair, and Optical Flow's motion of the
 	// pair's own to them, as rawBack measures the pair the other way round.
-	bool bSides = false;
+	bool bSides = false, bCamera = false;
 	for (const COccSynth11::Rule& rule : opt.occ) {
-		bSides = bSides || (rule.flags & (COccSynth11::kNext | COccSynth11::kPrev)) != 0;
+		bSides = bSides || (rule.flags & (COccSynth11::kNext | COccSynth11::kPrev | COccSynth11::kLayer)) != 0;
+		bCamera = bCamera || (rule.flags & COccSynth11::kLayerCam) != 0;
 	}
 	bSides = bSides && src.bFlow && mW == W && gW == W;
+	// kLayerCam: the camera's motion stood for by the pair's median vector, the same everywhere
+	Tex2D_t cameraField;
+	std::vector<float> cameraValues;
+	if (bCamera) {
+		ok = ok && SUCCEEDED(cameraField.Create(dev, DXGI_FORMAT_R32G32_FLOAT, gW, gH, Tex2D_DefaultShader));
+	}
 	CDlssStabilizer nextFlow, prevFlow, nextBackFlow, prevBackFlow;
 	Tex2D_t sideFrames[2];   // the picture after the pair, the picture before it
 	if (bSides) {
@@ -2291,6 +2306,27 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 			}
 			p.bReset = n == 1;
 			p.pairId = ++pairSerial;
+			if (bCamera && cameraField.pTexture) {
+				std::vector<float> field;
+				if (ReadField(dev, ctx, p.vectors, gW, gH, field)) {
+					float median[2] = {};
+					for (int c = 0; c < 2; c++) {
+						std::vector<float> one(field.size() / 2);
+						for (size_t k = 0; k < one.size(); k++) {
+							one[k] = field[2 * k + c];
+						}
+						std::nth_element(one.begin(), one.begin() + one.size() / 2, one.end());
+						median[c] = one[one.size() / 2];
+					}
+					cameraValues.resize(field.size());
+					for (size_t k = 0; k < cameraValues.size(); k += 2) {
+						cameraValues[k] = median[0];
+						cameraValues[k + 1] = median[1];
+					}
+					ctx->UpdateSubresource(cameraField.pTexture, 0, nullptr, cameraValues.data(), 8 * gW, 0);
+					p.camera = cameraField.pShaderResource;
+				}
+			}
 			if (bSides) {
 				// now(x) ~ next(x + n), before(x) ~ prev(x + p): each pair's second picture measured
 				// against its first, from nothing
@@ -2374,6 +2410,26 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 						SaveFgBmp(std::format(L"fg_made_{}_{}_{}.bmp", g, pairs + cutPairs, m), made, W, H);
 						if (!g) {
 							SaveFgBmp(std::format(L"fg_truth_{}_{}.bmp", pairs + cutPairs, m), truth, W, H);
+						}
+						if (opt.bSaveFields && !g && m == 1 && !bAt) {
+							// the pair, the picture after it and the fields given, for a look along a row
+							const int k = pairs + cutPairs;
+							SaveFgBmp(std::format(L"fg_before_{}.bmp", k), seg.pics[a], W, H);
+							SaveFgBmp(std::format(L"fg_now_{}.bmp", k), seg.pics[i], W, H);
+							if (i + step < seg.pics.size()) {
+								SaveFgBmp(std::format(L"fg_after_{}.bmp", k), seg.pics[i + step], W, H);
+							}
+							const std::pair<const wchar_t*, ID3D11ShaderResourceView*> fields[] = {
+								{ L"v", p.vectors }, { L"w", p.backward }, { L"n", p.next }, { L"nb", p.nextBack } };
+							for (const auto& f : fields) {
+								std::vector<float> values;
+								if (f.second && ReadField(dev, ctx, f.second, W, H, values)) {
+									if (FILE* out = _wfopen(std::format(L"fg_field_{}_{}.f32", f.first, k).c_str(), L"wb")) {
+										fwrite(values.data(), sizeof(float), values.size(), out);
+										fclose(out);
+									}
+								}
+							}
 						}
 					}
 					s.ms += ms;

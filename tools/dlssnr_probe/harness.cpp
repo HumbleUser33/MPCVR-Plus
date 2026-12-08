@@ -1190,6 +1190,7 @@ int wmain(int argc, wchar_t** argv)
 	std::wstring occModes = L"7", occTau, occKappa, occRamp, occCap;   // --fgoccmodes, --fgocctau, --fgocckappa, --fgoccramp, --fgocccap: lists, a row for each of their combinations
 	fgOptions.bFilterCells = hasArg(L"--fgfiltercells");
 	fgOptions.bPairLog = hasArg(L"--fgpairlog");
+	fgOptions.bSaveFields = hasArg(L"--fgsavefields");
 	for (int i = 1; i + 1 < argc; i++) {
 		if (!wcscmp(argv[i], L"--fggrain")) {
 			fgOptions.grain = std::clamp(_wtoi(argv[i + 1]), 0, 2);

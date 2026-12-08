@@ -28,6 +28,7 @@ Texture2D<float2> tN : register(t4);   // with kOccNext: the frame now's motion 
 Texture2D<float2> tP : register(t5);   // with kOccPrev: the frame before's motion since the picture before it, a(x) ~ prev(x + p)
 Texture2D<float2> tNb : register(t6);  // with kOccNext and kOccSideCheck: the picture after's own, next(x) ~ c(x + m)
 Texture2D<float2> tPb : register(t7);  // with kOccPrev and kOccSideCheck: the picture before's own, prev(x) ~ a(x + r)
+Texture2D<float2> tG : register(t8);   // with kOccLayerCam: the camera's motion, as tV, c(x) ~ a(x + g)
 cbuffer O : register(b1) { uint flags; float tau; float kappa; float ramp; float cap; };
 
 static const uint kOccOutside = 1u;    // a sample outside its frame: the other frame's
@@ -39,6 +40,11 @@ static const uint kOccFlip = 32u;      // (a check of the rule, not a rule) the 
 static const uint kOccNext = 64u;      // what the frame now shows and the frame before does not: its motion from the picture after
 static const uint kOccPrev = 128u;     // what the frame before shows and the frame now does not: its motion from the picture before
 static const uint kOccSideCheck = 256u; // and only where the picture either side shows the point too, by its own field
+static const uint kOccLayer = 512u;    // the background a subject uncovers laid over the picture, from the frame now
+static const uint kOccLayerCam = 1024u; // its motion the camera's (tG), else the far side's (kOccLayerFar), else the picture after's
+static const uint kOccLayerFar = 2048u; // its motion that of the background beyond the trail, in the frame now
+static const uint kOccShow = 4096u;    // (a look, not a rule) the decisions as colours: red the frame now alone, green the frame before alone, blue the layer
+static const uint kOccSure = 8192u;    // one frame alone only where the picture either side says the point is hidden in the other
 static const float kOccCap = 16.0;     // a field's disagreement counts up to 16 pixels
 
 bool OccOutside(float2 s) { return any(s < -0.5) || any(s > float2(fsize) - 0.5); }
@@ -132,7 +138,15 @@ void OccTry(float2 q, float2 u, float doubt, inout float s2, inout float2 u2, in
             doubt2 = doubt < 0.0 ? d : doubt;
         }
     }
-    const float sa = outA ? 1e30 : tau + kappa * ea, sc = outC ? 1e30 : tau + kappa * ec;
+    float sa = outA ? 1e30 : tau + kappa * ea, sc = outC ? 1e30 : tau + kappa * ec;
+    if ((flags & kOccSure) != 0u) {
+        // a point is the frame now's alone where the pair's field does not bring it back from the frame
+        // before and the picture after's does bring it back; the frame before's, the same with the
+        // picture before. Anywhere else the fields cannot tell, and the blend stands.
+        const int2 c = OccPx(qc), a = OccPx(qa);
+        if (!((flags & kOccNext) != 0u && !OccOwnC(c) && OccOwnN(c))) sc = 1e30;
+        if (!((flags & kOccPrev) != 0u && !OccOwnA(a) && OccOwnP(a))) sa = 1e30;
+    }
     if (min(sa, sc) < s1) {
         s1 = min(sa, sc);
         u1 = u;
@@ -142,6 +156,56 @@ void OccTry(float2 q, float2 u, float doubt, inout float s2, inout float2 u2, in
 
 float3 OccFrameA(float2 s) { return tA.SampleLevel(sLin, (s + 0.5) / float2(fsize), 0).rgb; }
 float3 OccFrameC(float2 s) { return tC.SampleLevel(sLin, (s + 0.5) / float2(fsize), 0).rgb; }
+
+// The background layer (kOccLayer). Behind a subject that moves, the trail is background the frame
+// now shows and the frame before does not: nothing there has a motion of the pair, and whatever
+// vector the point is drawn with takes the background from the wrong place. The layer is that
+// background, taken from the frame now along the background's own motion, and laid over the
+// picture, softly, where two things hold:
+// - what the layer takes is a point of the frame now that the frame before does not show (its own
+//   field does not bring it back), so the layer only ever fills an uncovered background;
+// - nothing seen at the point has a motion that agrees: no candidate's sample in either frame is
+//   brought back by its field with that candidate's vector. A subject there, seen in both frames,
+//   stays in front of the layer.
+// How far a candidate is from being seen with its own motion: in the frame now, where that frame's
+// field brings the sample back from the frame before; else in the frame before, the same way round.
+float OccSeenBy(float2 q, float2 u) {
+    const int2 c = OccPx(q - (1.0 - t) * u), a = OccPx(q + t * u);
+    const float ec = OccOwnC(c) ? length(tV[c] - u) : kOccCap;
+    const float ea = OccOwnA(a) ? length(tW[a] + u) : kOccCap;
+    return min(ec, ea);
+}
+
+// The background's motion for the layer at q, by the source the flags give, and whether it has one.
+// The picture after's and the far side's are fields of the frame now, found again from where the
+// first guess takes its sample.
+bool OccLayerMotion(float2 q, float2 lean, out float2 ub) {
+    ub = float2(0, 0);
+    bool have = false;
+    if ((flags & kOccLayerCam) != 0u) {
+        ub = tG[OccPx(q)];
+        have = true;
+    } else if ((flags & kOccLayerFar) != 0u) {
+        // beyond the trail, away from the subject: the subject came from the side its vector
+        // points to in the frame now's terms, so the background it left lies along that vector
+        const float len = length(lean);
+        const float2 dir = lean / max(len, 1e-3);
+        const float2 qc = q - (1.0 - t) * lean;
+        [loop] for (int k = 1; k <= 24 && !have && len >= 1.0; ++k) {
+            const int2 c = OccPx(qc + dir * (2.0 * k));
+            if (OccOwnC(c) && length(tV[c] - lean) > 2.0) {
+                ub = tV[c];
+                have = true;
+            }
+        }
+    } else {
+        float2 u = -tN[OccPx(q)];
+        u = -tN[OccPx(q - (1.0 - t) * u)];
+        ub = u;
+        have = OccOwnN(OccPx(q - (1.0 - t) * u));
+    }
+    return have;
+}
 
 [numthreads(8, 8, 1)] void OccSynth(uint3 id : SV_DispatchThreadID) {
     if (id.x >= fsize.x || id.y >= fsize.y) return;
@@ -262,6 +326,31 @@ float3 OccFrameC(float2 s) { return tC.SampleLevel(sLin, (s + 0.5) / float2(fsiz
             res = lerp(res, t < 0.5 ? OccFrameA(q) : OccFrameC(q), repl);
         }
     }
+    // the background layer over the trail, where nothing seen at the point has a motion that agrees
+    float layer = 0.0;
+    if ((flags & kOccLayer) != 0u && (flags & kOccBackward) != 0u) {
+        float seen = OccSeenBy(q, u2);
+        seen = min(seen, OccSeenBy(q, u1));
+        [loop] for (int j = 0; j < n; ++j) [loop] for (int x = 0; x < n; ++x) {
+            seen = min(seen, OccSeenBy(q, Unpack(bV1[Idx(clamp(a0 + int2(x, j), int2(0, 0), int2(size) - 1))])));
+        }
+        float2 ub;
+        if (seen > 1.0 && OccLayerMotion(q, u2, ub)) {
+            const float2 qb = q - (1.0 - t) * ub;
+            const int2 cb = OccPx(qb);
+            const float2 v = tV[cb];
+            const float hidden = smoothstep(1.5, 4.0, length(v + tW[OccPx(float2(cb) + v)]));
+            layer = hidden * smoothstep(1.0, 3.0, seen) * (OccOutside(qb) ? 0.0 : 1.0);
+            if (layer > 0.0) {
+                res = lerp(res, OccFrameC(qb), layer);
+            }
+        }
+    }
+    if ((flags & kOccShow) != 0u) {
+        const float y = dot(res, float3(0.2126, 0.7152, 0.0722)) * 0.35;
+        uOut[p] = float4(y + 0.65 * one * side1, y + 0.65 * one * (1.0 - side1), y + 0.65 * layer, 1.0);
+        return;
+    }
     // the grain the blend took away: none where one frame gives the point, its own grain intact
-    uOut[p] = float4(AddGrain(res, p, (1.0 - repl) * (1.0 - smoothstep(1.0, 3.0, length(F))) * (1.0 - one)), 1.0);
+    uOut[p] = float4(AddGrain(res, p, (1.0 - repl) * (1.0 - smoothstep(1.0, 3.0, length(F))) * (1.0 - one) * (1.0 - layer)), 1.0);
 }

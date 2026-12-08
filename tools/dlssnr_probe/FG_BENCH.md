@@ -581,6 +581,131 @@ one film picture further behind the drawing:
 
 Nothing of it is built. The flags stay off in the filter (`OccRule`, flags 7).
 
+### OccFG and a layer of background over the trail (`--fgoccmodes 775,1543,2567,8199,8647`, 8 December 2026)
+
+**The question.** Instead of a motion, could the background a subject hides be taken whole, as a
+layer, and laid softly over the band OccFG gets wrong, patch by patch?
+
+**What others do.** There are two families of answers:
+
+- **Television sets.** Motion-compensated interpolation there calls it halo reduction:
+  - each point of the picture between is classed as covered or uncovered and given the
+    background's vector;
+  - it is then taken from the one frame that shows it: what is uncovered from the frame after,
+    what is covered from the frame before (US 8,289,444, US 8,259,225, US 8,373,796,
+    EP 2 224 738);
+  - one of them also measures the motion forward to the frame after the pair, to have a motion
+    for what is uncovered (US 9,148,622). That frame costs a frame of delay.
+- **Learned interpolation** (Super SloMo, DAIN, FILM, and those the AceVFI survey of 2025
+  reviews). It predicts occlusion masks, and a synthesis or inpainting network fills what neither
+  warped frame gives. For view synthesis, infilling vectors copy a disoccluded point from the
+  background nearby (Kanchana et al., WACV 2022).
+
+Neither takes new pixels from a third frame. At the time between two frames, any point that shows
+is shown by one of the two, as long as the motion between them is straight. The third frame is used
+for its motion only.
+
+**The flags.**
+
+- **512, kLayer**: the layer, laid softly over the picture where two things hold:
+  - no candidate is seen with its own motion in either frame (`OccSeenBy`);
+  - the frame now's sample, along the background's motion, is a point its own field does not
+    bring back from the frame before.
+
+  The background's motion is the picture after's (kLayer alone, with kNext's field), or:
+  - **1024, kLayerCam**: the camera's. On the bench, the pair's median vector everywhere;
+  - **2048, kLayerFar**: that of the background beyond the trail in the frame now, found by
+    walking away from the subject along its vector.
+- **4096, kShow**: a look, not a rule. It shows the decisions as colours: red the frame now alone,
+  green the frame before alone, blue the layer. Its numbers mean nothing.
+- **8192, kSure**: one frame alone only where the picture either side says the point is hidden in
+  the other frame:
+  - the frame now alone where the pair's field does not bring the point back from the frame
+    before, and the picture after's field does;
+  - the frame before alone the same way, with the picture before;
+  - everywhere else, the blend. Without kNext and kPrev, never one frame alone.
+
+With `--fgsave N --fgsavefields`, the bench also writes the pair, the picture after and the four
+fields as raw floats, to follow a row of pixels through a fault.
+
+**The layer, 1080p x2.** Each cell gives the whole picture / the uncovered column:
+
+| Source | EchoFG | OccFG f7 | f455 | f775: the layer, the picture after's motion | f1543: the camera's | f2567: beyond the trail | f967: f455 and the layer |
+|---|---|---|---|---|---|---|---|
+| EchoStorm, Edge Aegis | **38.12** / **31.34** | 37.54 / 30.07 | 37.69 / 30.35 | 37.20 / 29.51 | 36.27 / 28.08 | 37.06 / 29.36 | 37.28 / 29.66 |
+| Optical Flow raw | **38.33** / **31.89** | 37.45 / 30.35 | 37.54 / 30.39 | 37.27 / 29.78 | 36.39 / 27.96 | 37.26 / 30.04 | 37.35 / 29.83 |
+| Camera + raw, Edge Aegis | **38.15** / **31.52** | 37.28 / 29.79 | 37.44 / 30.07 | 37.12 / 29.37 | 36.25 / 27.67 | 37.15 / 29.66 | 37.23 / 29.55 |
+
+At x4, Optical Flow raw, at 1/4, 2/4 and 3/4:
+
+- f775: 32.85, 32.84, 34.82;
+- f1543: 31.49, 31.93, 34.15;
+- f2567: 32.94, 32.90, 34.87;
+- f7, for comparison: 33.24, 33.06, 34.97.
+
+Every layer loses, in every row:
+
+- Pair by pair in the uncovered column, f775 is better than f7 on 20 pairs, worse on 59 and the
+  same on 16.
+- The layer costs 0.1 to 0.4 ms a picture at 1080p. On EchoStorm with Edge Aegis: f7 1.30 ms,
+  f775 1.42, f1543 1.43, f2567 1.67.
+
+**What a row of pixels says.** Followed with `--fgsavefields` on the walker in front of a railing
+(pair 13). The fault there is not behind the walker but along the front edge of the walker's
+trousers, which are dark and flat:
+
+- **The fields are wrong on the trousers.**
+  - The pair's field in the frame now says they do not move: 0 px, and its round trip misses by 22
+    to 35 px.
+  - The field the other way round gives the trousers' edge motion, about 20 px, to the textured
+    bushes beside them in the frame before.
+  - The picture after's field misses the trousers as well: (0, 7) px, from a camera whose motion
+    changes from one pair to the next.
+- **OccFG's rule then commits to the frame now.** Its field agrees with a vector of 0, so the
+  trousers are cheap from that frame alone. OccFG draws them where they are in that frame: 9 px too
+  far, a solid band with ragged edges. EchoFG blends there instead: a half-transparent ghost.
+- **The layer misses that band.** Its test rests on the same fields. It fires instead on the coat
+  beside, the arm and the background (the kShow picture), and puts dark dots on the skin of the arm.
+
+The background was there all along: what the band should show, at the time between, is in the frame
+before. What is missing is where the subject is at that time, and the fields do not know it on a
+flat subject.
+
+**Taking one frame only where a picture either side says so, 1080p x2.** Whole / uncovered:
+
+| Source | EchoFG | f7 | f455 | f471: f455, more candidates | f8199: never one frame | f8647: f455, sure | f8663: f471, sure |
+|---|---|---|---|---|---|---|---|
+| EchoStorm, Edge Aegis | **38.12** / **31.34** | 37.54 / 30.07 | 37.69 / 30.35 | 37.86 / 30.69 | 37.96 / 31.16 | 37.76 / 30.70 | 37.86 / 30.85 |
+| Optical Flow raw | **38.33** / **31.89** | 37.45 / 30.35 | 37.54 / 30.39 | 37.66 / 30.72 | 38.13 / 31.63 | 37.68 / 30.49 | 37.73 / 30.80 |
+| Camera + raw, Edge Aegis | **38.15** / **31.52** | 37.28 / 29.79 | 37.44 / 30.07 | 37.58 / 30.41 | 37.98 / 31.32 | 37.60 / 30.40 | 37.68 / 30.70 |
+
+At x4, Optical Flow raw, at 1/4, 2/4 and 3/4:
+
+- f8199: 34.83, 33.49, 35.13;
+- f8647: 34.27, 33.22, 34.50;
+- f8663: 34.35, 33.26, 34.60;
+- EchoFG, for comparison: 35.06, 33.77, 35.36.
+
+On the walker's box (x 960-1200, y 560-860, pair 13): EchoFG 32.85 dB, f7 30.42, f455 31.38,
+f8647 32.85. The band becomes EchoFG's ghost.
+
+What these numbers say:
+
+- **Confirmation helps, but never taking one frame helps more.** Confirmed by a picture either
+  side, taking one frame beats taking it unconfirmed: f8647 is 0.07 to 0.16 dB above f455. But it
+  is below never taking one (f8199), in every row and in the uncovered column too.
+- **f8199 is the closest to EchoFG.** It is OccFG with its own choice of vector, always blended.
+  - Inside the picture it is equal or better: 38.28, 38.52, 38.33 against 38.26, 38.52, 38.30.
+  - At the edges it is 0.46 to 0.54 dB below.
+- **More candidates are worth 0.12 to 0.17 dB** (f471 over f455), for 0.4 to 0.6 ms more.
+
+**Where it leaves OccFG.** On this bench, a point taken whole from one frame costs more than it
+gains. That holds even where a picture either side confirms the point is hidden in the other frame.
+The fields that decide it are wrong exactly where the decision matters: on flat subjects and at
+their edges. What would decide it is where the subject is at the time between. The fields do not
+give that on a flat subject; a learned interpolator learns it from pictures, at another cost. The
+filter keeps OccFG at flags 7.
+
 ### EchoFG keeps the pair's passes (`--tfggen --fggens echo,echofresh`, 8 December 2026)
 
 EchoFG's passes are of two kinds:

@@ -56,6 +56,11 @@ public:
 		kNext = 64,      // what the frame now shows and the frame before does not: its motion from the picture after
 		kPrev = 128,     // what the frame before shows and the frame now does not: its motion from the picture before
 		kSideCheck = 256,   // and only where the picture either side shows the point too, by its own field
+		kLayer = 512,       // the background a subject uncovers laid over the picture, from the frame now, with its motion:
+		kLayerCam = 1024,   //   the camera's (pCamera),
+		kLayerFar = 2048,   //   or the background's beyond the trail, else the picture after's (pNext)
+		kShow = 4096,       // (a look, not a rule) the decisions as colours
+		kSure = 8192,       // one frame alone only where the picture either side says the point is hidden in the other
 	};
 	struct Rule {
 		uint32_t flags = kOutside | kSide | kBackward;
@@ -84,12 +89,14 @@ public:
 	// next(x + n)); for kPrev, pPrev: pBefore's since the picture before it (before(x) ~ prev(x + p));
 	// each flag dropped where its field is null. For kSideCheck, the same two measurements' fields the
 	// other way round: pNextBack, next(x) ~ now(x + m), and pPrevBack, prev(x) ~ before(x + r); the flag
-	// dropped where one the other flags want is null.
+	// dropped where one the other flags want is null. For kLayerCam, pCamera: the camera's motion, as
+	// pMotion; kLayer is dropped where the motion it is to take is not given, and without pBackward.
 	bool Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pBefore, ID3D11ShaderResourceView* pNow,
 		ID3D11ShaderResourceView* pMotion, ID3D11ShaderResourceView* pBackward, ID3D11UnorderedAccessView* pOut, float t,
 		uint32_t encoding, float whiteNits, float soften, float grain, const Rule& rule, uint64_t pairKey,
 		ID3D11ShaderResourceView* pNext = nullptr, ID3D11ShaderResourceView* pPrev = nullptr,
-		ID3D11ShaderResourceView* pNextBack = nullptr, ID3D11ShaderResourceView* pPrevBack = nullptr);
+		ID3D11ShaderResourceView* pNextBack = nullptr, ID3D11ShaderResourceView* pPrevBack = nullptr,
+		ID3D11ShaderResourceView* pCamera = nullptr);
 	// The pair's passes are made again at the next Make, whatever its key.
 	void Forget() { m_pairKey = 0; }
 
