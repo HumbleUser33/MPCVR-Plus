@@ -233,8 +233,8 @@
 #define IDF_CS_11_EDGE_VECDOWN          2128
 #define IDF_CS_11_EDGE_UP               2129
 #define IDF_CS_11_EDGE_MERGE            2130
-// OccFG, a frame generator of its own, measured on the bench and not in the filter: EchoFG's analysis, its
-// own drawing (Source/FrameGen/occ/OccSynth11.cpp; tools/dlssnr_probe/FG_BENCH.md says what it measured)
+// OccFG, a frame generator of its own beside EchoFG: EchoFG's analysis, its own drawing
+// (Source/FrameGen/occ/OccSynth11.cpp; tools/dlssnr_probe/FG_BENCH.md says what it measured)
 #define IDF_CS_11_OCC_SYNTH             2131
 #define IDC_EDIT1                       1001
 #define IDC_EDIT2                       1002

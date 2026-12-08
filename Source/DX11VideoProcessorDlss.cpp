@@ -449,12 +449,12 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 	const bool bDlaaAfter = m_bDlaaAfterActive && DlaaAfterStepCounted();
 	const bool bDlaaBefore = m_bDlaaAfterActive && DlaaBeforeCounted();
 	const bool bDlaa = bDlaaAfter || bDlaaBefore;
-	// The frame generation: EchoFG's vectors. NVIDIA VFG measures its own and takes none, EchoStorm's
-	// are measured by the frame maker on its pair, and the cut nothing is made across is tested
-	// without any (CadenceTakePicture): Optical Flow was measured for that test alone, 2.3 ms a
-	// picture on the whole of one at 1080p, and named in the statistics beside EchoStorm.
-	const bool bEchoFG = m_bMadeGeneratorSet ? m_FrameMaker.Wanted() == CFrameMaker::Generator::EchoFG || m_FrameMaker.VfgFailed()
-		: FgGenerator() == CFrameMaker::Generator::EchoFG;
+	// The frame generation: EchoFG's vectors, OccFG's the same. NVIDIA VFG measures its own and takes
+	// none, EchoStorm's are measured by the frame maker on its pair, and the cut nothing is made
+	// across is tested without any (CadenceTakePicture): Optical Flow was measured for that test
+	// alone, 2.3 ms a picture on the whole of one at 1080p, and named in the statistics beside EchoStorm.
+	const bool bEchoFG = m_bMadeGeneratorSet ? m_FrameMaker.Wanted() != CFrameMaker::Generator::Vfg || m_FrameMaker.VfgFailed()
+		: FgGenerator() != CFrameMaker::Generator::Vfg;
 	const bool bFG = FgEvery() > 0 && m_VendorId == PCIV_NVIDIA && bEchoFG && !MadeOnEchoStorm();
 	if (!bNR && !bSR && !bDlaa && !bFG) {
 		if (m_MotionStage.IsCreated()) {
@@ -524,8 +524,11 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 		if (bDlaa) {
 			addDlaa(L"the DLAA cleaner");
 		}
+		// The pictures made: OccFG's where it is asked for (EchoFG's where it cannot start, which the
+		// Frame gen line says), EchoFG's otherwise.
+		const wchar_t* const made = m_iFrameGen == FRAMEGEN_OccFG ? L"OccFG" : L"EchoFG";
 		if (bMadeStage && !bMadeMerged) {
-			add(raw, L"EchoFG");
+			add(raw, made);
 		}
 		std::wstring text = m_MotionStage.GetStatusLine();
 		bool bFirst = true;
@@ -538,7 +541,7 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 		say(camera, L"camera");
 		say(strict, L"camera, strict,");
 		say(raw, L"raw");
-		say(bMadeMerged ? L"EchoFG" : L"", L"camera and raw");
+		say(bMadeMerged ? made : L"", L"camera and raw");
 		if (text != m_strMotion) {
 			m_strMotion = text;
 			UpdateStatsStatic();

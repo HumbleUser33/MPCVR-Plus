@@ -120,6 +120,9 @@
     <ClCompile Include="FrameGen\echo\EchoSynth11.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="FrameGen\occ\OccSynth11.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="DX11VideoProcessorCadence.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -291,6 +294,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="FrameGen\echo\EchoSynth11.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="FrameGen\occ\OccSynth11.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="DLSS\DlssOpticalFlow.h">

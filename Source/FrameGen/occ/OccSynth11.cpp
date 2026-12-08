@@ -235,8 +235,8 @@ bool COccSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* 
 	// Once for the pair, as CEchoSynth11 runs them -- unless they were run for this very pair,
 	// motion, grain and encoding: no pass for a picture writes what they leave (bB, bB2, bK2,
 	// bV2, bG).
-	const bool bKept = pairKey && pairKey == m_pairKey && pMotion == m_pairMotion && encoding == m_pairEncoding
-		&& white == m_pairWhite && bGrain == m_bPairGrain;
+	const bool bKept = pairKey && pairKey == m_pairKey && pBefore == m_pairBefore && pNow == m_pairNow && pMotion == m_pairMotion
+		&& encoding == m_pairEncoding && white == m_pairWhite && bGrain == m_bPairGrain;
 	if (!bKept) {
 		m_pairKey = 0;
 		if (bGrain) {
@@ -251,6 +251,8 @@ bool COccSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* 
 		bOk = bOk && pass(Box5, 1, 0, 0.0f);
 		if (bOk) {
 			m_pairKey = pairKey;
+			m_pairBefore = pBefore;
+			m_pairNow = pNow;
 			m_pairMotion = pMotion;
 			m_pairEncoding = encoding;
 			m_pairWhite = white;

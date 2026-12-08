@@ -488,7 +488,9 @@ What these numbers say:
   quarter, 19.81 whole). There is one such pair, and the filter has its scene-cut box for them.
 - **The rule costs 0.16 ms a picture at 1080p and 0.6 ms at 4K** (3.11 ms against 2.52).
 
-OccFG stays on the bench, and the filter does not build it.
+OccFG stayed on the bench at first. It is in the filter's list since (*Pictures made by*, `OccFG`),
+to be judged by eye, with the rule as the Enhanced FG has it: τ 60, the picture taken whole, κ 2
+against the field measured the other way and κ 8 against the splats' where the source has none.
 
 **What the kept passes are worth** (OccFG f0, EchoFG's picture, x4). The passes that depend on the
 pair alone are made once for its three pictures. That gives **0.68 ms a picture where EchoFG takes

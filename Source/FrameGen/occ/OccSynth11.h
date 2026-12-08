@@ -37,7 +37,9 @@
 // leave, so a picture made from them is the same to the bit.
 //
 // Measured on the bench (tools/dlssnr_probe/FG_BENCH.md, 8 December 2026), it does no better than
-// EchoFG on film, with any source or Edge Aegis: the filter does not build it, the harness does.
+// EchoFG on film, with any source or Edge Aegis. It is in the frame generation's list all the same
+// (CFrameMaker, Generator::OccFG), to be judged by eye: what a ghost along an edge is worth against
+// a point taken from the wrong frame, the bench does not say.
 //
 // The shaders bind fourteen UAVs, which takes feature level 11_1; Init says no below it.
 class COccSynth11
@@ -106,6 +108,8 @@ private:
 	uint32_t m_w = 0, m_h = 0, m_aw = 0, m_ah = 0;
 	// what the pair's passes were last made for
 	uint64_t m_pairKey = 0;
+	ID3D11ShaderResourceView* m_pairBefore = nullptr;
+	ID3D11ShaderResourceView* m_pairNow = nullptr;
 	ID3D11ShaderResourceView* m_pairMotion = nullptr;
 	uint32_t m_pairEncoding = 0;
 	float m_pairWhite = 0;
