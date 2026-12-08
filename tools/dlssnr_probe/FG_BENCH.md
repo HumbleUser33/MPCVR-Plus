@@ -402,6 +402,100 @@ DLSS 5 NR follows (they cannot be given made pictures), the generator works at t
 motion measured before the enlargement and scaled up: the last column, which loses nothing
 (0.01 to 0.03 dB). **One motion, measured before the enlargement, serves both places.**
 
+### OccFG: the occlusions taken from one frame (`--tfggen --fggens occ`, 8 December 2026)
+
+**What OccFG is.** It is EchoFG's analysis as it is, with a drawing pass of its own
+(`Source/FrameGen/occ/OccSynth11.cpp`, `Shaders/d3d11/cs_occ_synth.hlsl`), written from the
+Enhanced FG of ConsoleEnhancer (IanRog29/ConsoleEnhancer, GPL-3.0). Its idea is to take a point
+one picture does not show from the picture that does: what is uncovered from the picture now, what
+is covered from the picture before. EchoFG blends the two along the vector instead, and leans to
+the plain mix where the motion is doubtful.
+
+**The rule.** For each vector, OccFG weighs two costs:
+
+- seen from both pictures: the two samples' disagreement, plus `κ` times how far each picture's own
+  motion at its sample is from the vector;
+- seen from one picture: a price `τ`, plus `κ` times that distance for the picture whose motion
+  agrees better.
+
+The cheaper cost wins. A sample outside its picture is taken from the other one. The motion the
+other way round is the source's own (Optical Flow's raw field measured backwards, EchoStorm's on
+the pair backwards, the stage's `RawBack`), or else what EchoFG's splats onto the picture before
+say.
+
+**The checks.** The checks pass on every run:
+
+- with no flag, OccFG is EchoFG's picture to the byte;
+- a picture made from the pair's kept passes is the same to the bit as one made from nothing.
+
+**The rules, 1080p x2, Optical Flow raw.** OccFG's rows read as follows:
+
+- `f` is the flags: 1 is a sample outside taken from the other picture, 2 the rule, 4 the field
+  measured the other way round, 16 more candidates, 32 the other picture than the rule takes (a
+  check);
+- `τ` and `κ` are in EchoFG's units: the sum of the three channels' differences, 0 to 765;
+- the cap is the most of one picture taken where both have the point;
+- the occlusions column covers the pixels where Optical Flow's two fields disagree by 2 px or more,
+  widened 4 px. That is 19 % of the pictures, all the pairs' together.
+
+| | Whole | Edges | Inside | Occlusions | GPU |
+|---|---|---|---|---|---|
+| EchoFG | 38.33 | 38.91 | 38.52 | 31.91 | 0.84 ms |
+| OccFG f0 (EchoFG's picture) | 38.33 | 38.91 | 38.52 | 31.91 | 0.87 ms |
+| OccFG f1: outside only | 38.33 | 38.93 | 38.52 | 31.85 | 0.89 ms |
+| OccFG f7, τ 60, κ 2: the picture whole | 37.45 | 38.24 | 37.63 | 30.44 | 1.00 ms |
+| OccFG f7, τ 200, κ 2 | 38.07 | 38.72 | 38.26 | 31.32 | 1.01 ms |
+| OccFG f7, τ 400, κ 2 | 38.33 | 38.92 | 38.52 | 31.83 | 1.01 ms |
+| OccFG f7, τ 200, κ 2, a quarter at most | 38.32 | 38.92 | 38.50 | 31.83 | 1.00 ms |
+| OccFG f3, τ 60, κ 8: the field from the splats | 37.30 | 38.04 | 37.52 | 29.97 | 1.04 ms |
+| OccFG f23, τ 60, κ 8: more candidates | 37.64 | 38.38 | 37.83 | 30.67 | 1.20 ms |
+| OccFG f39, τ 60, κ 2: the other picture (check) | 37.16 | 37.58 | 37.52 | 29.81 | 1.00 ms |
+| NVIDIA VFG, medium | **38.85** | **39.66** | **38.91** | **32.64** | 4.47 ms |
+
+**Each source, with and without Edge Aegis.** The whole picture at 1080p x2, unless the row says
+otherwise:
+
+| Source | EchoFG | OccFG τ 200, a quarter | OccFG τ 60, whole |
+|---|---|---|---|
+| Optical Flow raw | 38.33 | 38.32 | 37.45 |
+| EchoStorm | 38.18 | 38.21 | 38.02 |
+| EchoStorm, Edge Aegis | 38.12 | 38.14 | 37.54 |
+| Camera + raw, Edge Aegis | 38.15 | 38.17 | 37.28 |
+| Optical Flow raw, heavy film grain | 34.57 | 34.50 | 33.96 |
+| EchoStorm, Edge Aegis, heavy film grain | 34.37 | 34.37 | 33.94 |
+| Camera + raw, Edge Aegis, heavy film grain | 34.57 | 34.56 | 34.07 |
+| Optical Flow raw, HDR (10-bit codes) | 41.33 | 41.34 | 40.62 |
+| Optical Flow raw, 4K, cells of 4 | 38.63 | 38.62 | 37.72 |
+| Camera + raw, Edge Aegis at half, 4K, cells of 4 | 38.41 | 38.42 | 37.47 |
+| Optical Flow raw, x4, at 2/4 | 33.77 | 33.76 | 33.06 |
+| Camera + raw, Edge Aegis, x4, at 2/4 | 33.61 | 33.60 | 32.82 |
+
+What these numbers say:
+
+- **On film, the rule does not know which picture to take.** Inside the picture, taking the other
+  picture than the one it chooses loses only 0.11 dB (37.52 against 37.63). Where something covers
+  or uncovers, neither Optical Flow's two fields nor EchoStorm's know any better what moves.
+  - A picture taken whole is worth more than the blend only if it is the right one three times in
+    four. Taking it whole loses 0.2 to 0.9 dB, and up to 1.8 at the first quarter of x4.
+  - Leaning a quarter toward it comes back to EchoFG within 0.03 dB either way, on every source,
+    HDR, 4K and x4. Under heavy grain with Optical Flow raw, it is 0.07 below.
+- **Edge Aegis changes nothing to that.** With its two entries, OccFG is EchoFG within 0.02 dB,
+  and the picture taken whole loses as much.
+- **The rule for a sample outside the picture is worth 0.02 dB along the edges.** What EchoFG
+  loses along them to VFG (0.75 dB) is not samples outside, and what it loses where the fields
+  disagree (0.73 dB) is not the side taken either.
+- **Only across a cut is a picture taken whole better** (EchoStorm, Edge Aegis: 17.83, 18.05 with a
+  quarter, 19.81 whole). There is one such pair, and the filter has its scene-cut box for them.
+- **The rule costs 0.16 ms a picture at 1080p and 0.6 ms at 4K** (3.11 ms against 2.52).
+
+OccFG stays on the bench, and the filter does not build it.
+
+**What the kept passes are worth** (OccFG f0, EchoFG's picture, x4). The passes that depend on the
+pair alone are made once for its three pictures. That gives **0.68 ms a picture where EchoFG takes
+0.84**. By these two numbers and the 0.87 of x2, a picture after the first of its pair costs about
+0.59 ms instead of 0.87. EchoFG itself
+was left as it is.
+
 ## 3. What each needs, and what may be shipped
 
 | Generator | API | Its runtime | Ships with the filter? |

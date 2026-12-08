@@ -1186,6 +1186,50 @@ int wmain(int argc, wchar_t** argv)
 	int fgSave = 0;                                 // --fgsave N: the pictures made for the first N pairs, as BMP
 	int fgAt = 0;                                   // --fgat 1080: with --fgsize 2160, made at 1080p and enlarged
 	int fgMotionAt = 0;                             // --fgmotionat 1080: with --fgsize 2160, the motion at 1080p, scaled up
+	temporal::FgGenOptions fgOptions;               // --fggrain 1|2, --fgfiltercells, and OccFG's rules:
+	std::wstring occModes = L"7", occTau, occKappa, occRamp, occCap;   // --fgoccmodes, --fgocctau, --fgocckappa, --fgoccramp, --fgocccap: lists, a row for each of their combinations
+	fgOptions.bFilterCells = hasArg(L"--fgfiltercells");
+	for (int i = 1; i + 1 < argc; i++) {
+		if (!wcscmp(argv[i], L"--fggrain")) {
+			fgOptions.grain = std::clamp(_wtoi(argv[i + 1]), 0, 2);
+		} else if (!wcscmp(argv[i], L"--fgoccmodes")) {
+			occModes = argv[i + 1];
+		} else if (!wcscmp(argv[i], L"--fgocctau")) {
+			occTau = argv[i + 1];
+		} else if (!wcscmp(argv[i], L"--fgocckappa")) {
+			occKappa = argv[i + 1];
+		} else if (!wcscmp(argv[i], L"--fgoccramp")) {
+			occRamp = argv[i + 1];
+		} else if (!wcscmp(argv[i], L"--fgocccap")) {
+			occCap = argv[i + 1];
+		}
+	}
+	{
+		auto list = [](const std::wstring& s, float fallback) {
+			std::vector<float> v;
+			for (size_t at = 0; at < s.size();) {
+				const size_t end = std::min(s.find(L',', at), s.size());
+				v.push_back((float)_wtof(s.substr(at, end - at).c_str()));
+				at = end + 1;
+			}
+			if (v.empty()) {
+				v.push_back(fallback);
+			}
+			return v;
+		};
+		const COccSynth11::Rule base;
+		for (float mode : list(occModes, (float)base.flags)) {
+			for (float tau : list(occTau, base.tau)) {
+				for (float kappa : list(occKappa, base.kappa)) {
+					for (float ramp : list(occRamp, base.ramp)) {
+						for (float cap : list(occCap, base.cap)) {
+							fgOptions.occ.push_back({ (uint32_t)mode, tau, kappa, ramp, cap });
+						}
+					}
+				}
+			}
+		}
+	}
 	for (int i = 1; i + 1 < argc; i++) {
 		if (!wcscmp(argv[i], L"--fggens")) {
 			fgGens = argv[i + 1];
@@ -1306,7 +1350,7 @@ int wmain(int argc, wchar_t** argv)
 			: temporalMotionShare ? temporal::RunMotionShare(dev, ctx)
 			: temporalFgPort ? temporal::RunFgPort(dev, ctx)
 			: temporalDlaa ? temporal::RunDlaa(dev, ctx, srDllPath.c_str(), srRefs, dlaaPart, dlaaRows.c_str(), dlaaScenes.c_str(), dlaaGrains.c_str())
-			: temporalFgGen ? temporal::RunFgGen(dev, ctx, fgGens, fgSize, fgStep, fgSource, (unsigned)fgVfgMode, fgSave, fgAt, hasArg(L"--fghdr"), fgMotionAt)
+			: temporalFgGen ? temporal::RunFgGen(dev, ctx, fgGens, fgSize, fgStep, fgSource, (unsigned)fgVfgMode, fgSave, fgAt, hasArg(L"--fghdr"), fgMotionAt, fgOptions)
 			: temporalLogo ? temporal::RunLogo(dev, ctx, hasArg(L"--real") ? 2 : hasArg(L"--study") ? 1 : 0, logoFilm.c_str())
 			: temporalAutoMask ? temporal::RunAutoMask(dev, ctx, dlss, autoMaskClip.c_str(), autoMaskSkin)
 			: temporalCutScan ? temporal::RunCutScan(dev, ctx, cutScan.c_str(), cutFrom, cutFor)
