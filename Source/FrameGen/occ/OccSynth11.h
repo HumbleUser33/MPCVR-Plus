@@ -53,6 +53,9 @@ public:
 		kWide = 8,       // the two samples' disagreement over five, 1.5 px apart
 		kMore = 16,      // more candidates than the cells' vectors
 		kFlip = 32,      // (a check of the rule) the other frame than the one the rule takes
+		kNext = 64,      // what the frame now shows and the frame before does not: its motion from the picture after
+		kPrev = 128,     // what the frame before shows and the frame now does not: its motion from the picture before
+		kSideCheck = 256,   // and only where the picture either side shows the point too, by its own field
 	};
 	struct Rule {
 		uint32_t flags = kOutside | kSide | kBackward;
@@ -77,10 +80,16 @@ public:
 	// and: pBackward, the motion the other way round (RG16F pixel vectors from pBefore to pNow:
 	// before(x) ~ now(x + w)), null where there is none -- kBackward is then dropped and the
 	// splats stand for it; pairKey, the same for every picture made of one pair and its motion,
-	// 0 to keep nothing.
+	// 0 to keep nothing. For kNext, pNext: pNow's motion to the picture after the pair (now(x) ~
+	// next(x + n)); for kPrev, pPrev: pBefore's since the picture before it (before(x) ~ prev(x + p));
+	// each flag dropped where its field is null. For kSideCheck, the same two measurements' fields the
+	// other way round: pNextBack, next(x) ~ now(x + m), and pPrevBack, prev(x) ~ before(x + r); the flag
+	// dropped where one the other flags want is null.
 	bool Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pBefore, ID3D11ShaderResourceView* pNow,
 		ID3D11ShaderResourceView* pMotion, ID3D11ShaderResourceView* pBackward, ID3D11UnorderedAccessView* pOut, float t,
-		uint32_t encoding, float whiteNits, float soften, float grain, const Rule& rule, uint64_t pairKey);
+		uint32_t encoding, float whiteNits, float soften, float grain, const Rule& rule, uint64_t pairKey,
+		ID3D11ShaderResourceView* pNext = nullptr, ID3D11ShaderResourceView* pPrev = nullptr,
+		ID3D11ShaderResourceView* pNextBack = nullptr, ID3D11ShaderResourceView* pPrevBack = nullptr);
 	// The pair's passes are made again at the next Make, whatever its key.
 	void Forget() { m_pairKey = 0; }
 

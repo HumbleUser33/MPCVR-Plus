@@ -13,14 +13,18 @@
 //   --tfggen [--fggens vfg,echo,...] [--fgsize 1080|2160] [--fgstep 2|4] [--fgsource sr|raw|combined|...]
 //            [--fgvfgmode 0|1|2] [--fggrain 1|2] [--fgfiltercells] [--fgechograin 1]
 //            [--fgoccmodes 7,3,..] [--fgocctau 60,..] [--fgocckappa 8,..] [--fgoccramp 20,..] [--fgocccap 1,..]
+//            [--fgsave N [--fgsavefrom M]] [--fgpairlog]
 //
 // --fggrain gives the sources and the generators the film with a film grain on every picture (1
 // as --tfgmotion's film grain, 2 its heavy one), the truth staying the clean picture; --fgfiltercells
 // gives EchoFG and OccFG the cells the filter's frame maker does, 4 pixels above 2560 wide;
-// --fgechograin 1 gives EchoFG the renderer's grain matching.
-// With the motion of Optical Flow (bFlow), a column more: the pixels where its two fields, each
+// --fgechograin 1 gives EchoFG the renderer's grain matching; --fgsave N saves the pictures made of N
+// pairs as BMP, from the M-th with --fgsavefrom; --fgpairlog prints each pair's uncovered column,
+// a generator after the other, to find the pairs worth a look.
+// With the motion of Optical Flow (bFlow), three columns more: the pixels where its two fields, each
 // way round, disagree by 2 px or more (occlusions, and where the motion is unsure), widened, all
-// the pairs' together.
+// the pairs' together; then the points of the picture now alone (uncovered: what a subject leaves
+// behind it, which the picture before does not show) and of the picture before alone (covered).
 //
 // The generators, each only where its runtime is found (none is the project's to ship):
 // - echo: EchoFG, the filter's CEchoSynth11, on the source's vectors, the pair's passes kept
@@ -28,7 +32,11 @@
 //   every picture, as before;
 // - occ: OccFG (Source/FrameGen/occ/OccSynth11.cpp), on the source's vectors and its motion the
 //   other way round where the source has one; a row for each rule the lists make (--fgoccmodes,
-//   COccSynth11's flags, 7 unless given; and tau, kappa, ramp and cap);
+//   COccSynth11's flags, 7 unless given; and tau, kappa, ramp and cap); with kNext (64) or kPrev
+//   (128), Optical Flow's motion of the picture now to the picture after the pair, and of the
+//   picture before since the picture before it, each where the film has it with no cut between
+//   (the motion measured at the generators' own size only), and with kSideCheck (256) each of the
+//   two measured the other way round as well;
 // - vfg: NVIDIA Video Frame Generation (VFX SDK 1.3.0, the nvidia-vfx wheel's runtime in
 //   external\nvidia-vfx\wheel\nvvfx\libs), its own motion, through the CUDA driver API:
 //   the two pictures copied into device memory, the one made copied back out;
@@ -73,6 +81,10 @@ struct FgPair {
 	ID3D11ShaderResourceView* nowView = nullptr;
 	ID3D11ShaderResourceView* vectors = nullptr;    // now -> before, pixels (RG16F), the source's
 	ID3D11ShaderResourceView* backward = nullptr;   // before -> now, the source's other way round, where it has one
+	ID3D11ShaderResourceView* next = nullptr;       // now -> the picture after the pair, Optical Flow's, for OccFG's kNext
+	ID3D11ShaderResourceView* prev = nullptr;       // before -> the picture before it, Optical Flow's, for OccFG's kPrev
+	ID3D11ShaderResourceView* nextBack = nullptr;   // the picture after -> now, the same measurement's (kSideCheck)
+	ID3D11ShaderResourceView* prevBack = nullptr;   // the picture before -> before, the same (kSideCheck)
 	uint64_t pairId = 0;                            // a number of its own for each pair
 	bool bReset = false;                            // the first pair of a stretch
 };
@@ -296,7 +308,8 @@ public:
 		const uint32_t encoding = p.bHdr ? 2 : 0;
 		bool ok = true;
 		auto make = [&] {
-			ok = m_synth->Make(ctx, p.beforeView, p.nowView, p.vectors, p.backward, m_uav, t, encoding, 203.0f, 0.6f, 0.0f, m_rule, p.pairId);
+			ok = m_synth->Make(ctx, p.beforeView, p.nowView, p.vectors, p.backward, m_uav, t, encoding, 203.0f, 0.6f, 0.0f, m_rule, p.pairId,
+				p.next, p.prev, p.nextBack, p.prevBack);
 		};
 		ms = GpuMs(dev, ctx, 1, [&] {
 			if (index == 1) {
@@ -1922,8 +1935,10 @@ ID3D11ShaderResourceView* FgBackward(ID3D11Device* dev, CFgSources& src, FgSourc
 
 // Where a point of one picture is not brought back to itself by the two fields, each way round:
 // by 2 px or more, a point of either picture (occlusions, and where the motion is unsure),
-// widened by r pixels. fwd: now -> before, back: before -> now, two floats a pixel.
-void FgOcclusionMask(const std::vector<float>& fwd, const std::vector<float>& back, int W, int H, int r, std::vector<uint8_t>& mask)
+// widened by r pixels. fwd: now -> before, back: before -> now, two floats a pixel. which: 1 the
+// points of the picture now (uncovered), 2 of the picture before (covered), 3 either.
+void FgOcclusionMask(const std::vector<float>& fwd, const std::vector<float>& back, int W, int H, int r, std::vector<uint8_t>& mask,
+	int which = 3)
 {
 	std::vector<uint8_t> hit((size_t)W * H, 0);
 	auto check = [&](const std::vector<float>& one, const std::vector<float>& other, int x, int y) {
@@ -1939,7 +1954,7 @@ void FgOcclusionMask(const std::vector<float>& fwd, const std::vector<float>& ba
 	};
 	for (int y = 0; y < H; y++) {
 		for (int x = 0; x < W; x++) {
-			hit[(size_t)y * W + x] = check(fwd, back, x, y) || check(back, fwd, x, y);
+			hit[(size_t)y * W + x] = ((which & 1) && check(fwd, back, x, y)) || ((which & 2) && check(back, fwd, x, y));
 		}
 	}
 	// widened along the rows, then along the columns
@@ -2073,6 +2088,8 @@ struct FgGenOptions {
 	int grain = 0;                        // 1 film grain, 2 heavy film grain
 	bool bFilterCells = false;            // EchoFG and OccFG in the cells the filter gives them
 	float echoGrain = 0.0f;               // EchoFG's grain matching: 1 as the renderer has it, 0 none
+	int saveFrom = 1;                     // --fgsavefrom M: --fgsave's pairs from the M-th on
+	bool bPairLog = false;                // --fgpairlog: each pair's uncovered PSNR, a line a pair
 };
 
 static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstring& gens, int size, int step, const std::wstring& sourceName,
@@ -2163,6 +2180,7 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 	struct Score {
 		double whole[7] = {}, edge[7] = {}, inner[7] = {}, cut = 0, ms = 0;
 		double occSum = 0, occN = 0;   // the masked pixels' squared differences, every pair's together
+		double unSum = 0, unN = 0, coSum = 0, coN = 0;   // the same where uncovered, where covered
 		int n = 0, cuts = 0, made = 0;
 		bool bFailed = false;
 		std::string why;
@@ -2187,8 +2205,26 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 	// disagree, on the pictures as the truth has them (not with the generators made small).
 	const bool bMask = src.bFlow && mW == W && gW == W;
 	const int maskWiden = 4 * W / 1920;
-	std::vector<uint8_t> mask;
+	std::vector<uint8_t> mask, maskUn, maskCo;
 	double maskPixels = 0, maskOf = 0;
+	// OccFG's kNext and kPrev: the pictures either side of the pair, and Optical Flow's motion of the
+	// pair's own to them, as rawBack measures the pair the other way round.
+	bool bSides = false;
+	for (const COccSynth11::Rule& rule : opt.occ) {
+		bSides = bSides || (rule.flags & (COccSynth11::kNext | COccSynth11::kPrev)) != 0;
+	}
+	bSides = bSides && src.bFlow && mW == W && gW == W;
+	CDlssStabilizer nextFlow, prevFlow, nextBackFlow, prevBackFlow;
+	Tex2D_t sideFrames[2];   // the picture after the pair, the picture before it
+	if (bSides) {
+		const CDlssStabilizer::FlowSettings plain;
+		for (CDlssStabilizer* flow : { &nextFlow, &prevFlow, &nextBackFlow, &prevBackFlow }) {
+			ok = ok && SUCCEEDED(flow->Create(dev, ctx, mW, mH, sp.InputLayout(), sp.VertexShader(), sp.SamplerPoint(), sp.SamplerLinear(), true, plain))
+				&& flow->HasFlow();
+		}
+		ok = ok && SUCCEEDED(sideFrames[0].Create(dev, frameFormat, mW, mH, Tex2D_DefaultShader))
+			&& SUCCEEDED(sideFrames[1].Create(dev, frameFormat, mW, mH, Tex2D_DefaultShader));
+	}
 	uint64_t pairSerial = 0;
 	auto psnr = [&](const std::vector<uint8_t>& made, const std::vector<uint8_t>& truth, int region) {
 		return bHdr ? FgPsnr10(made, truth, W, H, region, band) : FgPsnr(made, truth, W, H, false, region, band);
@@ -2255,6 +2291,39 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 			}
 			p.bReset = n == 1;
 			p.pairId = ++pairSerial;
+			if (bSides) {
+				// now(x) ~ next(x + n), before(x) ~ prev(x + p): each pair's second picture measured
+				// against its first, from nothing
+				bool bNoNext = i + step >= seg.pics.size(), bNoPrev = a < (size_t)step;
+				for (size_t j = i; !bNoNext && j < i + step; j++) {
+					bNoNext = seg.cutAfter[j];
+				}
+				for (size_t j = bNoPrev ? a : a - step; !bNoPrev && j < a; j++) {
+					bNoPrev = seg.cutAfter[j];
+				}
+				if (!bNoNext) {
+					ctx->UpdateSubresource(sideFrames[0].pTexture, 0, nullptr, measured.Given()[i + step].data(), 4 * mW, 0);
+					nextFlow.Reset();
+					nextFlow.PrepareMotion(ctx, sideFrames[0].pShaderResource);
+					nextFlow.PrepareMotion(ctx, frames[cur].pShaderResource);
+					p.next = src.View(dev, nextFlow.GetMotionVectors());
+					nextBackFlow.Reset();
+					nextBackFlow.PrepareMotion(ctx, frames[cur].pShaderResource);
+					nextBackFlow.PrepareMotion(ctx, sideFrames[0].pShaderResource);
+					p.nextBack = src.View(dev, nextBackFlow.GetMotionVectors());
+				}
+				if (!bNoPrev) {
+					ctx->UpdateSubresource(sideFrames[1].pTexture, 0, nullptr, measured.Given()[a - step].data(), 4 * mW, 0);
+					prevFlow.Reset();
+					prevFlow.PrepareMotion(ctx, sideFrames[1].pShaderResource);
+					prevFlow.PrepareMotion(ctx, frames[1 - cur].pShaderResource);
+					p.prev = src.View(dev, prevFlow.GetMotionVectors());
+					prevBackFlow.Reset();
+					prevBackFlow.PrepareMotion(ctx, frames[1 - cur].pShaderResource);
+					prevBackFlow.PrepareMotion(ctx, sideFrames[1].pShaderResource);
+					p.prevBack = src.View(dev, prevBackFlow.GetMotionVectors());
+				}
+			}
 			bool bMasked = false;
 			if (bMask && !bCut) {
 				std::vector<float> fwd, back;
@@ -2262,17 +2331,28 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 					&& ReadField(dev, ctx, src.View(dev, src.rawBack.GetMotionVectors()), W, H, back);
 				if (bMasked) {
 					FgOcclusionMask(fwd, back, W, H, maskWiden, mask);
+					FgOcclusionMask(fwd, back, W, H, maskWiden, maskUn, 1);
+					FgOcclusionMask(fwd, back, W, H, maskWiden, maskCo, 2);
 					for (uint8_t v : mask) {
 						maskPixels += v;
 					}
 					maskOf += (double)mask.size();
 				}
 			}
+			std::string pairLog;
+			if (opt.bPairLog && bMasked) {
+				double un = 0;
+				for (uint8_t v : maskUn) {
+					un += v;
+				}
+				pairLog = std::format("  pair {:3}{}: uncovered {:5.1f} %", pairs + cutPairs, bCut ? " (cut)" : "", 100.0 * un / std::max<size_t>(1, maskUn.size()));
+			}
 			for (size_t g = 0; g < generators.size(); g++) {
 				Score& s = scores[g];
 				if (s.bFailed) {
 					continue;
 				}
+				double pairUnSum = 0, pairUnN = 0;
 				for (int m = 1; m <= truths; m++) {
 					std::vector<uint8_t> made;
 					double ms = 0;
@@ -2290,7 +2370,7 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 						made.swap(big);
 					}
 					const std::vector<uint8_t>& truth = seg.pics[a + m];
-					if (pairs + cutPairs <= save && !bHdr) {
+					if (pairs + cutPairs >= opt.saveFrom && pairs + cutPairs < opt.saveFrom + save && !bHdr) {
 						SaveFgBmp(std::format(L"fg_made_{}_{}_{}.bmp", g, pairs + cutPairs, m), made, W, H);
 						if (!g) {
 							SaveFgBmp(std::format(L"fg_truth_{}_{}.bmp", pairs + cutPairs, m), truth, W, H);
@@ -2307,12 +2387,24 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 						s.inner[m - 1] += psnr(made, truth, 1);
 						if (bMasked) {
 							FgMaskedError(made, truth, mask, bHdr, s.occSum, s.occN);
+							FgMaskedError(made, truth, maskUn, bHdr, s.unSum, s.unN);
+							FgMaskedError(made, truth, maskCo, bHdr, s.coSum, s.coN);
+							if (!pairLog.empty()) {
+								FgMaskedError(made, truth, maskUn, bHdr, pairUnSum, pairUnN);
+							}
 						}
 					}
 				}
 				if (!s.bFailed && !bCut) {
 					s.n++;
 				}
+				if (!pairLog.empty()) {
+					const double mse = pairUnN ? pairUnSum / pairUnN : 0;
+					pairLog += std::format("  {:6.2f}", mse > 0 ? 10.0 * std::log10((bHdr ? 1023.0 * 1023.0 : 255.0 * 255.0) / mse) : 99.0);
+				}
+			}
+			if (!pairLog.empty()) {
+				Out("%s\n", pairLog.c_str());
 			}
 		}
 	}
@@ -2322,13 +2414,14 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 	const bool bOccColumn = maskOf > 0;
 	if (bOccColumn) {
 		Out("  occlusions: the pixels where Optical Flow's raw field and the one the other way round disagree by 2 px or more,\n"
-			"  widened %d px (%.1f %% of the pictures), every pair's together\n", maskWiden, 100.0 * maskPixels / maskOf);
+			"  widened %d px (%.1f %% of the pictures), every pair's together; uncovered, those of the picture now (what the\n"
+			"  picture before does not show), covered, those of the picture before\n", maskWiden, 100.0 * maskPixels / maskOf);
 	}
 	Out("  %-24s", "");
 	for (int m = 1; m <= truths; m++) {
 		Out("   at %d/%d: whole    edges   inside", m, step);
 	}
-	Out("   across a cut%s   GPU ms\n", bOccColumn ? "   occlusions" : "");
+	Out("   across a cut%s   GPU ms\n", bOccColumn ? "   occlusions  uncovered    covered" : "");
 	const double peak = bHdr ? 1023.0 : 255.0;
 	for (size_t g = 0; g < generators.size(); g++) {
 		const Score& s = scores[g];
@@ -2342,8 +2435,11 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 		}
 		Out("   %8.2f", s.cuts ? s.cut / s.cuts : 0);
 		if (bOccColumn) {
-			const double mse = s.occN ? s.occSum / s.occN : 0;
-			Out("      %8.2f", mse > 0 ? 10.0 * std::log10(peak * peak / mse) : 99.0);
+			const auto db = [&](double sum, double n) {
+				const double mse = n ? sum / n : 0;
+				return mse > 0 ? 10.0 * std::log10(peak * peak / mse) : 99.0;
+			};
+			Out("      %8.2f   %8.2f   %8.2f", db(s.occSum, s.occN), db(s.unSum, s.unN), db(s.coSum, s.coN));
 		}
 		Out("     %8.2f%s\n", s.made ? s.ms / s.made : 0, s.bFailed ? ("   (stopped: " + s.why + ")").c_str() : "");
 	}

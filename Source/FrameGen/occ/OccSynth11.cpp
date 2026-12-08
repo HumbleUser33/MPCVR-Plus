@@ -179,7 +179,9 @@ bool COccSynth11::Ensure(ID3D11Device* pDevice, const uint32_t w, const uint32_t
 
 bool COccSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pBefore, ID3D11ShaderResourceView* pNow,
 	ID3D11ShaderResourceView* pMotion, ID3D11ShaderResourceView* pBackward, ID3D11UnorderedAccessView* pOut, const float t,
-	const uint32_t encoding, const float whiteNits, const float soften, const float grain, const Rule& rule, const uint64_t pairKey)
+	const uint32_t encoding, const float whiteNits, const float soften, const float grain, const Rule& rule, const uint64_t pairKey,
+	ID3D11ShaderResourceView* pNext, ID3D11ShaderResourceView* pPrev, ID3D11ShaderResourceView* pNextBack,
+	ID3D11ShaderResourceView* pPrevBack)
 {
 	if (!IsReady() || !m_pBuf[0] || !pContext || !pBefore || !pNow || !pMotion || !pOut) {
 		return false;
@@ -192,7 +194,19 @@ bool COccSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* 
 	if (!pBackward) {
 		flags &= ~(uint32_t)kBackward;
 	}
-	ID3D11ShaderResourceView* srvs[4] = { pBefore, pNow, pMotion, (flags & kBackward) ? pBackward : nullptr };
+	if (!pNext) {
+		flags &= ~(uint32_t)kNext;
+	}
+	if (!pPrev) {
+		flags &= ~(uint32_t)kPrev;
+	}
+	if (((flags & kNext) && !pNextBack) || ((flags & kPrev) && !pPrevBack)) {
+		flags &= ~(uint32_t)kSideCheck;
+	}
+	const bool bCheck = (flags & kSideCheck) != 0;
+	ID3D11ShaderResourceView* srvs[8] = { pBefore, pNow, pMotion, (flags & kBackward) ? pBackward : nullptr,
+		(flags & kNext) ? pNext : nullptr, (flags & kPrev) ? pPrev : nullptr,
+		bCheck && (flags & kNext) ? pNextBack : nullptr, bCheck && (flags & kPrev) ? pPrevBack : nullptr };
 	ID3D11UnorderedAccessView* uavs[kBuffers + 1] = {};
 	for (int b = 0; b < kBuffers; b++) {
 		uavs[b] = m_pBufUav[b];
@@ -283,7 +297,7 @@ bool COccSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* 
 		m_pairKey = 0;
 	}
 
-	ID3D11ShaderResourceView* noSrv[4] = {};
+	ID3D11ShaderResourceView* noSrv[8] = {};
 	ID3D11UnorderedAccessView* noUav[kBuffers + 1] = {};
 	ID3D11Buffer* noCb[2] = {};
 	pContext->CSSetShaderResources(0, (UINT)std::size(noSrv), noSrv);

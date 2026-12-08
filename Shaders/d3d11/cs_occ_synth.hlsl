@@ -24,6 +24,10 @@
 #include "cs_echo_synth.hlsl"
 
 Texture2D<float2> tW : register(t3);   // with kOccBackward: the motion the other way round, a(x) ~ c(x + w)
+Texture2D<float2> tN : register(t4);   // with kOccNext: the frame now's motion to the picture after the pair, c(x) ~ next(x + n)
+Texture2D<float2> tP : register(t5);   // with kOccPrev: the frame before's motion since the picture before it, a(x) ~ prev(x + p)
+Texture2D<float2> tNb : register(t6);  // with kOccNext and kOccSideCheck: the picture after's own, next(x) ~ c(x + m)
+Texture2D<float2> tPb : register(t7);  // with kOccPrev and kOccSideCheck: the picture before's own, prev(x) ~ a(x + r)
 cbuffer O : register(b1) { uint flags; float tau; float kappa; float ramp; float cap; };
 
 static const uint kOccOutside = 1u;    // a sample outside its frame: the other frame's
@@ -32,10 +36,43 @@ static const uint kOccBackward = 4u;   // the frame before's motion from tW, els
 static const uint kOccWide = 8u;       // the disagreement over five samples, 1.5 px apart, instead of one
 static const uint kOccMore = 16u;      // more candidates: none, each field's own vector here and at the best's samples
 static const uint kOccFlip = 32u;      // (a check of the rule, not a rule) the other frame than the one the rule takes
+static const uint kOccNext = 64u;      // what the frame now shows and the frame before does not: its motion from the picture after
+static const uint kOccPrev = 128u;     // what the frame before shows and the frame now does not: its motion from the picture before
+static const uint kOccSideCheck = 256u; // and only where the picture either side shows the point too, by its own field
 static const float kOccCap = 16.0;     // a field's disagreement counts up to 16 pixels
 
 bool OccOutside(float2 s) { return any(s < -0.5) || any(s > float2(fsize) - 0.5); }
 int2 OccPx(float2 s) { return clamp(int2(round(s)), int2(0, 0), int2(fsize) - 1); }
+
+// A point the subject uncovers is in the frame now and not in the frame before: the pair has no
+// motion for it, and the field there is whatever its neighbours lent it -- most often the subject's
+// own, which takes the background from the wrong place. The picture after the pair shows the point
+// again, and its motion to it, the other way round, is the point's own (as long as it goes on as it
+// went). The same for what the subject covers, with the picture before the pair. Such a point is
+// one its own field does not bring back from the other frame; with no field the other way round to
+// say so, every point is.
+bool OccOwnC(int2 c) {
+    const float2 v = tV[c];
+    return (flags & kOccBackward) != 0u && length(v + tW[OccPx(float2(c) + v)]) < 2.0;
+}
+bool OccOwnA(int2 c) {
+    const float2 w = tW[c];
+    return (flags & kOccBackward) != 0u && length(w + tV[OccPx(float2(c) + w)]) < 2.0;
+}
+// The picture after's motion for a point of the frame now is the point's own only where the picture
+// after shows it -- not where something comes in front of it then, nor where it leaves the frame:
+// its own field brings the point back (with kOccSideCheck; without, it is taken as it is). The same
+// for the picture before.
+bool OccOwnN(int2 c) {
+    const float2 n = tN[c];
+    const float2 e = float2(c) + n;
+    return (flags & kOccSideCheck) == 0u || (!OccOutside(e) && length(n + tNb[OccPx(e)]) < 2.0);
+}
+bool OccOwnP(int2 c) {
+    const float2 r = tP[c];
+    const float2 e = float2(c) + r;
+    return (flags & kOccSideCheck) == 0u || (!OccOutside(e) && length(r + tPb[OccPx(e)]) < 2.0);
+}
 
 float OccDisagree(float2 qa, float2 qc) {
     float d = Lev(SmpA(qa) - SmpC(qc));
@@ -48,7 +85,11 @@ float OccDisagree(float2 qa, float2 qc) {
 }
 
 // How far the frame now's own motion at its sample is from u, which it should be.
-float OccConfirmC(float2 qc, float2 u) { return min(length(tV[OccPx(qc)] - u), kOccCap); }
+float OccConfirmC(float2 qc, float2 u) {
+    const int2 c = OccPx(qc);
+    const bool next = (flags & kOccNext) != 0u && !OccOwnC(c) && OccOwnN(c);
+    return min(length((next ? -tN[c] : tV[c]) - u), kOccCap);
+}
 
 // How far the frame before's is: its own motion the other way round (which should be -u) or, with
 // none given, what the splats onto its cells say: bV2 is a vector of the frame now that landed on
@@ -57,7 +98,9 @@ float OccConfirmC(float2 qc, float2 u) { return min(length(tV[OccPx(qc)] - u), k
 float OccConfirmA(float2 qa, float2 u, out bool covered) {
     covered = false;
     float e = 0.0;
-    if ((flags & kOccBackward) != 0u) {
+    if ((flags & kOccPrev) != 0u && !OccOwnA(OccPx(qa)) && OccOwnP(OccPx(qa))) {
+        e = min(length(tP[OccPx(qa)] - u), kOccCap);
+    } else if ((flags & kOccBackward) != 0u) {
         e = min(length(tW[OccPx(qa)] + u), kOccCap);
     } else {
         const int2 c = clamp(int2(round((qa - 0.5 * float(int(scale) - 1)) / float(scale))), int2(0, 0), int2(size) - 1);
@@ -152,6 +195,18 @@ float3 OccFrameC(float2 s) { return tC.SampleLevel(sLin, (s + 0.5) / float2(fsiz
     [loop] for (int j = 0; j < n; ++j) [loop] for (int x = 0; x < n; ++x) {
         const int2 a = clamp(a0 + int2(x, j), int2(0, 0), int2(size) - 1);
         OccTry(q, Unpack(bV1[Idx(a)]), asfloat(bK1[Idx(a)]), s2, u2, d2, doubt2, s1, u1, side1);
+    }
+    // the motion the pictures either side of the pair give the point, here and where the best so far
+    // takes its sample from that frame: what the cells around do not have where the subject lent its own
+    if ((flags & kOccNext) != 0u) {
+        OccTry(q, -tN[OccPx(q)], -1.0, s2, u2, d2, doubt2, s1, u1, side1);
+        const float2 b = s2 <= s1 ? u2 : u1;
+        OccTry(q, -tN[OccPx(q - (1.0 - t) * b)], -1.0, s2, u2, d2, doubt2, s1, u1, side1);
+    }
+    if ((flags & kOccPrev) != 0u) {
+        OccTry(q, tP[OccPx(q)], -1.0, s2, u2, d2, doubt2, s1, u1, side1);
+        const float2 b = s2 <= s1 ? u2 : u1;
+        OccTry(q, tP[OccPx(q + t * b)], -1.0, s2, u2, d2, doubt2, s1, u1, side1);
     }
     if ((flags & kOccMore) != 0u) {
         OccTry(q, float2(0, 0), -1.0, s2, u2, d2, doubt2, s1, u1, side1);

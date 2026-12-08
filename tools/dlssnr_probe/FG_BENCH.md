@@ -497,6 +497,90 @@ pair alone are made once for its three pictures. That gives **0.68 ms a picture 
 0.84**. By these two numbers and the 0.87 of x2, a picture after the first of its pair costs about
 0.59 ms instead of 0.87. EchoFG keeps them since: the next section.
 
+### OccFG and the pictures either side of the pair (`--fgoccmodes 71,327,391,455`, 8 December 2026)
+
+**The question.** Judged by eye in the player, OccFG's worst fault is behind a subject that moves
+sideways: the background it uncovers comes out wrong. Could the picture after the pair tell what
+was hidden in the picture before?
+
+**What the bench says it is.** OccFG already takes an uncovered point from the picture now. What
+goes wrong is where in that picture it takes it from:
+
+- An uncovered point is in the picture now and not in the picture before, so the pair has no
+  motion for it.
+- The field there is what its neighbours lent it, mostly the subject's own.
+- So the background comes from the wrong place, and the two fields of the pair cannot tell the
+  two vectors apart.
+
+The picture after the pair shows the point again. Its motion to that picture, the other way round,
+is the point's own, as long as the point goes on as it went. The picture before the pair does the
+same for what the subject covers.
+
+**The flags.** Three flags of `cs_occ_synth.hlsl` try it:
+
+- **64, kNext**: a point of the picture now that its own field does not bring back from the picture
+  before is confirmed against its motion to the picture after. That motion is also two more
+  candidates.
+- **128, kPrev**: the same for the picture before, with its motion since the picture before it.
+- **256, kSideCheck**: only where the picture either side shows the point too. That picture's own
+  field, measured the other way round, has to bring the point back, inside the frame.
+
+On the bench the four fields are Optical Flow's, measured from nothing on the film's pictures
+either side of the pair, where no cut lies between. The occlusions column is now split:
+
+- **uncovered**: the points of the picture now that the fields do not bring back;
+- **covered**: those of the picture before.
+
+The whole picture and the uncovered column, 1080p x2, OccFG at τ 60, κ 2, the picture taken whole:
+
+| Source | EchoFG | OccFG f7 (the filter's) | f71: after | f327: after, checked | f391: before, checked | f455: both, checked |
+|---|---|---|---|---|---|---|
+| EchoStorm, Edge Aegis | **38.12** / **31.34** | 37.54 / 30.07 | 37.59 / 30.35 | 37.61 / 30.23 | 37.63 / 30.17 | 37.69 / 30.35 |
+| Optical Flow raw | **38.33** / **31.89** | 37.45 / 30.35 | 37.36 / 30.07 | 37.45 / 30.31 | 37.58 / 30.49 | 37.54 / 30.39 |
+| Camera + raw, Edge Aegis | **38.15** / **31.52** | 37.28 / 29.79 | 37.36 / 29.98 | 37.38 / 29.98 | 37.37 / 29.91 | 37.44 / 30.07 |
+
+At x4, Optical Flow raw, at 1/4, 2/4 and 3/4:
+
+- EchoFG: 35.06, 33.77, 35.36;
+- OccFG f7: 33.24, 33.06, 34.97;
+- f455: 33.62, 33.09, 34.73.
+
+κ 8 is below κ 2 in every row. OccFG's f7 rows, and EchoFG's, are the same to the last digit as
+before the flags.
+
+What these numbers say:
+
+- **The pictures either side are worth 0.1 to 0.2 dB to OccFG** (f455 against f7), and 0.4 at the
+  first quarter of x4. They do not bring it to EchoFG: it stays 0.4 to 0.8 dB below.
+- **The uncovered column is not the subjects' edges alone.** It is 19 % of the pictures, and up to
+  59 % on some pairs: most of it is where the motion is unsure, under grain and blur.
+- **Pair by pair, the two pictures help more often than they hurt.** In the uncovered column, f455
+  is better than f7 on 60 pairs and worse on 27.
+  - The best pair is a head moving sideways: 26.03 → 28.39 dB, where EchoFG has 27.80. Seen on the
+    pictures, the bright band along the head's trailing edge is gone.
+  - On a walker in front of a railing, the band behind the legs is thinner than OccFG's, about
+    EchoFG's.
+- **Unchecked, the picture after can be badly wrong** (pair 69, a head at the frame's edge: 25.68
+  against 31.72). There the point leaves the frame, or something comes in front of it, in the
+  picture after. The check brings that pair to 30.36, still below f7.
+- **What still shows in OccFG is its own way of drawing**, with or without the two pictures. It
+  takes a point whole from one picture, cell by cell, where EchoFG blends: blocks along the hair
+  of a moving head, where EchoFG is soft.
+- **It costs 0.25 ms a picture at 1080p** (1.55 against 1.30 ms, the four fields given).
+
+**What the filter would need.** In the filter, the pictures between two pictures are made and
+presented as soon as the second is drawn (`FgPresentFrames`). The picture after is not there yet.
+The previous pair's fields cost nothing to keep, so kPrev alone needs no change of the schedule;
+but kPrev is the covered side, not the uncovered one the eye found. kNext needs the presentation
+one film picture further behind the drawing:
+
+- each sample taken a film picture earlier (`CadenceUpdateAhead`), and three pictures kept;
+- the interval before the picture drawn presented, with the pair after it measured;
+- the start, a seek, pause and frame step, the end of the film, cuts and the hiccups all reworked
+  around that.
+
+Nothing of it is built. The flags stay off in the filter (`OccRule`, flags 7).
+
 ### EchoFG keeps the pair's passes (`--tfggen --fggens echo,echofresh`, 8 December 2026)
 
 EchoFG's passes are of two kinds:
