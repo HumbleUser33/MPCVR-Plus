@@ -147,9 +147,13 @@ public:
 	// With Source::Merged, pMotion is the camera field and pRaw the raw one, made one here once
 	// a pair, pBackward (Last's pixels from Before's) checking it where given; without pRaw,
 	// pMotion is taken as it is. bEchoFG: EchoFG's even where VFG makes the pictures, for a
-	// hiccup VFG has no time for (EchoMs).
+	// hiccup VFG has no time for (EchoMs). motionName: the caller's name for what pMotion holds,
+	// the same while it holds the same vectors and never again after: EchoFG then keeps the
+	// pair's passes from one picture of the pair to the next (CEchoSynth11::Make's pairKey),
+	// as it does on the motion measured or made one here. 0: pMotion is analysed every picture.
 	bool Make(ID3D11DeviceContext* pContext, float t, int index, ID3D11ShaderResourceView* pMotion, UINT encoding, bool bTime,
-		ID3D11ShaderResourceView* pRaw = nullptr, ID3D11ShaderResourceView* pBackward = nullptr, bool bEchoFG = false);
+		ID3D11ShaderResourceView* pRaw = nullptr, ID3D11ShaderResourceView* pBackward = nullptr, bool bEchoFG = false,
+		uint64_t motionName = 0);
 	Tex2D_t& Made(int index) { return m_madeByVfg[index] ? m_vfgOut[index] : m_made[index]; }
 	Motion LastMotion() const { return m_motion; }
 
@@ -230,6 +234,14 @@ private:
 	bool m_bEdgeAegisHalf = true;
 	bool m_bPairAegis = false;   // and run on the pair measured here
 	uint64_t m_mergedPair = 0;   // the pair the stage's two fields were made one for (Source::Merged)
+	// EchoFG's name for the pair and the motion its pictures stand on (CEchoSynth11::Make's
+	// pairKey): a new one at another pair, whenever a motion is measured or made one here (any:
+	// two of them write the same view), when the caller names its vectors otherwise, and when
+	// the settings change.
+	uint64_t m_synthName = 0;
+	uint64_t m_synthPair = 0;    // the pair it was given for, 0 for none
+	uint64_t m_synthGiven = 0;   // the caller's name for the vectors given, 0 for those made here
+	Motion m_synthMotion = Motion::None;
 	Source m_source = Source::OpticalFlow;
 	CMotionStage::FlowSettings m_pairFlow;
 	UINT m_echoScale = 0;

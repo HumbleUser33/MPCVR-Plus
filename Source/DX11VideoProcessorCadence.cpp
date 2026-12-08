@@ -207,6 +207,7 @@ bool CDX11VideoProcessor::CadenceMake(const float t, const int index, const bool
 	ID3D11ShaderResourceView* pMotion = nullptr;
 	ID3D11ShaderResourceView* pRaw = nullptr;
 	ID3D11ShaderResourceView* pBack = nullptr;
+	uint64_t motionName = 0;
 	const CFrameMaker::Source source = m_FrameMaker.MotionSource();
 	const bool bVfgMakes = !bEchoFG && m_FrameMaker.MakesVfg();
 	if (!bVfgMakes && source != CFrameMaker::Source::EchoStorm && m_bMotionMeasured && m_bMotionForMade
@@ -221,6 +222,14 @@ bool CDX11VideoProcessor::CadenceMake(const float t, const int index, const bool
 			o.width, o.height, m_motionRotation, m_bMotionFlip);
 		if (m_MotionStage.Vectors(m_pDeviceContext, kMotionMade, o)) {
 			pMotion = m_MotionStage.VectorsView(kMotionMade);
+			// Named by the measurement and what is drawn of it: while the name stays, EchoFG keeps
+			// what it analysed of the pair from one picture to the next.
+			if (m_motionId != m_madeMotionFor || !(o == m_madeMotionOutput)) {
+				m_madeMotionFor = m_motionId;
+				m_madeMotionOutput = o;
+				m_madeMotionName++;
+			}
+			motionName = m_madeMotionName;
 		}
 		// Camera + raw: the raw vectors as well, the frame maker making the two one, and
 		// the raw ones the other way for Edge Aegis to check that against.
@@ -234,7 +243,7 @@ bool CDX11VideoProcessor::CadenceMake(const float t, const int index, const bool
 			}
 		}
 	}
-	return m_FrameMaker.Make(m_pDeviceContext, t, index, pMotion, CadenceEncoding(), bTime, pRaw, pBack, bEchoFG);
+	return m_FrameMaker.Make(m_pDeviceContext, t, index, pMotion, CadenceEncoding(), bTime, pRaw, pBack, bEchoFG, motionName);
 }
 
 void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)

@@ -1242,6 +1242,77 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 			}
 		}
 
+		// The pictures of one pair, as the frame generation makes several: EchoFG keeps the pair's
+		// passes from the first to the next (a name for the pair and its motion), and each is the
+		// picture made from nothing, to the byte, grain matching and all. Straight, then through
+		// the frame maker given the vectors in a view of the caller's, as the renderer gives the
+		// stage's, under a name -- the vectors changed in the middle of the pair under a new one,
+		// which must be analysed again: kept under the old name, the picture comes out otherwise.
+		{
+			const float times[4] = { 0.2f, 0.4f, 0.6f, 0.8f };
+			const uint32_t cells = W > 2560 ? 4 : 2;
+			D3D11_TEXTURE2D_DESC md = {};
+			flow.Motion()->GetDesc(&md);
+			md.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+			md.Usage = D3D11_USAGE_DEFAULT;
+			md.CPUAccessFlags = 0;
+			md.MiscFlags = 0;
+			const std::vector<uint8_t> zero((size_t)md.Width * md.Height * 4, 0);
+			const D3D11_SUBRESOURCE_DATA zeroData = { zero.data(), md.Width * 4, 0 };
+			CComPtr<ID3D11Texture2D> slot, still;
+			CComPtr<ID3D11ShaderResourceView> slotView;
+			// (each its own, from its first picture: the grain's seed counts the pictures made)
+			CEchoSynth11 kept, fresh, fresh2, stale;
+			for (CEchoSynth11* s : { &kept, &fresh, &fresh2, &stale }) {
+				s->SetAnalysisScale(cells);
+			}
+			bool bKeep = SUCCEEDED(dev->CreateTexture2D(&md, nullptr, &slot)) && SUCCEEDED(dev->CreateTexture2D(&md, &zeroData, &still))
+				&& SUCCEEDED(dev->CreateShaderResourceView(slot, nullptr, &slotView))
+				&& kept.Init(dev) && kept.Ensure(dev, W, H) && fresh.Init(dev) && fresh.Ensure(dev, W, H)
+				&& fresh2.Init(dev) && fresh2.Ensure(dev, W, H) && stale.Init(dev) && stale.Ensure(dev, W, H);
+			int same = 0, made = 0;
+			for (const float tk : times) {
+				std::vector<uint8_t> k, f;
+				bKeep = bKeep && kept.Make(ctx, texA.pShaderResource, texC.pShaderResource, flow.MotionView(), outUav, tk, 0, 203.0f, 0.6f, 1.0f, 1)
+					&& ReadTexture(dev, ctx, texOut.pTexture, 4, k)
+					&& fresh.Make(ctx, texA.pShaderResource, texC.pShaderResource, flow.MotionView(), outUav, tk, 0, 203.0f, 0.6f, 1.0f)
+					&& ReadTexture(dev, ctx, texOut.pTexture, 4, f);
+				made += bKeep ? 1 : 0;
+				same += bKeep && k == f ? 1 : 0;
+			}
+
+			CStabilizerPasses sp;
+			std::string spError;
+			CFrameMaker maker;
+			bool bStarted = false;
+			const CRect whole(0, 0, W, H);
+			bool bMaker = bKeep && sp.Init(dev, spError) && maker.Take(dev, ctx, texA.pTexture, whole, bStarted)
+				&& maker.Take(dev, ctx, texC.pTexture, whole, bStarted)
+				&& maker.Prepare(dev, ctx, sp.InputLayout(), sp.VertexShader(), sp.SamplerPoint(), sp.SamplerLinear());
+			int sameMaker = 0, madeMaker = 0;
+			bool bStaleDiffers = false;
+			for (int i = 0; i < 4 && bMaker; i++) {
+				// The first two on the measured vectors, named 7; the last two on none, named 8.
+				ctx->CopyResource(slot, i < 2 ? flow.Motion() : still.p);
+				std::vector<uint8_t> k, f, o;
+				bMaker = maker.Make(ctx, times[i], i, slotView, 0, false, nullptr, nullptr, false, i < 2 ? 7 : 8)
+					&& ReadTexture(dev, ctx, maker.Made(i).pTexture, 4, k)
+					&& fresh2.Make(ctx, texA.pShaderResource, texC.pShaderResource, slotView, outUav, times[i], 0, 203.0f, 0.6f, 1.0f)
+					&& ReadTexture(dev, ctx, texOut.pTexture, 4, f)
+					&& stale.Make(ctx, texA.pShaderResource, texC.pShaderResource, slotView, outUav, times[i], 0, 203.0f, 0.6f, 1.0f, 7)
+					&& ReadTexture(dev, ctx, texOut.pTexture, 4, o);
+				madeMaker += bMaker ? 1 : 0;
+				sameMaker += bMaker && k == f ? 1 : 0;
+				bStaleDiffers = bStaleDiffers || (bMaker && i >= 2 && o != f);
+			}
+			Out("  %dx%d, cells of %u, four pictures of one pair, the pair's passes kept: %d of %d the same to the byte as made from nothing;"
+				" through the frame maker, the vectors renamed after two, %d of %d; kept under the old name, the renamed ones %s\n",
+				W, H, cells, same, made, sameMaker, madeMaker, bStaleDiffers ? "come out otherwise" : "come out the same");
+			Check(made == 4 && same == 4, std::format("EchoFG's pictures from the pair's kept passes are those made from nothing at {}x{}", W, H).c_str());
+			Check(madeMaker == 4 && sameMaker == 4, std::format("the frame maker keeps the pair's passes only under the same name at {}x{}", W, H).c_str());
+			Check(bStaleDiffers, std::format("the vectors renamed change the picture, so the check above can fail at {}x{}", W, H).c_str());
+		}
+
 		// What each part costs the GPU: the detector, the copy of the video area, the motion of
 		// both pictures from nothing, the synthesis.
 		CSceneCut cut;
@@ -1260,8 +1331,15 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 			const double synthMs = GpuMs(dev, ctx, 10, [&] {
 				synth.Make(ctx, texA.pShaderResource, texC.pShaderResource, flow.MotionView(), outUav, t, 0, 203.0f, 0.6f, 1.0f);
 			});
+			// The pictures after the first of a pair: the warming up leaves the pair's passes, which
+			// every timed one keeps.
+			const double keptMs = GpuMs(dev, ctx, 10, [&] {
+				synth.Make(ctx, texA.pShaderResource, texC.pShaderResource, flow.MotionView(), outUav, t, 0, 203.0f, 0.6f, 1.0f, 1);
+			});
+			synth.Forget();
 			Out("  GPU, %dx%d: every picture, the copy %.3f ms and the detector %.3f ms; a made picture, the motion %.2f ms and the synthesis %.2f ms\n",
 				W, H, copyMs, cutMs, flowMs, synthMs);
+			Out("  GPU, %dx%d: a picture after the first of its pair, the pair's passes kept, %.2f ms of synthesis\n", W, H, keptMs);
 		}
 		Check(bCost, "the costs measured");
 	}

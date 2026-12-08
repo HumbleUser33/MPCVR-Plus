@@ -84,6 +84,7 @@ void CEchoSynth11::ReleaseBuffers()
 		m_pBuf[b].Release();
 	}
 	m_w = m_h = m_aw = m_ah = 0;
+	m_pairKey = 0;
 }
 
 void CEchoSynth11::Release()
@@ -139,7 +140,7 @@ bool CEchoSynth11::Ensure(ID3D11Device* pDevice, const uint32_t w, const uint32_
 
 bool CEchoSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pBefore, ID3D11ShaderResourceView* pNow,
 	ID3D11ShaderResourceView* pMotion, ID3D11UnorderedAccessView* pOut, const float t,
-	const uint32_t encoding, const float whiteNits, const float soften, const float grain)
+	const uint32_t encoding, const float whiteNits, const float soften, const float grain, const uint64_t pairKey)
 {
 	if (!IsReady() || !m_pBuf[0] || !pContext || !pBefore || !pNow || !pMotion || !pOut) {
 		return false;
@@ -161,12 +162,13 @@ bool CEchoSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView*
 
 	const UINT gx = (m_aw + 7) / 8, gy = (m_ah + 7) / 8, fx = (m_w + 7) / 8, fy = (m_h + 7) / 8;
 	const bool bGrain = grain > 0.001f && encoding == 0u;
+	const float white = whiteNits > 0.0f ? whiteNits : 80.0f;
 	++m_seed;
 	float now = 0.5f;   // the pair's passes run at the middle, as CEchoSynth's
 	// Direct3D 11 orders a dispatch after the one before that wrote the same views: every
 	// pass reads what the one before wrote without a barrier of its own.
 	auto pass = [&](Entry e, uint32_t mode, uint32_t phase, float k, bool bFull = false) {
-		const Constants c = { m_aw, m_ah, m_w, m_h, mode, phase, now, k, encoding, whiteNits > 0.0f ? whiteNits : 80.0f, m_scale,
+		const Constants c = { m_aw, m_ah, m_w, m_h, mode, phase, now, k, encoding, white, m_scale,
 			std::clamp(soften, 0.0f, 1.0f), 0.0f, bGrain ? std::clamp(grain, 0.0f, 1.0f) : 0.0f, m_seed };
 		D3D11_MAPPED_SUBRESOURCE mapped = {};
 		if (FAILED(pContext->Map(m_pConstants, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
@@ -185,17 +187,34 @@ bool CEchoSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView*
 		return true;
 	};
 	bool bOk = true;
-	// Once for the pair: the errors and the vectors onto a's cells.
-	if (bGrain) {
-		bOk = bOk && pass(GrainStat, 0, 0, 0.0f);
+	// Once for the pair: the errors and the vectors onto a's cells -- and not again for the
+	// next picture of the same pair, motion, encoding, white and grain. What they leave (bB,
+	// bB2, bK2, bV2 and bG) no pass for a picture writes, and none of them reads the time or
+	// the seed: the picture made from them is the one made from nothing, to the bit.
+	const bool bKept = pairKey && pairKey == m_pairKey && pBefore == m_pairBefore && pNow == m_pairNow && pMotion == m_pairMotion
+		&& encoding == m_pairEncoding && white == m_pairWhite && bGrain == m_bPairGrain;
+	if (!bKept) {
+		m_pairKey = 0;
+		if (bGrain) {
+			bOk = bOk && pass(GrainStat, 0, 0, 0.0f);
+		}
+		bOk = bOk && pass(Clear, 0, 0, 0.0f);
+		bOk = bOk && pass(Err0, 0, 0, 0.0f);
+		bOk = bOk && pass(Box5, 0, 0, 0.0f);
+		bOk = bOk && pass(Splat, 1, 0, 1.0f);
+		bOk = bOk && pass(Splat, 1, 1, 1.0f);
+		bOk = bOk && pass(ErrA, 0, 0, 0.0f);
+		bOk = bOk && pass(Box5, 1, 0, 0.0f);
+		if (bOk) {
+			m_pairKey = pairKey;
+			m_pairBefore = pBefore;
+			m_pairNow = pNow;
+			m_pairMotion = pMotion;
+			m_pairEncoding = encoding;
+			m_pairWhite = white;
+			m_bPairGrain = bGrain;
+		}
 	}
-	bOk = bOk && pass(Clear, 0, 0, 0.0f);
-	bOk = bOk && pass(Err0, 0, 0, 0.0f);
-	bOk = bOk && pass(Box5, 0, 0, 0.0f);
-	bOk = bOk && pass(Splat, 1, 0, 1.0f);
-	bOk = bOk && pass(Splat, 1, 1, 1.0f);
-	bOk = bOk && pass(ErrA, 0, 0, 0.0f);
-	bOk = bOk && pass(Box5, 1, 0, 0.0f);
 	// Then the frame made, at its own time.
 	now = std::clamp(t, 0.0f, 1.0f);
 	bOk = bOk && pass(Clear, 1, 0, 0.0f);
@@ -207,6 +226,9 @@ bool CEchoSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView*
 	bOk = bOk && pass(Hyp2, 0, 0, 0.0f);
 	bOk = bOk && pass(Holes, 0, 0, 0.0f);
 	bOk = bOk && pass(Synth, 0, 0, 0.0f, true);
+	if (!bOk) {
+		m_pairKey = 0;
+	}
 
 	ID3D11ShaderResourceView* noSrv[4] = {};
 	ID3D11UnorderedAccessView* noUav[kBuffers + 1] = {};

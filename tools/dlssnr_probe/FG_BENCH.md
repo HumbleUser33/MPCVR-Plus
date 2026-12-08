@@ -493,8 +493,55 @@ OccFG stays on the bench, and the filter does not build it.
 **What the kept passes are worth** (OccFG f0, EchoFG's picture, x4). The passes that depend on the
 pair alone are made once for its three pictures. That gives **0.68 ms a picture where EchoFG takes
 0.84**. By these two numbers and the 0.87 of x2, a picture after the first of its pair costs about
-0.59 ms instead of 0.87. EchoFG itself
-was left as it is.
+0.59 ms instead of 0.87. EchoFG keeps them since: the next section.
+
+### EchoFG keeps the pair's passes (`--tfggen --fggens echo,echofresh`, 8 December 2026)
+
+EchoFG's passes are of two kinds:
+
+- **the pair's**: the grain's floor (with grain matching on), the match errors, the vectors splatted
+  onto the picture before and their errors. They depend on the two pictures and the motion alone.
+- **the picture's**: the splats to its time, the two hypotheses, the holes, the drawing. They depend
+  on its time as well.
+
+The pair's passes leave five buffers that no pass of a picture writes, and they read neither the
+time nor the grain's seed. So the filter runs them for the first picture of a pair and keeps them
+for the next. `CEchoSynth11::Make` takes a `pairKey` for this, and the frame maker gives it one. The
+key is new at every pair, at every motion measured or made one, and whenever the stage's vectors
+change.
+
+**The checks.** Every run below passes them:
+
+- `echo` makes every picture as the filter now does, and a twin makes each from nothing. The two
+  pictures are the same to the byte: 144 of 144 at x4, among them the 96 that come after the first
+  of their pair.
+- `echofresh` makes them all from nothing, as EchoFG did before. Its PSNR is the same as `echo`'s
+  to the last digit, in every column.
+- `--tcadencemade` makes four pictures of one pair, straight and through the frame maker. Halfway
+  through, the vectors change under a new name. Every picture is the one made from nothing, and
+  kept under the old name the changed ones come out otherwise: the check can fail.
+
+**The GPU a picture.** The film is taken one picture in four, so three are made a pair. The motion is
+Optical Flow raw, on the RTX 4060:
+
+| | The first of a pair | Each after it | Every pass (before) |
+|---|---|---|---|
+| 1080p SDR, grain matching (the filter's) | 1.20 ms | 0.54 ms | 1.20 ms |
+| 1080p SDR, no grain matching | 0.85 ms | 0.53 ms | 0.84 ms |
+| 1080p HDR (no grain matching) | 1.60 ms | 1.17 ms | 1.50 ms |
+| 4K SDR, grain matching, cells of 4 | 3.51 ms | 1.53 ms | 3.40 ms |
+| 4K HDR, cells of 4 | 4.79 ms | 3.73 ms | 4.74 ms |
+
+- **The grain's floor is a pair pass, and the costliest one.** So an SDR picture after the first
+  takes less than half of what the first does.
+- **At x2, with one picture a pair, nothing changes:** 1.20 ms against 1.19.
+- **The sources make no difference** (x4, 1080p, grain matching). EchoStorm gives 0.79 against
+  1.20, EchoStorm with Edge Aegis 0.77 against 1.18, and Camera + raw 0.77 against 1.19. These are
+  the means of the three pictures.
+- **Where it counts.** At 24 fps on 60Hz the frame generation makes two pictures a pair; at 120Hz it
+  makes four or five.
+- **The renderer still times the first picture of a pair**, and counts that time for each picture:
+  its schedule plans the later ones at the first one's cost.
 
 ## 3. What each needs, and what may be shipped
 

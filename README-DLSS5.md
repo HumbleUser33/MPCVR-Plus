@@ -3119,6 +3119,22 @@ every 41.7 ms: the high model cannot, on this card, at any size a film is shown 
 film at a quarter of its rate, the pictures at 1/4, 2/4 and 3/4 between two, it makes 35.61, 34.36 and
 35.84 dB against the medium's 35.50, 34.29 and 35.80: 0.04 to 0.11 dB for seven times the cost.
 
+**EchoFG's pictures after a pair's first cost less than the first.** EchoFG analyses part of the
+work from the pair alone: the match errors, the vectors carried onto the picture before, and the
+floor its grain matching measures. It does this for the first picture made between two drawn ones
+and keeps it for the others. The frame generation makes two pictures a pair at 24 fps on 60Hz, and
+four or five at 120Hz. On the RTX 4060 (`--tfggen`, three pictures a pair):
+
+- on an SDR picture, with its grain matching, a picture after the first costs 0.54 ms of GPU at
+  1080p against 1.20 for the first, and 1.53 ms at 4K against 3.51;
+- on an HDR picture, which has no grain matching, it costs 1.17 ms against 1.60 at 1080p, and 3.73
+  against 4.79 at 4K.
+
+Each is the picture made from nothing, to the byte. `--tfggen` makes every picture both ways, and
+`--tcadencemade` makes four pictures of one pair through the frame maker. The renderer times the
+first picture of a pair and counts that time for each, so the later ones finish sooner than it
+plans.
+
 The first picture is made as the model is loaded, on the thread that loads it, and shown to nobody:
 made by the render thread for the film, it left that thread and the GPU late for the pictures after
 it, and for want of a time of its own VFG's was guessed at 26 to 35 ms. What the statistics give is
@@ -4132,8 +4148,10 @@ dlssnr_harness.exe --tcadencecut <film>   the cadence slips' own cut detector ov
                                   beside ffmpeg's scene score (--cutfrom, --cutfor; --hdr: as PQ)
 dlssnr_harness.exe --tcadencemade the picture made for a slip: EchoStorm's own synthesis and the
                                   filter's Direct3D 11 port on the same pair, to the byte, in cells
-                                  of 2 and of 4 (with EchoStorm's code in external\framegen\echostorm),
-                                  and what each part costs
+                                  of 2 and of 4 (with EchoStorm's code in external\framegen\echostorm);
+                                  four pictures of one pair from the pair's passes kept, against the
+                                  same made from nothing, to the byte, straight and through the frame
+                                  maker; and what each part costs
 dlssnr_harness.exe --techoperf    EchoFG on the GPU pass by pass, the port against EchoStorm's own
                                   Direct3D 12 code run in turn with it, and the other ways it can be
                                   run (cells of 1, 2, 4; the motion at a quarter and at the full size),

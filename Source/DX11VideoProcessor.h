@@ -444,6 +444,11 @@ private:
 	uint64_t m_cutCounter = 0;          // names for every picture tested for a cut, the stage's or the slips'
 	int  m_motionRotation = 0;          // what still turns and flips the stage's picture on the way to the screen
 	bool m_bMotionFlip = false;
+	// The name EchoFG's vectors from the stage are given under (CFrameMaker::Make's motionName):
+	// a new one whenever the stage's measurement, or what is drawn of it for EchoFG, changes.
+	uint64_t m_madeMotionFor = 0;
+	CMotionStage::Output m_madeMotionOutput;
+	uint64_t m_madeMotionName = 0;
 	// Where the consumer about to read the motion lies in the stage's picture: DLSS 5 NR
 	// after the resizing and the Picture cleaner after it are on the screen's side of it.
 	CMotionStage::Place m_motionPlaceNR;

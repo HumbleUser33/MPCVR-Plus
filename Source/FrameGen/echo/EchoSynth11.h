@@ -14,6 +14,13 @@
 // are left out: a slip makes one picture every few seconds, and a count of marks wants
 // every pair. Its grain matching, which needs no history, is kept for SDR pictures.
 //
+// The passes that depend on the pair alone -- its errors, the vectors onto a's cells, the
+// grain's floor -- are kept from one picture made to the next of the same pair, where the
+// caller names the pair (Make's pairKey): the passes for each picture never write what they
+// leave, so a picture made from them is the one made from nothing, to the bit. The frame
+// generation makes one to nine pictures a pair; what each after the first saves is in
+// tools/dlssnr_probe/FG_BENCH.md.
+//
 // The shaders bind fourteen UAVs, which takes feature level 11_1; Init says no below it.
 
 #pragma once
@@ -43,10 +50,16 @@ public:
 	// pBefore, pNow: any format a shader reads as colour, w x h; pMotion: RG16F pixel
 	// vectors from pNow to pBefore (CEchoFlow::Motion); pOut: a w x h texture that takes
 	// typed stores. encoding, whiteNits: 0 SDR, 2 HDR10, and the SDR white an HDR frame is
-	// compared under; soften and grain as OwnSynth::Record.
+	// compared under; soften and grain as OwnSynth::Record. pairKey: a name the caller gives
+	// the two pictures and their motion together, the same for every picture made of them and
+	// never again once any of them changes, what they are or what the views hold; the pair's
+	// passes are then run for its first picture only (as long as the three views, the encoding,
+	// the white and whether there is grain stay the same too). 0: every pass, every picture.
 	bool Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pBefore, ID3D11ShaderResourceView* pNow,
 		ID3D11ShaderResourceView* pMotion, ID3D11UnorderedAccessView* pOut, float t,
-		uint32_t encoding, float whiteNits, float soften, float grain);
+		uint32_t encoding, float whiteNits, float soften, float grain, uint64_t pairKey = 0);
+	// The pair's passes are run again at the next Make, whatever its key.
+	void Forget() { m_pairKey = 0; }
 
 	const std::wstring& Status() const { return m_status; }
 
@@ -68,5 +81,13 @@ private:
 	uint32_t m_seed = 0;
 	uint32_t m_wantScale = 2, m_scale = 2;   // the analysis cells: 2 x 2 pixels unless asked otherwise
 	uint32_t m_w = 0, m_h = 0, m_aw = 0, m_ah = 0;
+	// what the pair's passes were last run for
+	uint64_t m_pairKey = 0;
+	ID3D11ShaderResourceView* m_pairBefore = nullptr;
+	ID3D11ShaderResourceView* m_pairNow = nullptr;
+	ID3D11ShaderResourceView* m_pairMotion = nullptr;
+	uint32_t m_pairEncoding = 0;
+	float m_pairWhite = 0;
+	bool m_bPairGrain = false;
 	std::wstring m_status;
 };

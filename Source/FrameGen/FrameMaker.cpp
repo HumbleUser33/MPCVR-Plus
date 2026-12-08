@@ -112,6 +112,7 @@ void CFrameMaker::SetEdgeAegis(const bool bOn, const bool bHalf)
 	m_bEdgeAegisHalf = bHalf;
 	m_measuredPair = 0;   // measured again at the next pair
 	m_pairMotion = Motion::None;
+	m_synthPair = 0;
 	ForgetMotionTimes();
 }
 
@@ -141,6 +142,7 @@ void CFrameMaker::SetMotion(const Source source, const CMotionStage::FlowSetting
 	m_measuredPair = 0;
 	m_mergedPair = 0;
 	m_pairMotion = Motion::None;
+	m_synthPair = 0;
 	ForgetMotionTimes();
 }
 
@@ -317,6 +319,7 @@ void CFrameMaker::Reset()
 	m_bHaveBefore = false;
 	m_measuredPair = 0;
 	m_mergedPair = 0;
+	m_synthPair = 0;
 	m_EchoFlow.Forget();
 	m_EchoBack.Forget();
 	m_PairFlow.Reset();
@@ -501,7 +504,8 @@ bool CFrameMaker::MeasurePair(ID3D11DeviceContext* pContext, const UINT encoding
 }
 
 bool CFrameMaker::Make(ID3D11DeviceContext* pContext, const float t, const int index, ID3D11ShaderResourceView* pMotion,
-	const UINT encoding, bool bTime, ID3D11ShaderResourceView* pRaw, ID3D11ShaderResourceView* pBackward, const bool bEchoFG)
+	const UINT encoding, bool bTime, ID3D11ShaderResourceView* pRaw, ID3D11ShaderResourceView* pBackward, const bool bEchoFG,
+	const uint64_t motionName)
 {
 	if (!m_bReady || !HavePair() || index < 0 || index >= kMaxMade) {
 		return false;
@@ -560,8 +564,19 @@ bool CFrameMaker::Make(ID3D11DeviceContext* pContext, const float t, const int i
 	if (bTime) {
 		pContext->End(m_pTimingPair);
 	}
+	// What EchoFG may keep of the pair from one picture to the next: the same pair, nothing
+	// measured or made here since (two motions here write the same view), the same motion, the
+	// caller's vectors named the same. Vectors given without a name are analysed every picture.
+	const uint64_t given = m_motion == Motion::Stage ? motionName : 0;
+	if (bMeasured || m_synthPair != m_pair || m_synthMotion != m_motion || m_synthGiven != given) {
+		m_synthName++;
+		m_synthPair = m_pair;
+		m_synthMotion = m_motion;
+		m_synthGiven = given;
+	}
+	const uint64_t pairKey = (m_motion == Motion::Stage && !motionName) ? 0 : m_synthName;
 	const bool bMade = motion && m_Synth.Make(pContext, Before(), Last(), motion, m_madeUav[index], t,
-		encoding, kWhiteNits, kSoften, encoding == 0 ? kGrain : 0.0f);
+		encoding, kWhiteNits, kSoften, encoding == 0 ? kGrain : 0.0f, pairKey);
 	if (bTime) {
 		pContext->End(m_pTiming[2]);
 		pContext->End(m_pTiming[0]);

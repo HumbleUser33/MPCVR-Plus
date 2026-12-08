@@ -1186,12 +1186,14 @@ int wmain(int argc, wchar_t** argv)
 	int fgSave = 0;                                 // --fgsave N: the pictures made for the first N pairs, as BMP
 	int fgAt = 0;                                   // --fgat 1080: with --fgsize 2160, made at 1080p and enlarged
 	int fgMotionAt = 0;                             // --fgmotionat 1080: with --fgsize 2160, the motion at 1080p, scaled up
-	temporal::FgGenOptions fgOptions;               // --fggrain 1|2, --fgfiltercells, and OccFG's rules:
+	temporal::FgGenOptions fgOptions;               // --fggrain 1|2, --fgfiltercells, --fgechograin 1, and OccFG's rules:
 	std::wstring occModes = L"7", occTau, occKappa, occRamp, occCap;   // --fgoccmodes, --fgocctau, --fgocckappa, --fgoccramp, --fgocccap: lists, a row for each of their combinations
 	fgOptions.bFilterCells = hasArg(L"--fgfiltercells");
 	for (int i = 1; i + 1 < argc; i++) {
 		if (!wcscmp(argv[i], L"--fggrain")) {
 			fgOptions.grain = std::clamp(_wtoi(argv[i + 1]), 0, 2);
+		} else if (!wcscmp(argv[i], L"--fgechograin")) {
+			fgOptions.echoGrain = std::clamp((float)_wtof(argv[i + 1]), 0.0f, 1.0f);
 		} else if (!wcscmp(argv[i], L"--fgoccmodes")) {
 			occModes = argv[i + 1];
 		} else if (!wcscmp(argv[i], L"--fgocctau")) {
