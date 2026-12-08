@@ -46,6 +46,11 @@
 // - vfg: NVIDIA Video Frame Generation (VFX SDK 1.3.0, the nvidia-vfx wheel's runtime in
 //   external\nvidia-vfx\wheel\nvvfx\libs), its own motion, through the CUDA driver API:
 //   the two pictures copied into device memory, the one made copied back out;
+// - rife, rifelite, rife426: RIFE 4.25, 4.25 lite and 4.26 (Practical-RIFE, MIT), a learned
+//   interpolator, its own motion, through ONNX Runtime with DirectML (only when asked for, and
+//   only where the tools were built with ONNX Runtime): the models vs-mlrt converts, in
+//   models\rife (not in git); the pictures through the CPU, and with gpu after the name
+//   (rifegpu...) kept on the GPU, for the network's own time;
 // - blend: the two pictures mixed by where the made one lies, what a generator that finds
 //   no motion makes.
 
@@ -1823,6 +1828,326 @@ private:
 };
 #endif
 
+#ifdef HAVE_ONNXRUNTIME
+// RIFE (Practical-RIFE, MIT), a learned interpolator, to measure ours against: it finds its own
+// motion in the two pictures and draws the picture between with a network. The models are the
+// ones vs-mlrt converts to ONNX (AmusementClub/vs-mlrt, its external-models release, the rife
+// folder: models\rife\rife_v4.25.onnx and the like, not in git). Their one input is eleven
+// planes, in this order:
+// - the picture before and the picture now, in RGB from 0 to 1 (the PQ codes over 1023 in HDR);
+// - the instant, from 0 at the picture before to 1 at the picture now;
+// - the grid the network samples with: x and y from -1 to 1 across the picture, then the step
+//   between two pixels, 2 / (width - 1) and 2 / (height - 1).
+// The size has to be a multiple of 32 (64 for 4.26, 128 for 4.25 lite): the pictures are carried
+// to it by repeating their last row and column, and the picture made is cropped back.
+// Two ways to run it, which give the same pictures (every column of the bench the same to the
+// last digit):
+// - through the CPU, with ONNX Runtime's DirectML on the first adapter: the time is the run's as
+//   the CPU sees it, the pair's upload and the picture's read back included;
+// - on the GPU (bGpu): DirectML on a Direct3D 12 device of the harness's own, the input and the
+//   output in its buffers. The time is the GPU's between a mark before the network and one after
+//   it, over three runs one after the other, so that the GPU's wait for the CPU to record the
+//   first counts a third. The note gives a run's time on the CPU as well.
+class CFgRife : public IFgGenerator
+{
+public:
+	CFgRife(const wchar_t* model, const char* name, int multiple, bool bGpu)
+		: m_model(model), m_name(std::string(name) + (bGpu ? ", on the GPU" : "")), m_multiple(multiple), m_bGpu(bGpu) {}
+	~CFgRife() override { ReleaseGpu(); }
+	const char* Name() const override { return m_name.c_str(); }
+	std::string Note() const override
+	{
+		return m_bGpu && m_runs ? m_note + std::format(", a run {:.2f} ms on the CPU", m_cpuMs / m_runs) : m_note;
+	}
+
+	bool Make(ID3D11Device*, ID3D11DeviceContext*, const FgPair& p, float t, int, int, std::vector<uint8_t>& out, double& ms, std::string& error) override
+	{
+		if (!m_session && !Start(error)) {
+			return false;
+		}
+		const int W = p.W, H = p.H;
+		const int Wp = (W + m_multiple - 1) / m_multiple * m_multiple, Hp = (H + m_multiple - 1) / m_multiple * m_multiple;
+		const size_t plane = (size_t)Wp * Hp;
+		const int64_t inShape[4] = { 1, 11, Hp, Wp }, outShape[4] = { 1, 3, Hp, Wp };
+		bool bFirst = false;
+		if (Wp != m_Wp || Hp != m_Hp) {
+			// the grid and its steps, the same for every pair of a size
+			m_input.assign(11 * plane, 0.0f);
+			float* gx = &m_input[7 * plane];
+			float* gy = &m_input[8 * plane];
+			for (int y = 0; y < Hp; y++) {
+				for (int x = 0; x < Wp; x++) {
+					gx[(size_t)y * Wp + x] = 2.0f * x / (Wp - 1) - 1.0f;
+					gy[(size_t)y * Wp + x] = 2.0f * y / (Hp - 1) - 1.0f;
+				}
+			}
+			std::fill(&m_input[9 * plane], &m_input[10 * plane], 2.0f / (Wp - 1));
+			std::fill(&m_input[10 * plane], &m_input[11 * plane], 2.0f / (Hp - 1));
+			m_Wp = Wp;
+			m_Hp = Hp;
+			m_lastBefore = m_lastNow = nullptr;
+			m_note = std::format("{}x{} given to the network as {}x{}", W, H, Wp, Hp);
+			bFirst = true;
+			if (m_bGpu && !SizeGpu(inShape, outShape, error)) {
+				return false;
+			}
+		}
+		if (p.before != m_lastBefore) {
+			Fill(*p.before, W, H, p.bHdr, 0);
+			m_lastBefore = p.before;
+		}
+		if (p.now != m_lastNow) {
+			Fill(*p.now, W, H, p.bHdr, 3);
+			m_lastNow = p.now;
+		}
+		std::fill(&m_input[6 * plane], &m_input[7 * plane], t);
+
+		const float* data = nullptr;
+		std::vector<Ort::Value> outputs;
+		try {
+			if (m_bGpu) {
+				if (!RunGpu(bFirst, ms, error)) {
+					return false;
+				}
+				data = m_result.data();
+			} else {
+				const char* inputNames[] = { "input" };
+				const char* outputNames[] = { "output" };
+				auto memory = Ort::MemoryInfo::CreateCpu(OrtDeviceAllocator, OrtMemTypeCPU);
+				Ort::Value tensor = Ort::Value::CreateTensor<float>(memory, m_input.data(), m_input.size(), inShape, 4);
+				if (bFirst) {
+					// the first run at a size builds the kernels: not the one timed
+					m_session->Run(Ort::RunOptions{ nullptr }, inputNames, &tensor, 1, outputNames, 1);
+				}
+				LARGE_INTEGER qpf = {}, c0 = {}, c1 = {};
+				QueryPerformanceFrequency(&qpf);
+				QueryPerformanceCounter(&c0);
+				outputs = m_session->Run(Ort::RunOptions{ nullptr }, inputNames, &tensor, 1, outputNames, 1);
+				QueryPerformanceCounter(&c1);
+				ms = double(c1.QuadPart - c0.QuadPart) * 1000.0 / qpf.QuadPart;
+				const auto dims = outputs[0].GetTensorTypeAndShapeInfo().GetShape();
+				if (dims.size() != 4 || dims[1] != 3 || dims[2] != Hp || dims[3] != Wp) {
+					error = "RIFE: an output of another shape than 1x3x" + std::to_string(Hp) + "x" + std::to_string(Wp);
+					return false;
+				}
+				data = outputs[0].GetTensorData<float>();
+			}
+		}
+		catch (const Ort::Exception& e) {
+			error = std::string("RIFE: ") + e.what();
+			return false;
+		}
+		out.resize(4 * (size_t)W * H);
+		for (int y = 0; y < H; y++) {
+			for (int x = 0; x < W; x++) {
+				const size_t i = (size_t)y * Wp + x, o = (size_t)y * W + x;
+				const float r = std::clamp(data[i], 0.0f, 1.0f), g = std::clamp(data[plane + i], 0.0f, 1.0f), b = std::clamp(data[2 * plane + i], 0.0f, 1.0f);
+				if (p.bHdr) {
+					const uint32_t v = (3u << 30) | (uint32_t)std::lround(r * 1023.0f) | ((uint32_t)std::lround(g * 1023.0f) << 10) | ((uint32_t)std::lround(b * 1023.0f) << 20);
+					memcpy(&out[4 * o], &v, 4);
+				} else {
+					out[4 * o + 0] = (uint8_t)std::lround(b * 255.0f);
+					out[4 * o + 1] = (uint8_t)std::lround(g * 255.0f);
+					out[4 * o + 2] = (uint8_t)std::lround(r * 255.0f);
+					out[4 * o + 3] = 255;
+				}
+			}
+		}
+		return true;
+	}
+
+private:
+	bool Start(std::string& error)
+	{
+		try {
+			static Ort::Env env(ORT_LOGGING_LEVEL_ERROR, "mpcvr-fg");
+			Ort::SessionOptions options;
+			// DirectML wants the memory pattern planner off and one stream (as EfRLFN's session)
+			options.DisableMemPattern();
+			options.SetExecutionMode(ORT_SEQUENTIAL);
+			if (m_bGpu) {
+				if (!m_d3d.Init(error)) {
+					return false;
+				}
+				// DirectML's own device on the harness's Direct3D 12 one, the DLL ONNX Runtime loads
+				typedef HRESULT(WINAPI* CreateFn)(ID3D12Device*, DML_CREATE_DEVICE_FLAGS, REFIID, void**);
+				const HMODULE dml = LoadLibraryW(L"DirectML.dll");
+				const CreateFn create = dml ? reinterpret_cast<CreateFn>(GetProcAddress(dml, "DMLCreateDevice")) : nullptr;
+				if (!create || FAILED(create(m_d3d.dev, DML_CREATE_DEVICE_FLAG_NONE, IID_PPV_ARGS(&m_dml)))) {
+					error = "RIFE: DirectML's device on Direct3D 12";
+					return false;
+				}
+				Ort::ThrowOnError(Ort::GetApi().GetExecutionProviderApi("DML", ORT_API_VERSION, reinterpret_cast<const void**>(&m_dmlApi)));
+				Ort::ThrowOnError(m_dmlApi->SessionOptionsAppendExecutionProvider_DML1(options, m_dml, m_d3d.queue));
+			} else {
+				Ort::ThrowOnError(OrtSessionOptionsAppendExecutionProvider_DML(options, 0));
+			}
+			m_session = std::make_unique<Ort::Session>(env, m_model.c_str(), options);
+		}
+		catch (const Ort::Exception& e) {
+			error = "RIFE: " + std::string(e.what());
+			return false;
+		}
+		return true;
+	}
+
+	void ReleaseGpu()
+	{
+		m_binding.reset();
+		m_inValue.reset();
+		m_outValue.reset();
+		if (m_dmlApi) {
+			if (m_inAlloc) {
+				m_dmlApi->FreeGPUAllocation(m_inAlloc);
+			}
+			if (m_outAlloc) {
+				m_dmlApi->FreeGPUAllocation(m_outAlloc);
+			}
+		}
+		m_inAlloc = m_outAlloc = nullptr;
+		m_inBuf.Release();
+		m_outBuf.Release();
+		m_upload.Release();
+		m_readback.Release();
+	}
+
+	// the input and the output in Direct3D 12 buffers DirectML works in, bound to the session
+	bool SizeGpu(const int64_t* inShape, const int64_t* outShape, std::string& error)
+	{
+		ReleaseGpu();
+		const UINT64 inBytes = 4ull * inShape[1] * inShape[2] * inShape[3], outBytes = 4ull * outShape[1] * outShape[2] * outShape[3];
+		m_inBuf = m_d3d.Buffer(inBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+		m_outBuf = m_d3d.Buffer(outBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+		m_upload = m_d3d.Buffer(inBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
+		m_readback = m_d3d.Buffer(outBytes, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
+		if (!m_inBuf || !m_outBuf || !m_upload || !m_readback) {
+			error = "RIFE: the Direct3D 12 buffers";
+			return false;
+		}
+		try {
+			Ort::ThrowOnError(m_dmlApi->CreateGPUAllocationFromD3DResource(m_inBuf, &m_inAlloc));
+			Ort::ThrowOnError(m_dmlApi->CreateGPUAllocationFromD3DResource(m_outBuf, &m_outAlloc));
+			Ort::MemoryInfo memory("DML", OrtDeviceAllocator, 0, OrtMemTypeDefault);
+			m_inValue = std::make_unique<Ort::Value>(Ort::Value::CreateTensor(memory, m_inAlloc, (size_t)inBytes, inShape, 4, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT));
+			m_outValue = std::make_unique<Ort::Value>(Ort::Value::CreateTensor(memory, m_outAlloc, (size_t)outBytes, outShape, 4, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT));
+			m_binding = std::make_unique<Ort::IoBinding>(*m_session);
+			m_binding->BindInput("input", *m_inValue);
+			m_binding->BindOutput("output", *m_outValue);
+		}
+		catch (const Ort::Exception& e) {
+			error = "RIFE: " + std::string(e.what());
+			return false;
+		}
+		m_inBytes = inBytes;
+		m_outBytes = outBytes;
+		return true;
+	}
+
+	bool RunGpu(bool bFirst, double& ms, std::string& error)
+	{
+		if (bFirst) {
+			// the first run at a size builds the kernels: not one timed
+			m_session->Run(Ort::RunOptions{ nullptr }, *m_binding);
+			m_binding->SynchronizeOutputs();
+		}
+		uint8_t* up = nullptr;
+		if (FAILED(m_upload->Map(0, nullptr, reinterpret_cast<void**>(&up)))) {
+			error = "RIFE: the upload buffer";
+			return false;
+		}
+		memcpy(up, m_input.data(), (size_t)m_inBytes);
+		m_upload->Unmap(0, nullptr);
+		m_d3d.Start();
+		m_d3d.Barrier(m_inBuf, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
+		m_d3d.list->CopyBufferRegion(m_inBuf, 0, m_upload, 0, m_inBytes);
+		m_d3d.Barrier(m_inBuf, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON);
+		m_d3d.Mark(0);
+		if (!m_d3d.Finish(nullptr, error)) {
+			return false;
+		}
+		LARGE_INTEGER qpf = {}, c0 = {}, c1 = {};
+		QueryPerformanceFrequency(&qpf);
+		constexpr int kRuns = 3;
+		for (int r = 0; r < kRuns; r++) {
+			QueryPerformanceCounter(&c0);
+			m_session->Run(Ort::RunOptions{ nullptr }, *m_binding);
+			QueryPerformanceCounter(&c1);
+			m_cpuMs += double(c1.QuadPart - c0.QuadPart) * 1000.0 / qpf.QuadPart;
+			m_runs++;
+		}
+		m_d3d.Start();
+		m_d3d.Mark(1);
+		m_d3d.Barrier(m_outBuf, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_SOURCE);
+		m_d3d.list->CopyBufferRegion(m_readback, 0, m_outBuf, 0, m_outBytes);
+		m_d3d.Barrier(m_outBuf, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COMMON);
+		double gpu = 0;
+		if (!m_d3d.Finish(&gpu, error)) {
+			return false;
+		}
+		m_binding->SynchronizeOutputs();
+		ms = gpu / kRuns;
+		const float* p = nullptr;
+		if (FAILED(m_readback->Map(0, nullptr, (void**)&p))) {
+			error = "RIFE: the read back buffer";
+			return false;
+		}
+		m_result.assign(p, p + m_outBytes / 4);
+		m_readback->Unmap(0, nullptr);
+		return true;
+	}
+
+	// a picture's three planes into the input from plane c0, carried to the network's size by its
+	// last row and column
+	void Fill(const std::vector<uint8_t>& pic, int W, int H, bool bHdr, int c0)
+	{
+		const size_t plane = (size_t)m_Wp * m_Hp;
+		float* r = &m_input[c0 * plane];
+		float* g = &m_input[(c0 + 1) * plane];
+		float* b = &m_input[(c0 + 2) * plane];
+		for (int y = 0; y < m_Hp; y++) {
+			const int sy = std::min(y, H - 1);
+			for (int x = 0; x < m_Wp; x++) {
+				const size_t s = 4 * ((size_t)sy * W + std::min(x, W - 1)), i = (size_t)y * m_Wp + x;
+				if (bHdr) {
+					uint32_t v;
+					memcpy(&v, &pic[s], 4);
+					r[i] = (v & 1023) / 1023.0f;
+					g[i] = ((v >> 10) & 1023) / 1023.0f;
+					b[i] = ((v >> 20) & 1023) / 1023.0f;
+				} else {
+					r[i] = pic[s + 2] / 255.0f;
+					g[i] = pic[s + 1] / 255.0f;
+					b[i] = pic[s] / 255.0f;
+				}
+			}
+		}
+	}
+
+	std::wstring m_model;
+	std::string m_name, m_note;
+	int m_multiple = 32;
+	bool m_bGpu = false;
+	std::unique_ptr<Ort::Session> m_session;
+	std::vector<float> m_input;
+	int m_Wp = 0, m_Hp = 0;
+	const std::vector<uint8_t>* m_lastBefore = nullptr;
+	const std::vector<uint8_t>* m_lastNow = nullptr;
+	// bGpu
+	CFgD3D12 m_d3d;
+	CComPtr<IDMLDevice> m_dml;
+	const OrtDmlApi* m_dmlApi = nullptr;
+	CComPtr<ID3D12Resource> m_inBuf, m_outBuf, m_upload, m_readback;
+	void* m_inAlloc = nullptr;
+	void* m_outAlloc = nullptr;
+	std::unique_ptr<Ort::Value> m_inValue, m_outValue;
+	std::unique_ptr<Ort::IoBinding> m_binding;
+	UINT64 m_inBytes = 0, m_outBytes = 0;
+	std::vector<float> m_result;
+	double m_cpuMs = 0;
+	int m_runs = 0;
+};
+#endif
+
 struct FgSegment {
 	std::vector<std::vector<uint8_t>> pics;    // BGRA: the truth
 	std::vector<std::vector<uint8_t>> given;   // with a film grain: the pictures given, grained; else empty, pics given
@@ -2165,6 +2490,22 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 	if (wants(L"vfg")) {
 		generators.push_back(std::make_unique<CFgVfg>(vfgMode, true));
 	}
+#ifdef HAVE_ONNXRUNTIME
+	// (only when asked for: learned interpolators to measure ours against, not ones to ship)
+	// rife, rifelite, rife426 through the CPU; with gpu after the name, the same on the GPU
+	const struct { const wchar_t* gen; const wchar_t* model; const char* name; int multiple; } rifes[] = {
+		{ L"rife", L"models\\rife\\rife_v4.25.onnx", "RIFE 4.25", 32 },
+		{ L"rifelite", L"models\\rife\\rife_v4.25_lite.onnx", "RIFE 4.25 lite", 128 },
+		{ L"rife426", L"models\\rife\\rife_v4.26.onnx", "RIFE 4.26", 64 },
+	};
+	for (const auto& r : rifes) {
+		for (const bool bGpu : { false, true }) {
+			if (!gens.empty() && wants((std::wstring(r.gen) + (bGpu ? L"gpu" : L"")).c_str())) {
+				generators.push_back(std::make_unique<CFgRife>(r.model, r.name, r.multiple, bGpu));
+			}
+		}
+	}
+#endif
 	if (wants(L"vfgnocut")) {
 		generators.push_back(std::make_unique<CFgVfg>(vfgMode, false));
 	}

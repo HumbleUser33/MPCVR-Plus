@@ -234,6 +234,8 @@ vectors are given back.
 | NVIDIA VFG, high | 38.93 | 31.6 ms | | | (its own motion) | |
 | **NVIDIA VFG, medium** | **38.85** | 4.4 ms | **39.14** | 5.6 ms | (its own motion) | 16.1 |
 | NVIDIA VFG, low | 38.44 | 1.1 ms | | | (its own motion) | |
+| RIFE 4.26 (DirectML, fp32) | 38.86 | 64.1 ms | 19.33 | (out) | (its own motion) | 17.3 |
+| RIFE 4.25 (DirectML, fp32) | 38.84 | 64.9 ms | | | (its own motion) | 15.9 |
 | DLSS FG (NGX, 310.9.16) | 38.44 | 2.7 ms | 38.73 | 6.1 ms | **38.36** | 15.4 |
 | ANR FG V.B20 | 38.39 | (Vulkan) | 38.73 | (Vulkan) | 33.50 | 15.4 |
 | EchoFG (the filter's) | 38.33 | **0.9 ms** | 38.60 | 3.7 ms | 33.27 | 16.7 |
@@ -273,6 +275,8 @@ code change the number in one process, both ways, and finds its own again to the
 | Generator | at 1/4 | at 2/4 | at 3/4 |
 |---|---|---|---|
 | **NVIDIA VFG, medium** | **35.50** | **34.29** | **35.80** |
+| RIFE 4.26 | 35.37 | 34.18 | 35.66 |
+| RIFE 4.25 | 35.38 | 34.16 | 35.56 |
 | ANR FG | 34.91 | 33.46 | 34.83 |
 | EchoFG | 34.83 | 33.56 | 35.04 |
 | plain blend | 31.20 | 29.55 | 31.13 |
@@ -706,6 +710,89 @@ their edges. What would decide it is where the subject is at the time between. T
 give that on a flat subject; a learned interpolator learns it from pictures, at another cost. The
 filter keeps OccFG at flags 7.
 
+### RIFE, a learned interpolator (`--fggens rife,rifelite,rife426`, 8 December 2026)
+
+**Why.** The OccFG experiments ended on what the fields cannot know: where a flat subject is at the
+time between. A learned interpolator learns that from pictures. VFG is one already, NVIDIA's own
+and closed. RIFE (Practical-RIFE, MIT) is the open one that players and video tools use most.
+
+**How it runs on the bench.**
+
+- **The models** are the ones vs-mlrt converts to ONNX: AmusementClub/vs-mlrt, release
+  `external-models`, the archives `rife_v4.25.7z`, `rife_v4.25_lite.7z` and `rife_v4.26.7z`. The
+  files of their `rife` folder go in `models\rife`, not in git. They are fp32.
+- **The input** is one tensor of eleven planes:
+  - the picture before and the picture now, RGB from 0 to 1;
+  - the instant;
+  - the grid the network samples with: x and y from -1 to 1, then the step between two pixels.
+- **The size** has to be a multiple of 32 (64 for 4.26, 128 for the lite model). The pictures are
+  carried to it by repeating their last row, 1088 rows (1152 for the lite model), and the picture
+  made is cropped back.
+- **ONNX Runtime 1.24.4 with DirectML 1.15.4**, on the 4060.
+- **Two ways to run it**, which give the same pictures to the last digit of every column:
+  - *through the CPU* (`rife`...): the time is the run's as the CPU sees it, the pair's upload and
+    the picture's read back included;
+  - *on the GPU* (`rifegpu`...): DirectML on a Direct3D 12 device of the harness's own, the input
+    and the output in its buffers. The time is the GPU's between a mark before the network and one
+    after it, over three runs one after the other. A run takes 1.55 to 1.93 ms of the CPU to record.
+
+**1080p x2.** EchoFG on Optical Flow raw. RIFE's GPU time is the network's own, on the GPU:
+
+| | Whole | Edges | Inside | Across a cut | Occlusions | Uncovered | Covered | GPU |
+|---|---|---|---|---|---|---|---|---|
+| EchoFG | 38.33 | 38.91 | 38.52 | 16.73 | 31.91 | 31.89 | 31.82 | **0.85 ms** |
+| NVIDIA VFG, medium | 38.85 | 39.66 | **38.91** | 12.41 | 32.64 | 32.62 | 32.58 | 4.49 ms |
+| RIFE 4.25 | 38.84 | 39.63 | 38.88 | 15.87 | **32.82** | 32.82 | **32.81** | 64.86 ms |
+| RIFE 4.25 lite | 38.65 | 39.39 | 38.72 | **18.93** | 32.52 | 32.58 | 32.48 | 56.13 ms |
+| RIFE 4.26 | **38.86** | **39.67** | 38.90 | 17.32 | 32.81 | **32.83** | 32.80 | 64.13 ms |
+
+Through the CPU, RIFE 4.25 took 97 ms a picture.
+
+**x4**, the whole picture at 1/4, 2/4 and 3/4, then the uncovered column:
+
+| | 1/4 | 2/4 | 3/4 | Uncovered | Across a cut |
+|---|---|---|---|---|---|
+| EchoFG | 35.06 | 33.77 | 35.36 | 27.55 | 19.64 |
+| NVIDIA VFG, medium | **35.50** | **34.29** | **35.80** | **28.01** | **30.36** |
+| RIFE 4.25 | 35.38 | 34.16 | 35.56 | 27.94 | 22.75 |
+| RIFE 4.26 | 35.37 | 34.18 | 35.66 | 27.98 | 22.36 |
+
+**Three pairs looked at**, x2, the box where the generators go most wrong, then the whole picture:
+
+| Pair | EchoFG | OccFG f7 | NVIDIA VFG | RIFE 4.26 |
+|---|---|---|---|---|
+| The walker in front of a railing (13), x 960-1200, y 560-860 | 33.77 | 32.00 | 34.20 | **36.27** |
+| A head moving sideways (52), x 1200-1440, y 660-900 | 34.98 | 33.36 | 34.93 | **35.57** |
+| A head at the frame's right edge (69), x 1680-1920, y 640-880 | 24.39 | 25.94 | **35.37** | 34.35 |
+| The whole picture: 13, 52, 69 | 39.57, 46.92, 36.30 | 38.68, 46.00, 36.07 | 40.27, 46.92, 40.07 | **40.53**, **47.25**, **40.17** |
+
+On the pictures:
+
+- **The walker.** RIFE draws the trousers whole, their edge sharp: no ghost, no dots. VFG is close
+  to it, a little softer. EchoFG leaves a ghost, OccFG dots along the edge.
+- **The head at the frame's edge.** EchoFG and OccFG draw blocks. VFG and RIFE both draw the
+  head's edge.
+
+**4K** does not work as the models are. Through the CPU, RIFE 4.26 made pictures at 19.33 dB,
+below the plain blend's 33.75, at 384 ms each. On the GPU, the work did not finish within the
+harness's 10 s. vs-mlrt allows no other scale than 1 for RIFE 4.7 and later, though its own advice
+for 4K is a scale of 0.5.
+
+What these numbers say:
+
+- **RIFE makes VFG's pictures**: equal on the whole picture at x2, ahead where something is
+  uncovered (0.2 dB) and on the walker (2 dB in the box), 0.1 to 0.25 dB behind at x4.
+- **It knows no cut.** It blends across one, where VFG's own test shows the new shot at x4.
+- **It costs fourteen times VFG's time**: 64 ms a picture at 1080p, against 4.5 for VFG and 0.85
+  for EchoFG. At 60 Hz a refresh lasts 16.7 ms. The lite model is hardly faster (56 ms), its
+  size a multiple of 128 adding 64 rows.
+- **What would make it faster** is outside the bench as it stands:
+  - half floats, which DirectML runs on the tensor cores, need the model converted;
+  - TensorRT is NVIDIA's, where VFG already gives the same pictures at 4.5 ms.
+
+RIFE stays on the bench as the open measure of a learned interpolator. Nothing of it goes into the
+filter.
+
 ### EchoFG keeps the pair's passes (`--tfggen --fggens echo,echofresh`, 8 December 2026)
 
 EchoFG's passes are of two kinds:
@@ -760,6 +847,7 @@ Optical Flow raw, on the RTX 4060:
 |---|---|---|---|
 | EchoFG | Direct3D 11 (the filter's) | ours (EchoStorm, MIT) | yes |
 | NVIDIA VFG | CUDA (D3D11 or D3D12 by interop) | nvidia-vfx (NVIDIA licence, Ada and Blackwell) | no: beside the filter, as nvngx |
+| RIFE | Direct3D 12 (DirectML, through ONNX Runtime) | vs-mlrt's ONNX of Practical-RIFE (MIT), ONNX Runtime and DirectML (MIT) | no: 64 ms a picture at 1080p, bench only |
 | DLSS FG | Direct3D 12 | nvngx_dlssg.dll (NVIDIA) | no: beside the filter |
 | ANR FG | Direct3D 12 (Vulkan inside) | Apex Compute, no licence published | no: bench only |
 | FSR 3.1 FG | Direct3D 12 | AMD signed DLLs (MIT SDK) | yes, the signed DLLs |
