@@ -24,14 +24,17 @@
 #include <atltypes.h>
 #include <d3d11.h>
 #include <atomic>
+#include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 #include "DX11Helper.h"
 #include "Motion/MotionStage.h"
 #include "FrameGen/EdgeAegis.h"
 #include "FrameGen/echo/EchoFlow.h"
 #include "FrameGen/echo/EchoSynth11.h"
 #include "FrameGen/vfg/VfgGenerator.h"
+#include "FrameGen/rife/RifeGenerator.h"
 
 // CFrameMaker: the pictures made between two drawn ones, whatever they are made for -- a
 // cadence slip no scene cut came in time for, now; the frame generation, next.
@@ -52,6 +55,11 @@
 // When to make one, and to present it, is the renderer's (DX11VideoProcessorCadence.cpp,
 // CPresentSchedule): it is told what one costs the GPU now (MadeMs), which decides whether
 // one can be made in time.
+//
+// RIFE (CRifeGenerator), where it is asked for, is not one of those: far slower than EchoFG, on a
+// Direct3D 12 queue of its own, it is asked for the pictures of an interval as soon as the pair is
+// there (RifePair, RifeAsk), and each is taken when its refresh comes only if it is done (TakeRife);
+// EchoFG makes the others, and everything else -- the hiccups, the budget, MadeMs -- is EchoFG's.
 
 class CFrameMaker
 {
@@ -60,7 +68,7 @@ public:
 	static constexpr float kWhiteNits = 203.0f;   // the SDR white an HDR picture is compared and made under
 	// StageMerged: the stage's two fields made one here, and Edge Aegis on it.
 	enum class Motion { None, Stage, OpticalFlow, EchoStorm, Vfg, StageMerged };
-	enum class Generator { EchoFG, Vfg };
+	enum class Generator { EchoFG, Vfg, Rife };
 	// What EchoFG's pictures stand on (Settings_t::iMotionMade): Optical Flow as it comes, where
 	// it runs, EchoStorm's estimate where not; Optical Flow cleaned as DLSS SR has it; EchoStorm's
 	// estimate always; or Merged, Optical Flow cleaned with the camera model and given its raw vector
@@ -111,6 +119,37 @@ public:
 	bool VfgLoading() const { return m_vfgState.load() == kVfgLoading; }
 	bool VfgFailed() const { return m_vfgState.load() == kVfgFailed; }
 	std::wstring VfgStatus() const;
+
+	// RIFE: started at the next Prepare, on a thread of its own, EchoFG making the pictures
+	// meanwhile, and for good where it cannot run (RifeStatus says why).
+	bool RifeReady() const { return m_pRife && m_pRife->GetState() == CRifeGenerator::Ready; }
+	bool RifeLoading() const { return m_pRife && m_pRife->GetState() == CRifeGenerator::Loading; }
+	bool RifeFailed() const { return m_bRifeFailed || (m_pRife && m_pRife->GetState() == CRifeGenerator::Failed); }
+	bool MakesRife() const { return m_wanted == Generator::Rife && RifeReady(); }
+	std::wstring RifeStatus() const;
+	// RIFE stopped, EchoFG making every picture, until the pictures' size changes (Take) or the
+	// generator is asked for again: why, for RifeStatus.
+	void GiveUpRife(const std::wstring& why);
+	// The pair, once an interval: the jobs of the pair before that have not begun are dropped. Then
+	// each picture at t into RIFE's picture k (0 to CRifeGenerator::kOutputs - 1). False where it
+	// cannot be asked for.
+	bool RifePair(ID3D11DeviceContext* pContext);
+	bool RifeAsk(float t, int k);
+	bool RifeDone(int k) const;
+	// The GPU has done every picture RIFE was asked for.
+	bool RifeIdle() const { return !m_pRife || !m_rifeLastJob || m_pRife->Done(m_rifeLastJob); }
+	// RIFE's picture k as Made(index), the caller's context waiting for it: false where it failed.
+	bool TakeRife(ID3D11DeviceContext* pContext, int k, int index);
+	// What one of its pictures costs the GPU from its pair copied to the picture made, on its own
+	// queue: the median of the last nine, from its warming up on; -1 until then (ReadTimes reads
+	// them).
+	double RifeMs() const { return m_pRife ? m_pRife->MadeMs() : -1.0; }
+	// The pictures to make while RIFE makes them (RifeFrame), those it was asked for, and those it
+	// made in time, since it was last started.
+	void RifeFrame() { m_rifeFrames++; }
+	uint64_t RifeFrames() const { return m_rifeFrames; }
+	uint64_t RifeAsked() const { return m_rifeAsked; }
+	uint64_t RifeTaken() const { return m_rifeTaken; }
 	void Release();
 	// The next picture follows nothing: a seek, another place, the slips back after a while.
 	void Reset();
@@ -154,7 +193,7 @@ public:
 	bool Make(ID3D11DeviceContext* pContext, float t, int index, ID3D11ShaderResourceView* pMotion, UINT encoding, bool bTime,
 		ID3D11ShaderResourceView* pRaw = nullptr, ID3D11ShaderResourceView* pBackward = nullptr, bool bEchoFG = false,
 		uint64_t motionName = 0);
-	Tex2D_t& Made(int index) { return m_madeByVfg[index] ? m_vfgOut[index] : m_made[index]; }
+	Tex2D_t& Made(int index) { return m_rifeMade[index] ? *m_rifeMade[index] : m_madeByVfg[index] ? m_vfgOut[index] : m_made[index]; }
 	Motion LastMotion() const { return m_motion; }
 
 	// What a made picture costs the GPU now, whoever makes them now. EchoFG's: the last five
@@ -195,6 +234,11 @@ private:
 	void StopVfgModel();
 	void StopVfg();
 	bool MakeVfg(ID3D11DeviceContext* pContext, float t, int index);
+	void StartRife();
+	// bWait: its thread joined, which may be making the session (seconds); else asked to stop and
+	// let go of once it has (ReapRife).
+	void StopRife(bool bWait);
+	void ReapRife(bool bWait);
 
 	static constexpr int kVfgNone = 0, kVfgLoading = 1, kVfgReady = 2, kVfgFailed = 3;
 	Generator m_wanted = Generator::EchoFG;
@@ -212,6 +256,15 @@ private:
 	bool m_bVfgTimed = false;           // the time waiting to be read is VFG's, from CUDA
 	bool m_bLastReadVfg = false;
 	int m_vfgTimedOnPictures = 0;       // of m_vfgTimes, those of pictures made
+
+	std::unique_ptr<CRifeGenerator> m_pRife;
+	std::vector<std::unique_ptr<CRifeGenerator>> m_rifeStopping;   // asked to stop, their threads not ended yet
+	bool m_bRifeFailed = false;         // before it could start: no folder, no picture
+	std::wstring m_rifeWhy;
+	uint64_t m_rifeJob[CRifeGenerator::kOutputs] = {};   // the interval's jobs, 0 where none
+	uint64_t m_rifeLastJob = 0;
+	Tex2D_t* m_rifeMade[kMaxMade] = {};  // RIFE's picture each made picture is, where it is one
+	uint64_t m_rifeFrames = 0, m_rifeAsked = 0, m_rifeTaken = 0;
 
 	CRect m_rect;
 	DXGI_FORMAT m_format = DXGI_FORMAT_UNKNOWN;

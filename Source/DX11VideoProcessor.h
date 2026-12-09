@@ -664,6 +664,7 @@ private:
 	// The frame held from the picture before, which Render put in the back buffer before drawing
 	// this one, presented on its refresh.
 	bool FgPresentHeld(CComPtr<ID3D11Texture2D>& pBackBuffer, bool bTrace);
+	bool FgHeldByRife(ID3D11Texture2D* pBackBuffer);
 	// One frame into pTarget: the drawn picture (t 1), the one before as it was drawn (t 0), or a
 	// made one, with what goes over it drawn again at rt.
 	void FgCompose(ID3D11Texture2D* pTarget, const CPresentSchedule::Plan& f, int madeIndex, ID3D11Texture2D* pDrawn, REFERENCE_TIME rt);
@@ -693,6 +694,12 @@ private:
 	ULONGLONG m_fgJudgeFromMs = 0;             // GetTickCount64 from which they are kept again
 	bool m_bFgJudgeHeld = false;               // nothing judged now, the trace told so
 	long long m_fgGpuFree = 0;                 // when the GPU is reckoned to be done with the last one made
+	long long m_fgRifeFree = 0;                // when RIFE is reckoned to be done with what it was asked for, 0 when it is
+	int m_fgRifeTraced = 0;                    // RIFE's state as the trace last said it
+	uint64_t m_fgRifeJudgedFrames = 0, m_fgRifeJudgedTaken = 0;   // RIFE's counts as FgJudge last judged them
+	unsigned m_fgRifeJudgedShort = 0;          // and the frames not made or left out, then
+	int m_fgHeldRife = -1;                     // RIFE's picture asked for the frame held back, not done in time
+	int m_fgHeldRifeIndex = 0;                 // the made picture that frame is
 	unsigned m_fgShortNoted = 0;               // pictures with no time noted in the trace, the first few
 	std::atomic<int> m_cadenceAhead = 0;       // how much earlier samples are asked for so that one can be made, 100 ns
 	unsigned m_cadenceMadeFailed = 0;          // forced slips a made picture could not be had for

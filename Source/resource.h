@@ -196,6 +196,9 @@
 #define IDF_PS_11_MPV_COMBINE_AR        1954
 #define IDF_PS_11_MPV_CHROMA_AR         1955
 #define IDF_CS_11_DLSS_GLOBAL_BLUR      1956
+// RIFE's input and output on Direct3D 12 (Source/FrameGen/rife)
+#define IDF_CS_12_RIFE_PACK             1957
+#define IDF_CS_12_RIFE_UNPACK           1958
 // EchoStorm's motion estimate and its FlowFix (Source/FrameGen/echo), numbered as the
 // frame generation branch numbers them
 #define IDF_CS_11_ECHO_LUMA             2100

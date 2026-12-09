@@ -158,7 +158,7 @@ static int g_filmSdrTm = -1;      // --sdrtm 0 Fixed, 1 Metadata, 2 Measured
 static int g_filmToSdr = -1;      // --tosdr 0|1
 static int g_filmPreferDovi = -1; // --prefdovi 0|1
 static int g_filmCadence = -1;    // --cadence 0..2: where the cadence slips go (CADENCE_SLIPS_*)
-static int g_filmFrameGen = -1;   // --framegen 0..3: the frame generation (FRAMEGEN_*)
+static int g_filmFrameGen = -1;   // --framegen 0..5: the frame generation (FRAMEGEN_*; 5 RIFE)
 static int g_filmFrameGenTarget = 0; // --fgtarget N: at N pictures a second, the screen put in that rate; 0, its own
 static int g_filmFrameGenTargetTo = -1; // --fgtargetto N: and changed to N three seconds in, as Apply does
 static int g_filmFrameGenTo = -1;       // --framegento N: or the frame generation itself
@@ -1980,7 +1980,7 @@ static int ShowGreying()
 	int wrongFg = 0;
 	for (const bool bD3D11 : { false, true }) {
 		for (const bool bAhead : { false, true }) {
-			for (const int fg : { (int)FRAMEGEN_Off, (int)FRAMEGEN_Auto, (int)FRAMEGEN_Vfg, (int)FRAMEGEN_EchoFG }) {
+			for (const int fg : { (int)FRAMEGEN_Off, (int)FRAMEGEN_Auto, (int)FRAMEGEN_Vfg, (int)FRAMEGEN_EchoFG, (int)FRAMEGEN_Rife }) {
 			for (const int slips : { (int)CADENCE_SLIPS_OnCut, (int)CADENCE_SLIPS_OnCutOrMade }) {
 				Settings_t sets;
 				sets.bUseD3D11 = bD3D11;
@@ -2001,7 +2001,7 @@ static int ShowGreying()
 					|| g.bCadenceSlips != (bList && fg == FRAMEGEN_Off) || !bOthersKept;
 				wrongFg += bWrong;
 				printf("%-9s %-9s %-9s %-8s %-8s %-8s %-9s %-8s %-6s%s\n", bD3D11 ? "yes" : "no", bAhead ? "on" : "off",
-					fg == FRAMEGEN_Off ? "off" : fg == FRAMEGEN_Auto ? "auto" : fg == FRAMEGEN_Vfg ? "VFG" : "EchoFG",
+					fg == FRAMEGEN_Off ? "off" : fg == FRAMEGEN_Auto ? "auto" : fg == FRAMEGEN_Vfg ? "VFG" : fg == FRAMEGEN_Rife ? "RIFE" : "EchoFG",
 					slips == CADENCE_SLIPS_OnCutOrMade ? "ticked" : "-",
 					g.bFrameGenList ? "live" : "GREYED", g.bFrameGenTarget ? "live" : "GREYED", g.bFrameGenVfg ? "live" : "GREYED",
 					g.bCadenceSlips ? "live" : "GREYED", bOthersKept ? "kept" : "MOVED", bWrong ? "   <-- WRONG" : "");
@@ -2033,7 +2033,7 @@ static int ShowGreying()
 	for (const bool bD3D11 : { false, true }) {
 		for (const int dlss : { 0, 1, 2, 3, 4 }) {   // none, DLSS 5 NR, DLSS SR, DLSS SR with its DLAA, the Picture cleaner
 			for (const bool bAhead : { false, true }) {
-				for (const int fg : { (int)FRAMEGEN_Off, (int)FRAMEGEN_Auto, (int)FRAMEGEN_Vfg, (int)FRAMEGEN_EchoFG }) {
+				for (const int fg : { (int)FRAMEGEN_Off, (int)FRAMEGEN_Auto, (int)FRAMEGEN_Vfg, (int)FRAMEGEN_EchoFG, (int)FRAMEGEN_Rife }) {
 					for (const int slips : { (int)CADENCE_SLIPS_OnCut, (int)CADENCE_SLIPS_OnCutOrMade }) {
 						Settings_t sets;
 						sets.bUseD3D11 = bD3D11;
@@ -2063,7 +2063,7 @@ static int ShowGreying()
 						const bool bNR = bD3D11 && dlss == 1;
 						const bool bDlaa = bD3D11 && (dlss == 3 || dlss == 4);
 						const bool bList = bD3D11 && bAhead;
-						const bool bMade = bList && (fg == FRAMEGEN_Auto || fg == FRAMEGEN_EchoFG
+						const bool bMade = bList && (fg == FRAMEGEN_Auto || fg == FRAMEGEN_EchoFG || fg == FRAMEGEN_Rife
 							|| (fg == FRAMEGEN_Off && slips == CADENCE_SLIPS_OnCutOrMade));
 						const bool bVfg = bList && (fg == FRAMEGEN_Auto || fg == FRAMEGEN_Vfg
 							|| (fg == FRAMEGEN_Off && slips == CADENCE_SLIPS_OnCutOrMade));
@@ -2084,7 +2084,7 @@ static int ShowGreying()
 							printf("%-6s %-7s %-6s %-9s %-8s %-6s %-6s %-6s %-8s %-11s %-8s %-6s%s\n", bD3D11 ? "yes" : "no",
 								dlss == 0 ? "none" : dlss == 1 ? "NR" : dlss == 2 ? "SR" : dlss == 3 ? "SR+DLAA" : "cleaner",
 								bAhead ? "on" : "off",
-								fg == FRAMEGEN_Off ? "off" : fg == FRAMEGEN_Auto ? "auto" : fg == FRAMEGEN_Vfg ? "VFG" : "EchoFG",
+								fg == FRAMEGEN_Off ? "off" : fg == FRAMEGEN_Auto ? "auto" : fg == FRAMEGEN_Vfg ? "VFG" : fg == FRAMEGEN_Rife ? "RIFE" : "EchoFG",
 								slips == CADENCE_SLIPS_OnCutOrMade ? "made" : "cut",
 								g.bMotionSR ? "live" : "GREYED", g.bMotionNR ? "live" : "GREYED", g.bMotionDlaa ? "live" : "GREYED",
 								g.bMotionMade ? "live" : "GREYED", g.bMotionResolution ? "live" : "GREYED",
@@ -4523,6 +4523,27 @@ int wmain(int argc, wchar_t* argv[])
 			wprintf(L"   Frame gen    : %s%s\n", who.empty() ? L"(no line)" : who.c_str(), ms >= 0 ? std::format(L", {:.1f} ms", ms).c_str() : L"");
 			if (!pictures.empty()) {
 				wprintf(L"   pictures     : %s\n", pictures.c_str());
+			}
+			// RIFE: what it made in time. Where its folder is there (MPCVR_RIFE_DIR, or RIFE beside the
+			// filter), it has to have run and made some: a session that never started, or pictures all
+			// EchoFG's, would otherwise pass for EchoFG. Not where nothing made pictures at all (render
+			// ahead off).
+			if (g_filmFrameGen == FRAMEGEN_Rife && who.empty()) {
+				printf("   (no frame generation in this configuration)\n");
+			} else if (g_filmFrameGen == FRAMEGEN_Rife) {
+				double rifeMs = -1;
+				const std::wstring rife = StepLine(r.statsAll, L"RIFE", &rifeMs);
+				wprintf(L"   RIFE         : %s%s\n", rife.empty() ? L"(no line)" : rife.c_str(), rifeMs >= 0 ? std::format(L", {:.1f} ms", rifeMs).c_str() : L"");
+				const size_t of = rife.find(L"; ");
+				const unsigned long long taken = of != std::wstring::npos ? wcstoull(rife.c_str() + of + 2, nullptr, 10) : 0;
+				if (who.find(L"no folder RIFE") != std::wstring::npos) {
+					printf("   (RIFE's folder is not there: the pictures were EchoFG's)\n");
+				} else if (who.find(L"RIFE too slow here") != std::wstring::npos) {
+					printf("   (RIFE left for EchoFG, too slow for this GPU at this size: the renderer's own judgement)\n");
+				} else if (rife.empty() || taken == 0) {
+					printf("   FAILED: RIFE made no picture in time\n");
+					failures++;
+				}
 			}
 		}
 		if (g_bSharpenCal) {

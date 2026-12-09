@@ -114,6 +114,9 @@
     <ClCompile Include="FrameGen\vfg\VfgGenerator.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="FrameGen\rife\RifeGenerator.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="FrameGen\echo\EchoFlow.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -282,6 +285,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="FrameGen\vfg\VfgGenerator.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="FrameGen\rife\RifeGenerator.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Cadence\SceneCut.h">

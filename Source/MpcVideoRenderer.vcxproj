@@ -94,6 +94,7 @@
     <ClCompile Include="FrameGen\ScreenRate.cpp" />
     <ClCompile Include="FrameGen\EdgeAegis.cpp" />
     <ClCompile Include="FrameGen\vfg\VfgGenerator.cpp" />
+    <ClCompile Include="FrameGen\rife\RifeGenerator.cpp" />
     <ClCompile Include="FrameGen\echo\EchoFlow.cpp" />
     <ClCompile Include="FrameGen\echo\EchoSynth11.cpp" />
     <ClCompile Include="DX11VideoProcessorCadence.cpp" />
@@ -153,6 +154,7 @@
     <ClInclude Include="FrameGen\ScreenRate.h" />
     <ClInclude Include="FrameGen\EdgeAegis.h" />
     <ClInclude Include="FrameGen\vfg\VfgGenerator.h" />
+    <ClInclude Include="FrameGen\rife\RifeGenerator.h" />
     <ClInclude Include="FrameGen\echo\EchoFlow.h" />
     <ClInclude Include="FrameGen\echo\EchoSynth11.h" />
     <ClInclude Include="DLSS\NgxRuntime.h" />

@@ -51,6 +51,8 @@
 //   only where the tools were built with ONNX Runtime): the models vs-mlrt converts, in
 //   models\rife (not in git); the pictures through the CPU, and with gpu after the name
 //   (rifegpu...) kept on the GPU, for the network's own time;
+// - riferender: RIFE as the filter runs it (CRifeGenerator): rife426h's network, which gives the
+//   flow and the mask, and the filter's own last warp;
 // - blend: the two pictures mixed by where the made one lies, what a generator that finds
 //   no motion makes.
 
@@ -60,6 +62,7 @@
 #include <d3d12.h>
 #include "DLSS/NgxRuntime.h"
 #include "FrameGen/occ/OccSynth11.h"
+#include "FrameGen/rife/RifeGenerator.h"
 #pragma comment(lib, "d3d12.lib")
 
 // AMD's FidelityFX API, from the SDK the frame generation branch fetched (MIT, not in git):
@@ -1840,6 +1843,9 @@ private:
 //   between two pixels, 2 / (width - 1) and 2 / (height - 1).
 // The size has to be a multiple of 32 (64 for 4.26, 128 for 4.25 lite): the pictures are carried
 // to it by repeating their last row and column, and the picture made is cropped back.
+// rife_convert.py makes others from them: in half floats, the input and the output as well; and at
+// RIFE's scale 0.5, whose first block looks at the picture reduced by 32, which takes a multiple
+// twice as large. The input and the output are given and read in the type the model says.
 // Two ways to run it, which give the same pictures (every column of the bench the same to the
 // last digit):
 // - through the CPU, with ONNX Runtime's DirectML on the first adapter: the time is the run's as
@@ -1862,11 +1868,11 @@ public:
 
 	bool Make(ID3D11Device*, ID3D11DeviceContext*, const FgPair& p, float t, int, int, std::vector<uint8_t>& out, double& ms, std::string& error) override
 	{
-		if (!m_session && !Start(error)) {
-			return false;
-		}
 		const int W = p.W, H = p.H;
 		const int Wp = (W + m_multiple - 1) / m_multiple * m_multiple, Hp = (H + m_multiple - 1) / m_multiple * m_multiple;
+		if (!m_session && !Start(Wp, Hp, error)) {
+			return false;
+		}
 		const size_t plane = (size_t)Wp * Hp;
 		const int64_t inShape[4] = { 1, 11, Hp, Wp }, outShape[4] = { 1, 3, Hp, Wp };
 		bool bFirst = false;
@@ -1914,7 +1920,9 @@ public:
 				const char* inputNames[] = { "input" };
 				const char* outputNames[] = { "output" };
 				auto memory = Ort::MemoryInfo::CreateCpu(OrtDeviceAllocator, OrtMemTypeCPU);
-				Ort::Value tensor = Ort::Value::CreateTensor<float>(memory, m_input.data(), m_input.size(), inShape, 4);
+				Ort::Value tensor = m_bInHalf
+					? Ort::Value::CreateTensor(memory, Half(), m_inputHalf.size() * 2, inShape, 4, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16)
+					: Ort::Value::CreateTensor<float>(memory, m_input.data(), m_input.size(), inShape, 4);
 				if (bFirst) {
 					// the first run at a size builds the kernels: not the one timed
 					m_session->Run(Ort::RunOptions{ nullptr }, inputNames, &tensor, 1, outputNames, 1);
@@ -1930,7 +1938,7 @@ public:
 					error = "RIFE: an output of another shape than 1x3x" + std::to_string(Hp) + "x" + std::to_string(Wp);
 					return false;
 				}
-				data = outputs[0].GetTensorData<float>();
+				data = Output(outputs[0].GetTensorRawData(), 3 * plane);
 			}
 		}
 		catch (const Ort::Exception& e) {
@@ -1957,7 +1965,7 @@ public:
 	}
 
 private:
-	bool Start(std::string& error)
+	bool Start(int Wp, int Hp, std::string& error)
 	{
 		try {
 			static Ort::Env env(ORT_LOGGING_LEVEL_ERROR, "mpcvr-fg");
@@ -1965,6 +1973,10 @@ private:
 			// DirectML wants the memory pattern planner off and one stream (as EfRLFN's session)
 			options.DisableMemPattern();
 			options.SetExecutionMode(ORT_SEQUENTIAL);
+			// The size, where the model names it (rife_convert.py): DirectML then builds the graph
+			// as one as the session is made. vs-mlrt's own leave it free and unnamed.
+			options.AddFreeDimensionOverrideByName("height", Hp);
+			options.AddFreeDimensionOverrideByName("width", Wp);
 			if (m_bGpu) {
 				if (!m_d3d.Init(error)) {
 					return false;
@@ -1983,12 +1995,33 @@ private:
 				Ort::ThrowOnError(OrtSessionOptionsAppendExecutionProvider_DML(options, 0));
 			}
 			m_session = std::make_unique<Ort::Session>(env, m_model.c_str(), options);
+			m_bInHalf = m_session->GetInputTypeInfo(0).GetTensorTypeAndShapeInfo().GetElementType() == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16;
+			m_bOutHalf = m_session->GetOutputTypeInfo(0).GetTensorTypeAndShapeInfo().GetElementType() == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16;
 		}
 		catch (const Ort::Exception& e) {
 			error = "RIFE: " + std::string(e.what());
 			return false;
 		}
 		return true;
+	}
+
+	// the input in half floats, for a model that takes them
+	uint16_t* Half()
+	{
+		m_inputHalf.resize(m_input.size());
+		DirectX::PackedVector::XMConvertFloatToHalfStream(m_inputHalf.data(), sizeof(uint16_t), m_input.data(), sizeof(float), m_input.size());
+		return m_inputHalf.data();
+	}
+
+	// the output as floats, whatever the model gives
+	const float* Output(const void* p, size_t count)
+	{
+		if (!m_bOutHalf) {
+			return static_cast<const float*>(p);
+		}
+		m_result.resize(count);
+		DirectX::PackedVector::XMConvertHalfToFloatStream(m_result.data(), sizeof(float), static_cast<const uint16_t*>(p), sizeof(uint16_t), count);
+		return m_result.data();
 	}
 
 	void ReleaseGpu()
@@ -2015,7 +2048,8 @@ private:
 	bool SizeGpu(const int64_t* inShape, const int64_t* outShape, std::string& error)
 	{
 		ReleaseGpu();
-		const UINT64 inBytes = 4ull * inShape[1] * inShape[2] * inShape[3], outBytes = 4ull * outShape[1] * outShape[2] * outShape[3];
+		const UINT64 inBytes = (m_bInHalf ? 2ull : 4ull) * inShape[1] * inShape[2] * inShape[3];
+		const UINT64 outBytes = (m_bOutHalf ? 2ull : 4ull) * outShape[1] * outShape[2] * outShape[3];
 		m_inBuf = m_d3d.Buffer(inBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
 		m_outBuf = m_d3d.Buffer(outBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
 		m_upload = m_d3d.Buffer(inBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
@@ -2028,8 +2062,10 @@ private:
 			Ort::ThrowOnError(m_dmlApi->CreateGPUAllocationFromD3DResource(m_inBuf, &m_inAlloc));
 			Ort::ThrowOnError(m_dmlApi->CreateGPUAllocationFromD3DResource(m_outBuf, &m_outAlloc));
 			Ort::MemoryInfo memory("DML", OrtDeviceAllocator, 0, OrtMemTypeDefault);
-			m_inValue = std::make_unique<Ort::Value>(Ort::Value::CreateTensor(memory, m_inAlloc, (size_t)inBytes, inShape, 4, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT));
-			m_outValue = std::make_unique<Ort::Value>(Ort::Value::CreateTensor(memory, m_outAlloc, (size_t)outBytes, outShape, 4, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT));
+			m_inValue = std::make_unique<Ort::Value>(Ort::Value::CreateTensor(memory, m_inAlloc, (size_t)inBytes, inShape, 4,
+				m_bInHalf ? ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16 : ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT));
+			m_outValue = std::make_unique<Ort::Value>(Ort::Value::CreateTensor(memory, m_outAlloc, (size_t)outBytes, outShape, 4,
+				m_bOutHalf ? ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16 : ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT));
 			m_binding = std::make_unique<Ort::IoBinding>(*m_session);
 			m_binding->BindInput("input", *m_inValue);
 			m_binding->BindOutput("output", *m_outValue);
@@ -2055,7 +2091,7 @@ private:
 			error = "RIFE: the upload buffer";
 			return false;
 		}
-		memcpy(up, m_input.data(), (size_t)m_inBytes);
+		memcpy(up, m_bInHalf ? static_cast<const void*>(Half()) : static_cast<const void*>(m_input.data()), (size_t)m_inBytes);
 		m_upload->Unmap(0, nullptr);
 		m_d3d.Start();
 		m_d3d.Barrier(m_inBuf, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
@@ -2086,12 +2122,16 @@ private:
 		}
 		m_binding->SynchronizeOutputs();
 		ms = gpu / kRuns;
-		const float* p = nullptr;
+		const uint8_t* p = nullptr;
 		if (FAILED(m_readback->Map(0, nullptr, (void**)&p))) {
 			error = "RIFE: the read back buffer";
 			return false;
 		}
-		m_result.assign(p, p + m_outBytes / 4);
+		if (m_bOutHalf) {
+			Output(p, (size_t)m_outBytes / 2);
+		} else {
+			m_result.assign(reinterpret_cast<const float*>(p), reinterpret_cast<const float*>(p) + m_outBytes / 4);
+		}
 		m_readback->Unmap(0, nullptr);
 		return true;
 	}
@@ -2128,7 +2168,10 @@ private:
 	int m_multiple = 32;
 	bool m_bGpu = false;
 	std::unique_ptr<Ort::Session> m_session;
+	bool m_bInHalf = false;    // the model's input in half floats
+	bool m_bOutHalf = false;   // and its output
 	std::vector<float> m_input;
+	std::vector<uint16_t> m_inputHalf;
 	int m_Wp = 0, m_Hp = 0;
 	const std::vector<uint8_t>* m_lastBefore = nullptr;
 	const std::vector<uint8_t>* m_lastNow = nullptr;
@@ -2147,6 +2190,108 @@ private:
 	int m_runs = 0;
 };
 #endif
+
+// riferender: RIFE as the filter runs it (CRifeGenerator, compiled from the filter's sources): its
+// Direct3D 12 device on the harness's GPU, its passes, its session and its fences, the pair given
+// as the renderer gives it, the filter's model (CRifeGenerator::ModelFile) from models\rife, and
+// the runtime beside the harness. The model is rife426h's network with its end cut off, the last
+// warp and the blend the filter's in 32-bit floats: up to 2560x1440 its pictures have to be
+// rife426h's or a little better, and above it the network works at half the size, which nothing
+// else on the bench does. Its time is the filter's, from the pair's packing to the picture made,
+// on its own queue, one run at a time.
+class CFgRifeRender : public IFgGenerator
+{
+public:
+	~CFgRifeRender() override { m_rife.Release(); }
+	const char* Name() const override { return "RIFE, the filter's"; }
+	std::string Note() const override { return m_note; }
+
+	bool Make(ID3D11Device* dev, ID3D11DeviceContext* ctx, const FgPair& p, float t, int, int, std::vector<uint8_t>& out, double& ms, std::string& error) override
+	{
+		CComPtr<ID3D11Resource> pBefore, pNow;
+		p.beforeView->GetResource(&pBefore);
+		p.nowView->GetResource(&pNow);
+		CComQIPtr<ID3D11Texture2D> pBeforeTex(pBefore), pNowTex(pNow);
+		if (!pBeforeTex || !pNowTex) {
+			error = "RIFE, the filter's: the pair is not two textures";
+			return false;
+		}
+		if (m_W != p.W || m_H != p.H || m_bHdr != p.bHdr) {
+			m_rife.Release();
+			wchar_t exe[MAX_PATH] = {};
+			GetModuleFileNameW(nullptr, exe, MAX_PATH);
+			std::wstring dir = exe;
+			dir.resize(dir.find_last_of(L'\\'));
+			D3D11_TEXTURE2D_DESC d = {};
+			pNowTex->GetDesc(&d);
+			if (!m_rife.Start(dev, (UINT)p.W, (UINT)p.H, d.Format, dir, dir + L"\\models\\rife")) {
+				error = "RIFE, the filter's: not started";
+				return false;
+			}
+			for (int i = 0; i < 1800 && m_rife.GetState() == CRifeGenerator::Loading; i++) {
+				Sleep(100);
+			}
+			if (m_rife.GetState() != CRifeGenerator::Ready) {
+				error = "RIFE, the filter's: " + std::string(CW2A(m_rife.Status().c_str()));
+				return false;
+			}
+			m_W = p.W;
+			m_H = p.H;
+			m_bHdr = p.bHdr;
+			m_note = std::format("{}, {:.2f} ms as it was warmed up", (const char*)CW2A(m_rife.ModelName().c_str()), m_rife.WarmMs());
+			m_pairId = 0;
+		}
+		// Each picture numbered once: the bench's pairs need not follow each other.
+		if (p.pairId != m_pairId) {
+			if (!m_rife.SetPair(ctx, pBeforeTex, 2 * p.pairId + 1, pNowTex, 2 * p.pairId + 2)) {
+				error = "RIFE, the filter's: the pair not given";
+				return false;
+			}
+			m_pairId = p.pairId;
+		}
+		const uint64_t job = m_rife.Submit(t, 0);
+		ctx->Flush();
+		if (!job) {
+			error = "RIFE, the filter's: the picture not asked for";
+			return false;
+		}
+		const ULONGLONG start = GetTickCount64();
+		while (!m_rife.Done(job)) {
+			if (GetTickCount64() - start > 10000) {
+				error = "RIFE, the filter's: a picture not made in 10 s";
+				return false;
+			}
+			Sleep(1);
+		}
+		Tex2D_t* const made = m_rife.Output(ctx, job, 0);
+		std::vector<uint8_t> rgba;
+		if (!made || !ReadTexture(dev, ctx, made->pTexture, 4, rgba)) {
+			error = "RIFE, the filter's: made nothing (" + std::string(CW2A(m_rife.Status().c_str())) + ")";
+			return false;
+		}
+		m_rife.ReadTimes();
+		ms = m_rife.LastMs();
+		if (p.bHdr) {
+			out.swap(rgba);   // R10G10B10A2 already
+			return true;
+		}
+		out.resize(rgba.size());
+		for (size_t i = 0; i < rgba.size(); i += 4) {
+			out[i] = rgba[i + 2];
+			out[i + 1] = rgba[i + 1];
+			out[i + 2] = rgba[i];
+			out[i + 3] = 255;
+		}
+		return true;
+	}
+
+private:
+	CRifeGenerator m_rife;
+	int m_W = 0, m_H = 0;
+	bool m_bHdr = false;
+	uint64_t m_pairId = 0;
+	std::string m_note;
+};
 
 struct FgSegment {
 	std::vector<std::vector<uint8_t>> pics;    // BGRA: the truth
@@ -2492,11 +2637,17 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 	}
 #ifdef HAVE_ONNXRUNTIME
 	// (only when asked for: learned interpolators to measure ours against, not ones to ship)
-	// rife, rifelite, rife426 through the CPU; with gpu after the name, the same on the GPU
+	// rife, rifelite, rife426 and the others through the CPU; with gpu after the name, on the GPU
 	const struct { const wchar_t* gen; const wchar_t* model; const char* name; int multiple; } rifes[] = {
 		{ L"rife", L"models\\rife\\rife_v4.25.onnx", "RIFE 4.25", 32 },
 		{ L"rifelite", L"models\\rife\\rife_v4.25_lite.onnx", "RIFE 4.25 lite", 128 },
 		{ L"rife426", L"models\\rife\\rife_v4.26.onnx", "RIFE 4.26", 64 },
+		// rife_convert.py's, the size given as the session is made: f as it is, h in half floats,
+		// s05 at scale 0.5
+		{ L"rife426f", L"models\\rife\\rife_v4.26_f32.onnx", "RIFE 4.26, its size known", 64 },
+		{ L"rife426h", L"models\\rife\\rife_v4.26_fp16.onnx", "RIFE 4.26 fp16", 64 },
+		{ L"rife426s05", L"models\\rife\\rife_v4.26_s05.onnx", "RIFE 4.26 scale 0.5", 128 },
+		{ L"rife426hs05", L"models\\rife\\rife_v4.26_fp16_s05.onnx", "RIFE 4.26 fp16 scale 0.5", 128 },
 	};
 	for (const auto& r : rifes) {
 		for (const bool bGpu : { false, true }) {
@@ -2506,6 +2657,9 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 		}
 	}
 #endif
+	if (!gens.empty() && wants(L"riferender")) {
+		generators.push_back(std::make_unique<CFgRifeRender>());
+	}
 	if (wants(L"vfgnocut")) {
 		generators.push_back(std::make_unique<CFgVfg>(vfgMode, false));
 	}

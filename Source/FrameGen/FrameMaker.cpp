@@ -76,6 +76,10 @@ void CFrameMaker::SetGenerator(const Generator generator, const unsigned vfgMode
 	m_wanted = generator;
 	m_vfgAsked = mode;
 	m_bSteppedOffVfg = false;
+	if (generator != Generator::Rife) {
+		StopRife(false);
+		m_bRifeFailed = false;
+	}
 	if (generator != Generator::Vfg) {
 		StopVfg();
 		m_Vfg.Release();
@@ -270,11 +274,122 @@ bool CFrameMaker::MakeVfg(ID3D11DeviceContext* pContext, const float t, const in
 	return true;
 }
 
+std::wstring CFrameMaker::RifeStatus() const
+{
+	if (m_bRifeFailed) {
+		return m_rifeWhy;
+	}
+	return m_pRife ? m_pRife->Status() : std::wstring();
+}
+
+// Its runtime, its model, the Direct3D 12 device and the session at the pictures' size, made on its
+// thread: seconds (CRifeGenerator::Start). The pictures are EchoFG's meanwhile.
+void CFrameMaker::StartRife()
+{
+	ReapRife(false);
+	if (m_pRife || m_bRifeFailed || !m_pDevice || !m_pictures[0].pTexture) {
+		return;
+	}
+	const std::wstring dir = CRifeGenerator::FindRuntime();
+	if (dir.empty()) {
+		m_bRifeFailed = true;
+		m_rifeWhy = L"no folder RIFE beside the filter";
+		return;
+	}
+	m_pRife = std::make_unique<CRifeGenerator>();
+	m_rifeFrames = m_rifeAsked = m_rifeTaken = 0;
+	if (!m_pRife->Start(m_pDevice, Width(), Height(), m_format, dir)) {
+		m_pRife.reset();
+		m_bRifeFailed = true;
+		m_rifeWhy = L"not started";
+	}
+}
+
+void CFrameMaker::GiveUpRife(const std::wstring& why)
+{
+	StopRife(false);
+	m_bRifeFailed = true;
+	m_rifeWhy = why;
+}
+
+void CFrameMaker::StopRife(const bool bWait)
+{
+	std::fill(std::begin(m_rifeJob), std::end(m_rifeJob), 0);
+	std::fill(std::begin(m_rifeMade), std::end(m_rifeMade), nullptr);
+	m_rifeLastJob = 0;
+	if (!m_pRife) {
+		return;
+	}
+	if (bWait) {
+		m_pRife->Release();
+		m_pRife.reset();
+		return;
+	}
+	m_pRife->Stop();
+	m_rifeStopping.push_back(std::move(m_pRife));
+}
+
+void CFrameMaker::ReapRife(const bool bWait)
+{
+	std::erase_if(m_rifeStopping, [bWait](std::unique_ptr<CRifeGenerator>& p) {
+		if (!bWait && !p->Finished()) {
+			return false;
+		}
+		p->Release();
+		return true;
+	});
+}
+
+bool CFrameMaker::RifePair(ID3D11DeviceContext* pContext)
+{
+	std::fill(std::begin(m_rifeJob), std::end(m_rifeJob), 0);
+	// The pictures numbered as they come (m_pair): Last is m_pair, Before the one before it.
+	return MakesRife() && HavePair() && m_pRife->SetPair(pContext, BeforeTexture(), m_pair - 1, LastTexture(), m_pair);
+}
+
+bool CFrameMaker::RifeAsk(const float t, const int k)
+{
+	if (!MakesRife() || k < 0 || k >= CRifeGenerator::kOutputs) {
+		return false;
+	}
+	m_rifeJob[k] = m_pRife->Submit(t, k);
+	if (!m_rifeJob[k]) {
+		return false;
+	}
+	m_rifeLastJob = m_rifeJob[k];
+	m_rifeAsked++;
+	return true;
+}
+
+bool CFrameMaker::RifeDone(const int k) const
+{
+	return k >= 0 && k < CRifeGenerator::kOutputs && m_rifeJob[k] && m_pRife && m_pRife->Done(m_rifeJob[k]);
+}
+
+bool CFrameMaker::TakeRife(ID3D11DeviceContext* pContext, const int k, const int index)
+{
+	if (index < 0 || index >= kMaxMade || !RifeDone(k)) {
+		return false;
+	}
+	Tex2D_t* const p = m_pRife->Output(pContext, m_rifeJob[k], k);
+	m_rifeJob[k] = 0;
+	if (!p) {
+		return false;
+	}
+	m_rifeMade[index] = p;
+	m_madeByVfg[index] = false;
+	m_rifeTaken++;
+	return true;
+}
+
 void CFrameMaker::Release()
 {
 	StopVfg();
 	m_Vfg.Release();
 	m_vfgState.store(kVfgNone);
+	StopRife(true);
+	ReapRife(true);
+	m_bRifeFailed = false;
 	Reset();
 	m_Synth.Release();
 	m_PairFlow.Release();
@@ -336,6 +451,8 @@ bool CFrameMaker::Take(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, ID3
 	if (rect != m_rect || m_format != bb.Format || !m_pictures[1].pTexture) {
 		// Another size, another place: nothing before it to compare with or make from.
 		StopVfg();
+		StopRife(false);
+		m_bRifeFailed = false;
 		m_rect = rect;
 		m_format = bb.Format;
 		Reset();
@@ -369,6 +486,10 @@ bool CFrameMaker::Prepare(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, 
 	if (m_bReady) {
 		if (m_wanted == Generator::Vfg) {
 			StartVfg();   // asked for once EchoFG was ready, or another size
+		} else if (m_wanted == Generator::Rife) {
+			StartRife();
+		} else {
+			ReapRife(false);
 		}
 		return true;
 	}
@@ -410,6 +531,8 @@ bool CFrameMaker::Prepare(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, 
 	m_bReady = true;
 	if (m_wanted == Generator::Vfg) {
 		StartVfg();
+	} else if (m_wanted == Generator::Rife) {
+		StartRife();
 	}
 	return true;
 }
@@ -510,6 +633,7 @@ bool CFrameMaker::Make(ID3D11DeviceContext* pContext, const float t, const int i
 	if (!m_bReady || !HavePair() || index < 0 || index >= kMaxMade) {
 		return false;
 	}
+	m_rifeMade[index] = nullptr;
 	// VFG once its model is loaded, timed by CUDA's events; EchoFG until then, if it fails, and
 	// where it is asked for in VFG's place.
 	if (!bEchoFG && m_wanted == Generator::Vfg && VfgReady() && MakeVfg(pContext, t, index)) {
@@ -700,6 +824,9 @@ void CFrameMaker::EndProbe(ID3D11DeviceContext* pContext)
 
 double CFrameMaker::ReadTimes(ID3D11DeviceContext* pContext)
 {
+	if (m_pRife) {
+		m_pRife->ReadTimes();
+	}
 	// The made picture's first, with the probe as it stood: then the probe's.
 	double made = -1;
 	if (MakesVfg() && m_vfgTimes.count == 0 && m_vfgWarmMs > 0) {

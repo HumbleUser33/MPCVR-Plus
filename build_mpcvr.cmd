@@ -148,6 +148,18 @@ IF DEFINED SEVENZIP (
       IF !ERRORLEVEL! NEQ 0 CALL :SubMsg "ERROR" "Unable to add the NGX shim to %PCKG_NAME%.zip!"
     )
 
+    REM RIFE's zip of its own, where tools\rife_folder.py has assembled _bin\RIFE: ONNX Runtime,
+    REM DirectML, the C++ runtime they need and the models, which the filter's zip does not carry.
+    REM Unzipped beside the 64-bit filter, its folder RIFE is where CRifeGenerator looks.
+    IF EXIST "_bin\RIFE\onnxruntime.dll" (
+      CALL SET "RIFE_PCKG=%%PCKG_NAME:%PROJECT%-=%PROJECT%-RIFE-%%"
+      IF EXIST "_bin\!RIFE_PCKG!.zip" DEL "_bin\!RIFE_PCKG!.zip"
+      PUSHD "_bin"
+      START "7z" /B /WAIT "%SEVENZIP%" a -tzip -mx9 "%~dp0_bin\!RIFE_PCKG!.zip" RIFE
+      POPD
+      IF !ERRORLEVEL! NEQ 0 CALL :SubMsg "ERROR" "Unable to create the RIFE zip!"
+    )
+
     EXIT /B %ERRORLEVEL%
     CALL :SubMsg "INFO" "%PCKG_NAME%.zip successfully created"
 )

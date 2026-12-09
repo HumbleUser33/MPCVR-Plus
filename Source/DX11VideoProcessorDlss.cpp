@@ -452,9 +452,16 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 	// The frame generation: EchoFG's vectors. NVIDIA VFG measures its own and takes none, EchoStorm's
 	// are measured by the frame maker on its pair, and the cut nothing is made across is tested
 	// without any (CadenceTakePicture): Optical Flow was measured for that test alone, 2.3 ms a
-	// picture on the whole of one at 1080p, and named in the statistics beside EchoStorm.
-	const bool bEchoFG = m_bMadeGeneratorSet ? m_FrameMaker.Wanted() == CFrameMaker::Generator::EchoFG || m_FrameMaker.VfgFailed()
-		: FgGenerator() == CFrameMaker::Generator::EchoFG;
+	// picture on the whole of one at 1080p, and named in the statistics beside EchoStorm. RIFE's
+	// network finds its own motion, but EchoFG makes what it has no time for, half the pictures on
+	// the RTX 4060 and all of them once it is left, and the page offers EchoFG's motion list with
+	// it: without the stage EchoFG took Optical Flow on the pair, and the cut test went without the
+	// global motion, 24 to 26 cuts in 40 s of the film where EchoFG alone found 12.
+	const auto EchoFGMotion = [](const CFrameMaker::Generator g) {
+		return g == CFrameMaker::Generator::EchoFG || g == CFrameMaker::Generator::Rife;
+	};
+	const bool bEchoFG = m_bMadeGeneratorSet ? EchoFGMotion(m_FrameMaker.Wanted()) || m_FrameMaker.VfgFailed()
+		: EchoFGMotion(FgGenerator());
 	const bool bFG = FgEvery() > 0 && m_VendorId == PCIV_NVIDIA && bEchoFG && !MadeOnEchoStorm();
 	if (!bNR && !bSR && !bDlaa && !bFG) {
 		if (m_MotionStage.IsCreated()) {

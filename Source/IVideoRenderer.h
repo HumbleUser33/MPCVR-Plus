@@ -252,12 +252,15 @@ enum : int {
 // elsewhere; NVIDIA VFG alone, none where it cannot run; EchoFG, on any card. Appended only.
 // 4 was OccFG's, in the list of builds that never went out and judged poor by eye: it is read
 // as EchoFG (ReadSettings) and stays on the bench (tools/dlssnr_probe/FG_BENCH.md).
+// RIFE: the RIFE network (CRifeGenerator), its runtime a folder of its own beside the filter,
+// EchoFG's picture in place of each it has not made in time.
 enum : int {
     FRAMEGEN_Off = 0,
     FRAMEGEN_Auto,
     FRAMEGEN_Vfg,
     FRAMEGEN_EchoFG,
     FRAMEGEN_OccFGRetired,
+    FRAMEGEN_Rife,
     FRAMEGEN_COUNT
 };
 // The pictures a second asked for (Settings_t::iFrameGenTarget): the screen is put in that rate

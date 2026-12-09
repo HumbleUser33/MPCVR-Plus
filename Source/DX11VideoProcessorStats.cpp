@@ -505,11 +505,17 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 	// is the picture alone: the motion measured on the pair for it is on the Motion step.
 	if (const int every = FgEvery(); every > 0) {
 		std::wstring who;
+		const bool bRife = m_FrameMaker.Wanted() == CFrameMaker::Generator::Rife;
 		if (m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg && m_FrameMaker.VfgReady()) {
 			who = L"NVIDIA VFG, " + m_FrameMaker.VfgStatus();
+		} else if (bRife && m_FrameMaker.RifeReady()) {
+			who = L"RIFE, else EchoFG";
 		} else {
 			who = L"EchoFG";
-			if (m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg) {
+			if (bRife) {
+				const std::wstring why = m_FrameMaker.RifeStatus();
+				who += std::format(L" (RIFE {})", why.empty() ? std::wstring(L"not started") : why);
+			} else if (m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg) {
 				const std::wstring why = m_FrameMaker.VfgStatus();
 				who += std::format(L" (VFG {})", why.empty() ? std::wstring(L"not started") : why);
 			} else if (m_FrameMaker.SteppedOffVfg()) {
@@ -526,6 +532,14 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		Line(L"    pictures", std::format(L"{} made, {} cuts, {} no time, {} skipped",
 			m_PresentSchedule.FramesMade(), m_PresentSchedule.FramesAtCut(), m_PresentSchedule.FramesNotMade(), m_PresentSchedule.FramesLate()),
 			-1, false);
+		// RIFE's model and what one of its pictures takes on its own queue, and of the pictures to
+		// make since it started, those it made in time, those it was asked for and had not done when
+		// their refresh came, and those it could not have made in time, which were not asked of it.
+		if (bRife && m_FrameMaker.RifeReady()) {
+			const uint64_t frames = m_FrameMaker.RifeFrames(), asked = m_FrameMaker.RifeAsked(), taken = m_FrameMaker.RifeTaken();
+			Line(L"    RIFE", std::format(L"{}; {} of {} in time, {} late, {} no time: EchoFG's", m_FrameMaker.RifeStatus(),
+				taken, frames, asked > taken ? asked - taken : 0, frames > asked ? frames - asked : 0), m_FrameMaker.RifeMs(), false);
+		}
 		// The player's own display mode, which the target took the place of.
 		if (screen.askedHz > 0) {
 			Line(L"    screen", std::format(L"{:.0f} Hz, the player asked for {} Hz", hz, screen.askedHz), -1, false);

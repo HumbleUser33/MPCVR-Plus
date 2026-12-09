@@ -30,6 +30,7 @@
 #include "../HdrCurve.h"
 #include "../ShippedPresets.h"
 #include "../FrameGen/vfg/VfgGenerator.h"
+#include "../FrameGen/rife/RifeGenerator.h"
 #include "../FrameGen/ScreenRate.h"
 
 #pragma comment(lib, "uxtheme.lib")
@@ -602,7 +603,9 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"it: 24 fps on a 60Hz screen moves evenly, without the 3:2 judder.\n"
 		"Auto: NVIDIA VFG where it runs (RTX 40 and later, its runtime installed), EchoFG elsewhere. "
 		"NVIDIA VFG: VFG, EchoFG while its model loads; nothing where VFG cannot run. EchoFG: any "
-		"card with Direct3D feature level 11_1.\n"
+		"card with Direct3D feature level 11_1. RIFE: the RIFE network, for GPUs well above an RTX "
+		"4060, its own download (a folder RIFE beside the 64-bit filter); each picture it has not "
+		"made in time is EchoFG's.\n"
 		"Each picture is asked for a frame earlier. Needs Direct3D 11 and render ahead." },
 	{ IDC_FRAMEGEN_VFG,
 		L"NVIDIA VFG's model, for the frame generation and the hiccups' interpolated frame "
@@ -876,6 +879,7 @@ void CVRSettingsPPage::FillCombos()
 	Combo_AddData(Item(IDC_FRAMEGEN), L"Auto (VFG, else EchoFG)", FRAMEGEN_Auto);
 	Combo_AddData(Item(IDC_FRAMEGEN), L"NVIDIA VFG",              FRAMEGEN_Vfg);
 	Combo_AddData(Item(IDC_FRAMEGEN), L"EchoFG",                  FRAMEGEN_EchoFG);
+	Combo_AddData(Item(IDC_FRAMEGEN), L"RIFE (EchoFG when late)", FRAMEGEN_Rife);
 	Combo_AddData(Item(IDC_FRAMEGEN_VFG), L"Low",                  FRAMEGEN_VFG_Low);
 	Combo_AddData(Item(IDC_FRAMEGEN_VFG), L"Medium (recommended)", FRAMEGEN_VFG_Medium);
 	Combo_AddData(Item(IDC_FRAMEGEN_VFG), L"High",                 FRAMEGEN_VFG_High);
@@ -1906,6 +1910,9 @@ INT_PTR CVRSettingsPPage::OnSectionMessage(HWND hDlg, UINT uMsg, WPARAM wParam, 
 						if (c.bEnables) {
 							EnableControls();
 						}
+						if (nID == IDC_FRAMEGEN) {
+							ShowFrameGenStatus();   // VFG's runtime, or RIFE's
+						}
 					}
 					return (INT_PTR)1;
 				}
@@ -2166,16 +2173,22 @@ void CVRSettingsPPage::SeeCurve(const Settings_t& from)
 	HdrCurve::StoreValues(m_curveSeen, HdrCurve::ValuesOf(from));
 }
 
-// NVIDIA VFG's runtime is NVIDIA's and never comes with the filter: the page says whether it
-// is where the renderer looks for it.
+// NVIDIA VFG's runtime is NVIDIA's and never comes with the filter, nor does RIFE's, its own zip:
+// the page says whether the one the list asks for is where the renderer looks for it.
 void CVRSettingsPPage::ShowFrameGenStatus()
 {
 #ifdef _WIN64
+	if (m_SetsPP.iFrameGen == FRAMEGEN_Rife) {
+		SetText(IDC_FRAMEGEN_STATUS, !CRifeGenerator::FindRuntime().empty() ? L"RIFE: its folder is beside the filter."
+			: L"RIFE: no folder RIFE beside the filter (the RIFE zip): the pictures are EchoFG's.");
+		return;
+	}
 	const bool bFound = !CVfgGenerator::FindRuntime().empty();
 	SetText(IDC_FRAMEGEN_STATUS, bFound ? L"NVIDIA VFG: its runtime is installed."
 		: L"NVIDIA VFG: its runtime is not installed (a folder nvidia-vfx beside the filter): Auto makes the pictures with EchoFG.");
 #else
-	SetText(IDC_FRAMEGEN_STATUS, L"NVIDIA VFG: in the 64-bit filter only. Auto makes the pictures with EchoFG.");
+	SetText(IDC_FRAMEGEN_STATUS, m_SetsPP.iFrameGen == FRAMEGEN_Rife ? L"RIFE: in the 64-bit filter only. The pictures are EchoFG's."
+		: L"NVIDIA VFG: in the 64-bit filter only. Auto makes the pictures with EchoFG.");
 #endif
 }
 

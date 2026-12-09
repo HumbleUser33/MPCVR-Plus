@@ -35,6 +35,9 @@ enum Tex2DType {
 	// D3D12 backend, so these textures are opened a second time on a private
 	// D3D12 device.
 	Tex2D_DefaultShaderRTargetUAVShared,
+	// Shared the same way, with no UAV: what RIFE reads (CRifeGenerator), in the back buffer's
+	// format, which a UAV may not be made in.
+	Tex2D_DefaultShaderRTargetShared,
 };
 
 D3D11_TEXTURE2D_DESC CreateTex2DDesc(const DXGI_FORMAT format, const UINT width, const UINT height, const Tex2DType type);

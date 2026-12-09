@@ -3690,7 +3690,9 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 		if (m_bFgHeld) {
 			if (pDrawTarget != pBackBuffer.p && m_TexFgHeld.desc.Width == bb.Width && m_TexFgHeld.desc.Height == bb.Height
 					&& m_TexFgHeld.desc.Format == bb.Format) {
-				m_pDeviceContext->CopyResource(pBackBuffer, m_TexFgHeld.pTexture);
+				if (!FgHeldByRife(pBackBuffer)) {
+					m_pDeviceContext->CopyResource(pBackBuffer, m_TexFgHeld.pTexture);
+				}
 			} else {
 				m_bFgHeld = false;   // another size, or nowhere to draw beside it
 			}

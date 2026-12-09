@@ -157,6 +157,10 @@ void CDX11VideoProcessor::CadenceReset()
 	m_cadenceAhead.store(0, std::memory_order_relaxed);
 	m_fgWarm = m_fgPlanned = m_fgShort = 0;
 	m_fgGpuFree = 0;
+	m_fgRifeFree = 0;
+	m_fgHeldRife = -1;
+	m_fgRifeJudgedFrames = m_fgRifeJudgedTaken = 0;
+	m_fgRifeJudgedShort = 0;
 	m_bFgHeld = false;
 	m_cadenceVfgShort = 0;
 	m_bCadenceRetimeEcho = false;
@@ -351,6 +355,19 @@ void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 	}
 	// VFG's model for the hiccups, judged before one needs it.
 	CadenceJudgeVfg();
+	// RIFE's state in the trace as it changes: ready, its model and what a picture took it as it
+	// was warmed up, or why it cannot run.
+	if (m_PacingTrace.Enabled() && m_FrameMaker.Wanted() == CFrameMaker::Generator::Rife) {
+		const int state = m_FrameMaker.RifeReady() ? 2 : m_FrameMaker.RifeFailed() ? 3 : m_FrameMaker.RifeLoading() ? 1 : 0;
+		if (state != m_fgRifeTraced) {
+			m_fgRifeTraced = state;
+			if (state == 2) {
+				m_PacingTrace.Note(std::format(L"frame generation: RIFE ready, {}, {:.1f} ms a picture", m_FrameMaker.RifeStatus(), m_FrameMaker.RifeMs()));
+			} else if (state == 3) {
+				m_PacingTrace.Note(L"frame generation: RIFE cannot run: " + m_FrameMaker.RifeStatus());
+			}
+		}
+	}
 	// What a made picture costs this GPU on pictures of this size, measured on the pair at hand
 	// and not shown: guessed instead, a film the GPU is busy with would never try a made picture,
 	// and never learn that it could. For the hiccups, more than once: the first is made cold, and
@@ -469,10 +486,11 @@ void CDX11VideoProcessor::FilmStarts()
 // Auto and NVIDIA VFG ask for VFG, which the frame maker loads while EchoFG makes the pictures,
 // and so does the hiccups' interpolated frame with the frame generation off: VFG where it runs
 // and has the time, EchoFG otherwise (CadenceJudgeVfg, CadencePresentMade). EchoFG alone where it
-// is asked for.
+// is asked for. RIFE where it is asked for, EchoFG making what it has no time for and the hiccups.
 CFrameMaker::Generator CDX11VideoProcessor::FgGenerator() const
 {
-	return m_iFrameGen == FRAMEGEN_EchoFG ? CFrameMaker::Generator::EchoFG : CFrameMaker::Generator::Vfg;
+	return m_iFrameGen == FRAMEGEN_EchoFG ? CFrameMaker::Generator::EchoFG
+		: m_iFrameGen == FRAMEGEN_Rife ? CFrameMaker::Generator::Rife : CFrameMaker::Generator::Vfg;
 }
 
 // The frame generation's presentation runs a frame behind the drawing: each picture's interval
@@ -573,6 +591,20 @@ void CDX11VideoProcessor::SetFrameLatency(const UINT frames)
 	}
 }
 
+// The frame held back, RIFE's where it was asked for it and is done now, as the next picture's
+// Render puts the held frame in the back buffer: composed there in place of EchoFG's. False, the
+// held frame is copied as it was composed.
+bool CDX11VideoProcessor::FgHeldByRife(ID3D11Texture2D* pBackBuffer)
+{
+	const int k = m_fgHeldRife;
+	m_fgHeldRife = -1;
+	if (k < 0 || !(m_fgHeld.t > 0.0f && m_fgHeld.t < 1.0f) || !m_FrameMaker.TakeRife(m_pDeviceContext, k, m_fgHeldRifeIndex)) {
+		return false;
+	}
+	FgCompose(pBackBuffer, m_fgHeld, m_fgHeldRifeIndex, nullptr, m_fgHeldRow.rtStart);
+	return true;
+}
+
 bool CDX11VideoProcessor::FgPresentHeld(CComPtr<ID3D11Texture2D>& pBackBuffer, const bool bTrace)
 {
 	m_bFgHeld = false;
@@ -614,6 +646,40 @@ void CDX11VideoProcessor::FgJudge()
 		m_fgWarm = m_fgPlanned = m_fgShort = 0;
 	} else {
 		m_bFgJudgeHeld = false;
+	}
+	// RIFE is left for EchoFG where, of 240 pictures to make, it makes fewer than one in eight in
+	// time, or more than one in 24 has no time even for EchoFG or is left out: its queue takes the
+	// GPU from the renderer's own work, which it does not see in its own time. A picture it was
+	// asked for and has not done when its refresh comes still holds the GPU while EchoFG makes it in
+	// its place. In a 2880x1620 window on the RTX 4060, RIFE at 48.8 ms a picture made 43 of 2596 in
+	// time, and 5 frames were shown late and 2 left out in 40 s, where EchoFG alone had none; at
+	// 1280x720 behind DLSS 5 NR and DLSS SR, it made 476 of 2100 in time at 22.0 ms, and 202
+	// pictures had no time, 618 frames were left out and 415 shown late, where EchoFG alone had 1, 1
+	// and 4. Until the pictures' size changes (CFrameMaker::Take).
+	if (m_FrameMaker.MakesRife()) {
+		const uint64_t frames = m_FrameMaker.RifeFrames(), taken = m_FrameMaker.RifeTaken();
+		const unsigned nShort = m_PresentSchedule.FramesNotMade() + m_PresentSchedule.FramesLate();
+		if (frames < m_fgRifeJudgedFrames || taken < m_fgRifeJudgedTaken || nShort < m_fgRifeJudgedShort || m_bFgJudgeHeld) {
+			m_fgRifeJudgedFrames = frames;   // started again, or the screen changing
+			m_fgRifeJudgedTaken = taken;
+			m_fgRifeJudgedShort = nShort;
+		} else if (frames - m_fgRifeJudgedFrames >= 240) {
+			const uint64_t n = frames - m_fgRifeJudgedFrames, inTime = taken - m_fgRifeJudgedTaken;
+			const unsigned shortNow = nShort - m_fgRifeJudgedShort;
+			m_fgRifeJudgedFrames = frames;
+			m_fgRifeJudgedTaken = taken;
+			m_fgRifeJudgedShort = nShort;
+			if (inTime * 8 < n || (uint64_t)shortNow * 24 > n) {
+				const double ms = m_FrameMaker.RifeMs();
+				m_FrameMaker.GiveUpRife(std::format(L"too slow here: {} of {} in time, {} frames short, {:.1f} ms a picture", inTime, n, shortNow, ms));
+				m_fgRifeFree = 0;
+				m_fgHeldRife = -1;
+				if (m_PacingTrace.Enabled()) {
+					m_PacingTrace.Note(L"frame generation: RIFE left for EchoFG, " + m_FrameMaker.RifeStatus());
+				}
+				UpdateStatsPresent();
+			}
+		}
 	}
 	if (!m_FrameMaker.MakesVfg()) {
 		return;
@@ -697,8 +763,42 @@ bool CDX11VideoProcessor::FgPresentFrames(const int n, CComPtr<ID3D11Texture2D>&
 	if (tickGpuDone) {
 		m_fgGpuFree = std::min(m_fgGpuFree, tickGpuDone);
 	}
+	m_fgHeldRife = -1;
 	int made = 0;
 	const bool bPair = m_FrameMaker.Ready() && m_FrameMaker.HavePair();
+
+	// RIFE is asked for the interval's pictures at once, as soon as the drawn picture is done, on a
+	// queue of its own: a picture takes it several refreshes. Only those it can make in time, one
+	// after the other at what one costs it now, and before what EchoFG would need in its place:
+	// what cannot be is not asked for, and leaves the GPU to the rest. Asked for and not done when
+	// its refresh comes, a picture is EchoFG's (Make).
+	int rifeOf[CFrameMaker::kMaxMade + 1];
+	std::fill(std::begin(rifeOf), std::end(rifeOf), -1);
+	if (bPair && cut != 1 && m_FrameMaker.MakesRife()) {
+		const double rifeMs = m_FrameMaker.RifeMs();
+		if (m_FrameMaker.RifeIdle()) {
+			m_fgRifeFree = 0;
+		}
+		if (rifeMs > 0 && m_FrameMaker.RifePair(m_pDeviceContext)) {
+			long long tickFree = std::max((long long)GetPreciseTick(), m_fgRifeFree);
+			int k = 0;
+			for (int i = 0; i < n && i < (int)std::size(rifeOf) && k < CRifeGenerator::kOutputs; i++) {
+				const CPresentSchedule::Plan& f = frames[i];
+				if (!(f.t > 0.0f && f.t < 1.0f)) {
+					continue;
+				}
+				const long long tickDone = tickFree + (long long)((rifeMs * 1.1 + 1.0) * ticksPerMs);
+				if (tickDone <= m_PresentSchedule.ReadyBy(f) - (long long)(madeMs * ticksPerMs) && m_FrameMaker.RifeAsk(f.t, k)) {
+					rifeOf[i] = k++;
+					tickFree = tickDone;
+				}
+			}
+			if (k) {
+				m_pDeviceContext->Flush();   // the pair's copies on their way: RIFE's queue waits for them
+				m_fgRifeFree = tickFree;
+			}
+		}
+	}
 	const auto Make = [&](const int i) {
 		CPresentSchedule::Plan& f = frames[i];
 		if (!(f.t > 0.0f && f.t < 1.0f)) {
@@ -709,6 +809,31 @@ bool CDX11VideoProcessor::FgPresentFrames(const int n, CComPtr<ID3D11Texture2D>&
 		const bool bCounted = m_fgWarm >= kFgWarm && !m_FrameMaker.VfgLoading();
 		m_fgWarm += m_fgWarm < kFgWarm ? 1 : 0;
 		m_fgPlanned += bCounted ? 1 : 0;
+		if (m_FrameMaker.MakesRife() && cut != 1 && bPair) {
+			m_FrameMaker.RifeFrame();
+		}
+		// RIFE's where it was asked for it: waited for until EchoFG would have no time left in its
+		// place, a millisecond at a time. Not the frame held back, which the render thread would wait
+		// for before it draws the next picture: EchoFG's at once, and RIFE's in its place if it is done
+		// when the next picture's Render puts it in the back buffer (FgHeldByRife).
+		if (i < (int)std::size(rifeOf) && rifeOf[i] >= 0 && made < CFrameMaker::kMaxMade) {
+			const bool bHeld = i == n - 1;
+			const long long tickLatest = m_PresentSchedule.ReadyBy(f) - (long long)(madeMs * ticksPerMs);
+			for (;;) {
+				const long long tickNow = (long long)GetPreciseTick();
+				if (bHeld || m_FrameMaker.RifeDone(rifeOf[i]) || tickNow >= tickLatest || m_pFilter->m_filterState != State_Running) {
+					break;
+				}
+				m_PreciseSleep.Sleep(std::min(1.0, (double)(tickLatest - tickNow) / ticksPerMs));
+			}
+			if (m_FrameMaker.TakeRife(m_pDeviceContext, rifeOf[i], made)) {
+				return made++;
+			}
+			if (bHeld) {
+				m_fgHeldRife = rifeOf[i];
+				m_fgHeldRifeIndex = made;   // where EchoFG makes it, below
+			}
+		}
 		const long long tickMade = std::max((long long)GetPreciseTick(), m_fgGpuFree) + (long long)(madeMs * ticksPerMs);
 		const bool bInTime = tickMade <= m_PresentSchedule.ReadyBy(f);
 		if (!bInTime && cut != 1 && m_PacingTrace.Enabled() && m_fgShortNoted < 40) {

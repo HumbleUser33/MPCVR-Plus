@@ -232,10 +232,11 @@ vectors are given back.
 | Generator | 1080p | GPU | 4K | GPU | Zero vectors (1080p) | Across a cut |
 |---|---|---|---|---|---|---|
 | NVIDIA VFG, high | 38.93 | 31.6 ms | | | (its own motion) | |
-| **NVIDIA VFG, medium** | **38.85** | 4.4 ms | **39.14** | 5.6 ms | (its own motion) | 16.1 |
+| **NVIDIA VFG, medium** | **38.85** | 4.4 ms | 39.14 | 5.6 ms | (its own motion) | 16.1 |
 | NVIDIA VFG, low | 38.44 | 1.1 ms | | | (its own motion) | |
 | RIFE 4.26 (DirectML, fp32) | 38.86 | 64.1 ms | 19.33 | (out) | (its own motion) | 17.3 |
 | RIFE 4.25 (DirectML, fp32) | 38.84 | 64.9 ms | | | (its own motion) | 15.9 |
+| RIFE 4.26, the filter's (DirectML, fp16, flow) | 38.84 | 46.7 ms | **39.21** | 48.3 ms | (its own motion) | 17.3 |
 | DLSS FG (NGX, 310.9.16) | 38.44 | 2.7 ms | 38.73 | 6.1 ms | **38.36** | 15.4 |
 | ANR FG V.B20 | 38.39 | (Vulkan) | 38.73 | (Vulkan) | 33.50 | 15.4 |
 | EchoFG (the filter's) | 38.33 | **0.9 ms** | 38.60 | 3.7 ms | 33.27 | 16.7 |
@@ -792,8 +793,9 @@ What these numbers say:
   - half floats, which DirectML runs on the tensor cores, need the model converted;
   - TensorRT is NVIDIA's, where VFG already gives the same pictures at 4.5 ms.
 
-RIFE stays on the bench as the open measure of a learned interpolator. Nothing of it goes into the
-filter.
+RIFE stays on the bench as the open measure of a learned interpolator. Nothing of it went into the
+filter until the maintainer asked for it to be tried on GPUs well above the 4060 (*RIFE in half
+floats, and as the filter runs it*, below).
 
 ### EchoFG keeps the pair's passes (`--tfggen --fggens echo,echofresh`, 8 December 2026)
 
@@ -843,13 +845,97 @@ Optical Flow raw, on the RTX 4060:
 - **The renderer still times the first picture of a pair**, and counts that time for each picture:
   its schedule plans the later ones at the first one's cost.
 
+### RIFE in half floats, and as the filter runs it (`--fggens echo,riferender`, 9 December 2026)
+
+**Why.** The maintainer means to try RIFE on GPUs well above the RTX 4060, an RTX 4080 and an
+RTX 5090, and it went into the filter for that (*Pictures made by*: *RIFE (EchoFG when late)*).
+The models it could take were measured first, one a run, alone with EchoFG on the card: nine
+generators at once had its 8 GB full and paging.
+
+**The models** `rife_convert.py` makes from vs-mlrt's RIFE 4.26:
+
+- *its size known*: the input's and the output's height and width named, so that DirectML builds
+  the whole network for the size as the session is made;
+- *fp16*: the weights and the work in half floats, the input and the output too, where the tensor
+  cores take them;
+- *fp16, the grids in 32-bit floats*: the grids the five warps sample with kept in 32-bit floats,
+  a coordinate from -1 to 1 in a half float being to half a pixel near the edges at 1920 wide;
+- *scale 0.5*: Practical-RIFE's scale for 4K, the flow found on the pictures reduced by two;
+- *flow*, the filter's: the end cut off. The network gives the flow it found to each picture and
+  the mask that blends them, and the filter's own pass makes the picture from them as that end did,
+  at the pictures' size and in 32-bit floats (`Shaders/d3d12/cs_rife_unpack.hlsl`). Above 2560x1440
+  the network works at half the pictures' size, the flow and the mask carried back to it.
+
+The filter's is run by `riferender`, which is the filter's own code (`CRifeGenerator`): its Direct3D
+12 device, its passes and its session. Its time is the filter's, from the pair's packing to the
+picture made.
+
+**1080p x2**, EchoFG on Optical Flow raw:
+
+| | Whole | Edges | Inside | Across a cut | Occlusions | Uncovered | Covered | GPU |
+|---|---|---|---|---|---|---|---|---|
+| EchoFG | 38.33 | 38.91 | 38.52 | 16.73 | 31.91 | 31.89 | 31.82 | **0.83 ms** |
+| RIFE 4.26, vs-mlrt's | **38.86** | **39.67** | **38.90** | 17.32 | 32.81 | **32.83** | **32.80** | 62.24 ms |
+| its size known | **38.86** | **39.67** | **38.90** | 17.32 | 32.81 | **32.83** | **32.80** | 58.65 ms |
+| fp16 | 38.71 | 39.48 | 38.75 | 17.31 | 32.80 | 32.82 | 32.79 | 47.73 ms |
+| **the filter's**: flow, fp16 | 38.84 | 39.62 | 38.88 | 17.31 | 32.81 | 32.82 | 32.79 | 46.71 ms |
+
+- **Half floats** take 19 % off the time of the model whose size is known, 47.7 ms against 58.7, and
+  0.15 dB off the whole picture. Most of the network's operations are not convolutions (157
+  additions, multiplications and activations against 59 convolutions), and tensor cores speed up
+  only those.
+- **The grids in 32-bit floats** gave pictures at 11.17 dB, nothing like RIFE's, and the filter's
+  code, run on that model, the same to the last digit: DirectML does not take the model so made.
+  It was left there.
+- **The last warp in 32-bit floats** gives back what half floats took: 38.84 against 38.86, for less
+  time than half floats throughout. 46.81 ms as its session was warmed up.
+
+**1080p x4**, the whole picture at 1/4, 2/4 and 3/4, then the uncovered column: the filter's makes
+the 32-bit model's within 0.01 dB.
+
+| | 1/4 | 2/4 | 3/4 | Uncovered | Across a cut | GPU |
+|---|---|---|---|---|---|---|
+| EchoFG | 35.06 | 33.77 | 35.36 | 27.55 | 19.64 | 0.64 ms |
+| RIFE 4.26, vs-mlrt's (8 December) | 35.37 | 34.18 | 35.66 | 27.98 | 22.36 | |
+| the filter's: flow, fp16 | 35.36 | 34.18 | 35.65 | 27.98 | 22.36 | 47.09 ms |
+
+**4K** does not work with RIFE's models as they are: at its scale 0.5, in 32-bit floats as in half
+ones, the whole picture was at 19.06 dB, below the plain blend's 33.75, for 171 ms a picture in half
+floats. The filter's network works at half the size there, 1920x1088: the same work as at 1080p,
+and pictures warped at 4K. **4K x2**:
+
+| | Whole | Edges | Inside | Across a cut | Occlusions | Uncovered | Covered | GPU |
+|---|---|---|---|---|---|---|---|---|
+| EchoFG | 38.60 | 39.22 | 38.79 | 16.69 | 32.48 | 32.47 | 32.45 | **3.75 ms** |
+| NVIDIA VFG, medium | 39.14 | 39.97 | 39.21 | 12.43 | 33.06 | 33.05 | 33.02 | 5.90 ms |
+| **the filter's RIFE** | **39.21** | **40.01** | **39.27** | **17.10** | **33.22** | **33.24** | **33.22** | 48.26 ms |
+
+**4K x4**:
+
+| | 1/4 | 2/4 | 3/4 | Uncovered | Across a cut | GPU |
+|---|---|---|---|---|---|---|
+| EchoFG | 35.20 | 33.88 | 35.51 | 28.03 | 19.57 | **2.90 ms** |
+| NVIDIA VFG, medium | **35.70** | 34.25 | **35.99** | 28.26 | **30.61** | 6.12 ms |
+| the filter's RIFE | 35.61 | **34.37** | 35.89 | **28.41** | 22.26 | 49.23 ms |
+
+What these numbers say:
+
+- **At 4K the filter's RIFE makes the best pictures** at x2, 0.07 dB above VFG over the whole picture
+  and 0.19 where something is uncovered, and at x4 VFG's within 0.12 dB either way.
+- **It costs eight times VFG's time at 4K**, 48 ms a picture against 5.9, and the same at 1080p as at
+  4K. A 24 fps film at 60Hz wants two pictures made every 41.7 ms: on the 4060 RIFE can make fewer
+  than one in two, the rest EchoFG's.
+- **It knows no cut**, where VFG's own test shows the new shot at x4; the filter makes nothing across
+  one whoever makes the pictures (the manual's *Across a cut nothing is made*).
+- **What would make it faster** is TensorRT, NVIDIA's own runtime, not built yet.
+
 ## 3. What each needs, and what may be shipped
 
 | Generator | API | Its runtime | Ships with the filter? |
 |---|---|---|---|
 | EchoFG | Direct3D 11 (the filter's) | ours (EchoStorm, MIT) | yes |
 | NVIDIA VFG | CUDA (D3D11 or D3D12 by interop) | nvidia-vfx (NVIDIA licence, Ada and Blackwell) | no: beside the filter, as nvngx |
-| RIFE | Direct3D 12 (DirectML, through ONNX Runtime) | vs-mlrt's ONNX of Practical-RIFE (MIT), ONNX Runtime and DirectML (MIT) | no: 64 ms a picture at 1080p, bench only |
+| RIFE | Direct3D 12 (DirectML, through ONNX Runtime) | vs-mlrt's ONNX of Practical-RIFE (MIT), ONNX Runtime (MIT), DirectML (Microsoft's terms, redistributable) | its own zip, a folder beside the 64-bit filter: 47 ms a picture at 1080p on the 4060 |
 | DLSS FG | Direct3D 12 | nvngx_dlssg.dll (NVIDIA) | no: beside the filter |
 | ANR FG | Direct3D 12 (Vulkan inside) | Apex Compute, no licence published | no: bench only |
 | FSR 3.1 FG | Direct3D 12 | AMD signed DLLs (MIT SDK) | yes, the signed DLLs |
