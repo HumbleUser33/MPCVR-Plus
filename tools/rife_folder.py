@@ -44,10 +44,11 @@ filter does not run it. Each picture RIFE has not made by its refresh is EchoFG'
 (Ctrl+J) say how many it made in time and what one costs it.
 
 What is in it:
-- {models}: RIFE 4.26 (Practical-RIFE, by hzwer, MIT licence: licenses\\RIFE-LICENSE.txt), as the
-  vs-mlrt project exports it to ONNX, converted by the filter's rife_convert.py to half floats and
-  to give the motion it finds, from which the filter makes the picture. Above 2560x1440 the network
-  works at half the pictures' size, as Practical-RIFE's scale 0.5 does for 4K.
+- {models}:
+  RIFE 4.26 (Practical-RIFE, by hzwer, MIT licence: licenses\\RIFE-LICENSE.txt), as the vs-mlrt
+  project exports it to ONNX, converted by the filter's rife_convert.py to half floats and to give
+  the motion it finds, from which the filter makes the picture. Above 2560x1440 the network works
+  at half the pictures' size, as Practical-RIFE's scale 0.5 does for 4K.
 - onnxruntime.dll: ONNX Runtime {ort} with DirectML (Microsoft, MIT licence:
   licenses\\onnxruntime-LICENSE.txt and onnxruntime-ThirdPartyNotices.txt).
 - DirectML.dll: DirectML {dml} (Microsoft; its terms: licenses\\DirectML-LICENSE.txt and

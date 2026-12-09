@@ -4613,7 +4613,7 @@ resolve them, written again for this renderer's PQ BT.2020 picture.
 
 **RIFE** (`Source/FrameGen/rife/`, `Shaders/d3d12/cs_rife_*.hlsl`) runs Practical-RIFE's network,
 version 4.26, by **hzwer** (`github.com/hzwer/Practical-RIFE`), under the **MIT**
-licence, as the **vs-mlrt** project (AmusementClub) exports it to ONNX; `rife_convert.py` converts
+licence (`Source/FrameGen/rife/RIFE-LICENSE.txt`), as the **vs-mlrt** project (AmusementClub) exports it to ONNX; `rife_convert.py` converts
 it to half floats and cuts its end off, which the filter's pass does in its place. It runs on
 **ONNX Runtime** (Microsoft, MIT), whose C headers are in `Source/FrameGen/rife/ort/` with their
 licence, and **DirectML** (Microsoft). None of them is in the filter's zip: the RIFE zip carries
