@@ -96,7 +96,6 @@
     <ClCompile Include="FrameGen\vfg\VfgGenerator.cpp" />
     <ClCompile Include="FrameGen\echo\EchoFlow.cpp" />
     <ClCompile Include="FrameGen\echo\EchoSynth11.cpp" />
-    <ClCompile Include="FrameGen\occ\OccSynth11.cpp" />
     <ClCompile Include="DX11VideoProcessorCadence.cpp" />
     <ClCompile Include="DX11VideoProcessorStats.cpp" />
     <ClCompile Include="DX11VideoProcessorHdrCurve.cpp" />
@@ -156,7 +155,6 @@
     <ClInclude Include="FrameGen\vfg\VfgGenerator.h" />
     <ClInclude Include="FrameGen\echo\EchoFlow.h" />
     <ClInclude Include="FrameGen\echo\EchoSynth11.h" />
-    <ClInclude Include="FrameGen\occ\OccSynth11.h" />
     <ClInclude Include="DLSS\NgxRuntime.h" />
     <ClInclude Include="Upscale\MpvShader.h" />
     <ClInclude Include="Upscale\MpvShaderTables.h" />

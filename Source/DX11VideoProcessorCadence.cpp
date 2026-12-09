@@ -190,7 +190,7 @@ void CDX11VideoProcessor::CadenceReadTiming()
 		m_PacingTrace.SetGpu(m_cadenceMadeRt, -1.0f, (float)ms);   // on the made picture's own line
 	} else if (FgEvery() == 0) {   // the frame generation makes pictures all along: no note for each
 		m_PacingTrace.Note(std::format(L"cadence slips: {}'s interpolated frame of {}x{} takes {:.1f} ms of GPU",
-			m_FrameMaker.LastReadVfg() ? std::format(L"VFG {}", CFrameMaker::ModeName(m_FrameMaker.VfgMode())) : std::wstring(m_FrameMaker.SynthName()),
+			m_FrameMaker.LastReadVfg() ? std::format(L"VFG {}", CFrameMaker::ModeName(m_FrameMaker.VfgMode())) : std::wstring(L"EchoFG"),
 			m_FrameMaker.Width(), m_FrameMaker.Height(), ms));
 	}
 }
@@ -239,13 +239,6 @@ bool CDX11VideoProcessor::CadenceMake(const float t, const int index, const bool
 			pRaw = m_MotionStage.VectorsView(kMotionMadeRaw);
 			raw.kind = CMotionStage::Kind::RawBack;
 			if (m_MotionStage.Settings().bidirectional && m_MotionStage.Vectors(m_pDeviceContext, kMotionMadeBack, raw)) {
-				pBack = m_MotionStage.VectorsView(kMotionMadeBack);
-			}
-		} else if (!bMerged && pMotion && m_FrameMaker.MakesOcc() && m_MotionStage.Settings().bidirectional) {
-			// OccFG: the raw ones the other way, the same measurement's, for the frame a point is
-			// taken from.
-			raw.kind = CMotionStage::Kind::RawBack;
-			if (m_MotionStage.Vectors(m_pDeviceContext, kMotionMadeBack, raw)) {
 				pBack = m_MotionStage.VectorsView(kMotionMadeBack);
 			}
 		}
@@ -476,11 +469,10 @@ void CDX11VideoProcessor::FilmStarts()
 // Auto and NVIDIA VFG ask for VFG, which the frame maker loads while EchoFG makes the pictures,
 // and so does the hiccups' interpolated frame with the frame generation off: VFG where it runs
 // and has the time, EchoFG otherwise (CadenceJudgeVfg, CadencePresentMade). EchoFG alone where it
-// is asked for, and OccFG, EchoFG where it cannot start.
+// is asked for.
 CFrameMaker::Generator CDX11VideoProcessor::FgGenerator() const
 {
-	return m_iFrameGen == FRAMEGEN_EchoFG ? CFrameMaker::Generator::EchoFG
-		: m_iFrameGen == FRAMEGEN_OccFG ? CFrameMaker::Generator::OccFG : CFrameMaker::Generator::Vfg;
+	return m_iFrameGen == FRAMEGEN_EchoFG ? CFrameMaker::Generator::EchoFG : CFrameMaker::Generator::Vfg;
 }
 
 // The frame generation's presentation runs a frame behind the drawing: each picture's interval
@@ -642,7 +634,7 @@ void CDX11VideoProcessor::FgJudge()
 			if (m_PacingTrace.Enabled()) {
 				m_PacingTrace.Note(std::format(L"frame generation: {:.1f} ms a picture, {:.1f} an interval of {:.1f} and more, {} of {} with no time; one step cheaper: {}",
 					madeMs, needMs, filmMs, nShort, planned, m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg
-						? std::format(L"VFG {}", CFrameMaker::ModeName(m_FrameMaker.VfgMode())) : std::wstring(m_FrameMaker.SynthName())));
+						? std::format(L"VFG {}", CFrameMaker::ModeName(m_FrameMaker.VfgMode())) : std::wstring(L"EchoFG")));
 			}
 		}
 		m_fgPlanned = m_fgShort = 0;
@@ -810,7 +802,7 @@ void CDX11VideoProcessor::CadenceVfgDown(const std::wstring& why)
 	if (m_PacingTrace.Enabled()) {
 		m_PacingTrace.Note(std::format(L"cadence slips: VFG {} {}; one step cheaper: {}", CFrameMaker::ModeName(mode), why,
 			m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg ? std::format(L"VFG {}", CFrameMaker::ModeName(m_FrameMaker.VfgMode()))
-				: std::wstring(m_FrameMaker.SynthName())));
+				: std::wstring(L"EchoFG")));
 	}
 	UpdateStatsPresent();
 }
@@ -830,7 +822,7 @@ bool CDX11VideoProcessor::CadencePresentMade(const CPresentSchedule::Plan& plan,
 	const double echoMs = m_FrameMaker.EchoMs();
 	const auto TicksFor = [ticksPerMs](const double ms) { return (long long)((ms + 1.0) * ticksPerMs); };
 	const auto Who = [&](const bool bEcho) {
-		return bEcho ? std::format(L"{}'s {:.1f} ms", m_FrameMaker.SynthName(), echoMs)
+		return bEcho ? std::format(L"EchoFG's {:.1f} ms", echoMs)
 			: std::format(L"VFG {}'s {:.1f} ms", CFrameMaker::ModeName(m_FrameMaker.VfgMode()), vfgMs);
 	};
 	const bool bEchoQuicker = !bVfg || echoMs < vfgMs;

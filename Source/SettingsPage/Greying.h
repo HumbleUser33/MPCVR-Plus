@@ -176,14 +176,14 @@ inline Greying GreyingFor(const Settings_t& s, bool bWin8, bool bWin10, bool bDo
 
 	// The motion vectors, measured once for all who take them (MeasureMotion), each step's list
 	// live with the step asked for: DLSS Super Resolution; DLSS 5 NR; the DLAA, the Picture
-	// cleaner or DLSS Super Resolution's own; EchoFG and OccFG where they may make pictures -- the
-	// frame generation unless NVIDIA VFG alone is asked for, or with it off the hiccups' made pictures,
+	// cleaner or DLSS Super Resolution's own; EchoFG where it may make pictures -- the frame
+	// generation unless NVIDIA VFG alone is asked for, or with it off the hiccups' made pictures,
 	// EchoStorm's size included. Edge Aegis's half resolution with an entry that has Edge Aegis.
 	// The resolution with any of them, and with VFG, which measures its own motion at it too.
 	g.bMotionSR = bDlssSR;
 	g.bMotionNR = s.bUseD3D11 && s.bDlssNR;
 	g.bMotionDlaa = bCleaner || (bDlssSR && s.bDlssSRDlaa);
-	g.bMotionMade = bRenderAhead && (s.iFrameGen == FRAMEGEN_Auto || s.iFrameGen == FRAMEGEN_EchoFG || s.iFrameGen == FRAMEGEN_OccFG
+	g.bMotionMade = bRenderAhead && (s.iFrameGen == FRAMEGEN_Auto || s.iFrameGen == FRAMEGEN_EchoFG
 		|| (s.iFrameGen == FRAMEGEN_Off && s.iCadenceSlips == CADENCE_SLIPS_OnCutOrMade));
 	g.bMotionEdgeAegisHalf = g.bMotionMade && (s.iMotionMade == MOTION_MADE_Merged || s.iMotionMade == MOTION_MADE_EchoStormAegis);
 	g.bMotionResolution = g.bMotionSR || g.bMotionNR || g.bMotionDlaa || g.bMotionMade || g.bFrameGenVfg;

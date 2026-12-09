@@ -1313,66 +1313,6 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 			Check(bStaleDiffers, std::format("the vectors renamed change the picture, so the check above can fail at {}x{}", W, H).c_str());
 		}
 
-		// OccFG through the frame maker, as the renderer asks for it (Generator::OccFG): given the
-		// vectors under a name and the motion the other way round, it makes the pictures COccSynth11
-		// makes with the Enhanced FG's rule the frame maker gives it -- tau 60, the picture taken
-		// whole, kappa 2 against the field given, 8 against the splats' with none -- to the byte,
-		// the pair's passes kept from the first picture; and they are not EchoFG's.
-		{
-			CEchoFlow back;
-			bool bOcc = back.Init(dev) && back.Ensure(dev, W, H);
-			if (bOcc) {
-				// the frame before from the frame now: before(x) ~ now(x + w), as Edge Aegis has it
-				back.Prime(ctx, texC.pShaderResource, 0, 203.0f);
-				back.Measure(ctx, texA.pShaderResource, texC.pShaderResource, 0, 203.0f);
-			}
-			CStabilizerPasses sp;
-			std::string spError;
-			CFrameMaker maker;
-			maker.SetGenerator(CFrameMaker::Generator::OccFG, 1);
-			bool bStarted = false;
-			const CRect whole(0, 0, W, H);
-			bOcc = bOcc && sp.Init(dev, spError) && maker.Take(dev, ctx, texA.pTexture, whole, bStarted)
-				&& maker.Take(dev, ctx, texC.pTexture, whole, bStarted)
-				&& maker.Prepare(dev, ctx, sp.InputLayout(), sp.VertexShader(), sp.SamplerPoint(), sp.SamplerLinear())
-				&& maker.MakesOcc();
-			// (its own, from its first picture: the grain's seed counts the pictures made)
-			COccSynth11 ref;
-			ref.SetAnalysisScale(W > 2560 ? 4 : 2);
-			CEchoSynth11 echo;
-			echo.SetAnalysisScale(W > 2560 ? 4 : 2);
-			bOcc = bOcc && ref.Init(dev) && ref.Ensure(dev, W, H) && echo.Init(dev) && echo.Ensure(dev, W, H);
-			const float times[3] = { 0.25f, 0.75f, 0.5f };
-			int same = 0, made = 0;
-			size_t notEcho = 0;
-			for (int i = 0; i < 3 && bOcc; i++) {
-				// the first two with the motion the other way, the last without
-				ID3D11ShaderResourceView* pBack = i < 2 ? back.MotionView() : nullptr;
-				COccSynth11::Rule rule;
-				rule.flags = COccSynth11::kOutside | COccSynth11::kSide | COccSynth11::kBackward;
-				rule.tau = 60.0f;
-				rule.kappa = pBack ? 2.0f : 8.0f;
-				rule.ramp = 20.0f;
-				rule.cap = 1.0f;
-				std::vector<uint8_t> m, r, e;
-				bOcc = maker.Make(ctx, times[i], i, flow.MotionView(), 0, false, nullptr, pBack, false, 7)
-					&& ReadTexture(dev, ctx, maker.Made(i).pTexture, 4, m)
-					&& ref.Make(ctx, texA.pShaderResource, texC.pShaderResource, flow.MotionView(), pBack, outUav, times[i], 0, 203.0f, 0.6f, 1.0f, rule, 0)
-					&& ReadTexture(dev, ctx, texOut.pTexture, 4, r)
-					&& echo.Make(ctx, texA.pShaderResource, texC.pShaderResource, flow.MotionView(), outUav, times[i], 0, 203.0f, 0.6f, 1.0f)
-					&& ReadTexture(dev, ctx, texOut.pTexture, 4, e);
-				made += bOcc ? 1 : 0;
-				same += bOcc && m == r ? 1 : 0;
-				for (size_t v = 0; bOcc && v < m.size() && v < e.size(); v++) {
-					notEcho += m[v] != e[v] ? 1 : 0;
-				}
-			}
-			Out("  %dx%d, OccFG through the frame maker: %d of %d pictures COccSynth11's to the byte, two with the motion the other way and one without (%s); %zu values not EchoFG's\n",
-				W, H, same, made, (const char*)CW2A(maker.SynthName()), notEcho);
-			Check(bOcc && made == 3 && same == 3, std::format("the frame maker asked for OccFG makes OccFG's pictures, with the rule it says, at {}x{}", W, H).c_str());
-			Check(notEcho > 0, std::format("OccFG's pictures are not EchoFG's at {}x{}", W, H).c_str());
-		}
-
 		// What each part costs the GPU: the detector, the copy of the video area, the motion of
 		// both pictures from nothing, the synthesis.
 		CSceneCut cut;

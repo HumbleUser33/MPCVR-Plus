@@ -408,8 +408,8 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"if that matches the pictures at least twice as well, so grain is not taken for motion. "
 		"Camera and Raw as for DLSS SR." },
 	{ IDC_MOTION_MADE,
-		L"The motion EchoFG's pictures are made on, for the frame generation and the hiccups alike, "
-		"and OccFG's. NVIDIA VFG measures its own.\n"
+		L"The motion EchoFG's pictures are made on, for the frame generation and the hiccups alike. "
+		"NVIDIA VFG measures its own.\n"
 		"Auto (Raw), recommended: NVIDIA Optical Flow as it comes, or EchoStorm where it does not "
 		"run.\n"
 		"Camera + raw, Edge Aegis: better edges under heavy grain, for 3.1 ms a picture at 1080p on "
@@ -603,9 +603,6 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"Auto: NVIDIA VFG where it runs (RTX 40 and later, its runtime installed), EchoFG elsewhere. "
 		"NVIDIA VFG: VFG, EchoFG while its model loads; nothing where VFG cannot run. EchoFG: any "
 		"card with Direct3D feature level 11_1.\n"
-		"OccFG: EchoFG's analysis, with what a subject uncovers or covers taken from the one picture "
-		"that shows it instead of blended from both. On film it measured 0.2 to 0.9 dB below EchoFG; "
-		"to be judged by eye.\n"
 		"Each picture is asked for a frame earlier. Needs Direct3D 11 and render ahead." },
 	{ IDC_FRAMEGEN_VFG,
 		L"NVIDIA VFG's model, for the frame generation and the hiccups' interpolated frame "
@@ -879,7 +876,6 @@ void CVRSettingsPPage::FillCombos()
 	Combo_AddData(Item(IDC_FRAMEGEN), L"Auto (VFG, else EchoFG)", FRAMEGEN_Auto);
 	Combo_AddData(Item(IDC_FRAMEGEN), L"NVIDIA VFG",              FRAMEGEN_Vfg);
 	Combo_AddData(Item(IDC_FRAMEGEN), L"EchoFG",                  FRAMEGEN_EchoFG);
-	Combo_AddData(Item(IDC_FRAMEGEN), L"OccFG",                   FRAMEGEN_OccFG);
 	Combo_AddData(Item(IDC_FRAMEGEN_VFG), L"Low",                  FRAMEGEN_VFG_Low);
 	Combo_AddData(Item(IDC_FRAMEGEN_VFG), L"Medium (recommended)", FRAMEGEN_VFG_Medium);
 	Combo_AddData(Item(IDC_FRAMEGEN_VFG), L"High",                 FRAMEGEN_VFG_High);

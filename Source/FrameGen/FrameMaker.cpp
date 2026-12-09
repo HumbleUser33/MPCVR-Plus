@@ -29,23 +29,6 @@ namespace {
 constexpr float kSoften = 0.6f;        // as the frame generation branch gives EchoFG
 constexpr float kGrain = 1.0f;         // its grain matching, SDR only
 
-// OccFG's rule, the Enhanced FG's: a point seen from one frame only taken from that frame, whole,
-// where that costs less than from both, and a sample outside its frame taken from the other. Its
-// price and weight as measured on the bench (tools/dlssnr_probe/FG_BENCH.md, OccFG): 60 and 2
-// against the motion measured the other way, 60 and 8 against what EchoFG's splats say of it where
-// the source has none (EchoStorm without Edge Aegis). There, on film, it came 0.2 to 0.9 dB below
-// EchoFG; it is in the list to be judged by eye.
-COccSynth11::Rule OccRule(const bool bBackward)
-{
-	COccSynth11::Rule rule;
-	rule.flags = COccSynth11::kOutside | COccSynth11::kSide | COccSynth11::kBackward;
-	rule.tau = 60.0f;
-	rule.kappa = bBackward ? 2.0f : 8.0f;
-	rule.ramp = 20.0f;
-	rule.cap = 1.0f;
-	return rule;
-}
-
 bool MakeTimingQueries(ID3D11Device* pDevice, CComPtr<ID3D11Query> (&q)[3])
 {
 	if (!q[0]) {
@@ -89,14 +72,6 @@ void CFrameMaker::SetGenerator(const Generator generator, const unsigned vfgMode
 	const unsigned mode = std::min(vfgMode, (unsigned)CVfgGenerator::High);
 	if (generator == m_wanted && mode == m_vfgAsked && mode == m_vfgMode) {
 		return;
-	}
-	if ((generator == Generator::OccFG) != (m_wanted == Generator::OccFG)) {
-		// OccFG's times and EchoFG's are one list (EchoMs): those of the one left are forgotten.
-		// OccFG is made again where it is asked for again (PrepareOcc).
-		m_echoTimes.Clear();
-		m_Occ.Release();
-		m_bOccReady = false;
-		m_bOccFailed = false;
 	}
 	m_wanted = generator;
 	m_vfgAsked = mode;
@@ -175,13 +150,13 @@ std::wstring CFrameMaker::MotionText() const
 {
 	const wchar_t* const aegis = m_bEdgeAegisHalf && Width() > 2560 ? L"Edge Aegis at half resolution" : L"Edge Aegis";
 	switch (m_shownMotion) {
-	case Motion::OpticalFlow: return std::format(L"{} on the pair, {}, for {}", m_PairFlow.GetStatusLine(),
+	case Motion::OpticalFlow: return std::format(L"{} on the pair, {}, for EchoFG", m_PairFlow.GetStatusLine(),
 		m_source == Source::Merged ? std::format(L"camera and raw, merged with {}", aegis)
-		: m_source != Source::Cleaned ? L"raw" : m_pairFlow.globalModel > 0 ? L"camera" : L"cleaned", SynthName());
-	case Motion::StageMerged: return std::format(L"merged with {} for {}", aegis, SynthName());
-	case Motion::EchoStorm:   return std::format(L"EchoStorm {}x{} on the pair{}, for {}",
+		: m_source != Source::Cleaned ? L"raw" : m_pairFlow.globalModel > 0 ? L"camera" : L"cleaned");
+	case Motion::StageMerged: return std::format(L"merged with {} for EchoFG", aegis);
+	case Motion::EchoStorm:   return std::format(L"EchoStorm {}x{} on the pair{}, for EchoFG",
 		m_EchoFlow.AnalysisWidth(), m_EchoFlow.AnalysisHeight(),
-		!m_bPairAegis ? std::wstring() : std::wstring(L" and ") + aegis, SynthName());
+		!m_bPairAegis ? std::wstring() : std::wstring(L" and ") + aegis);
 	case Motion::Vfg:         return m_vfgMode < CVfgGenerator::High ? std::format(L"NVIDIA VFG's own, on {} lines", VfgMotionLines())
 		: std::wstring(L"NVIDIA VFG's own");
 	default:                  return {};   // the stage's, which says so itself
@@ -302,9 +277,6 @@ void CFrameMaker::Release()
 	m_vfgState.store(kVfgNone);
 	Reset();
 	m_Synth.Release();
-	m_Occ.Release();
-	m_bOccReady = false;
-	m_bOccFailed = false;
 	m_PairFlow.Release();
 	m_EchoFlow.Release();
 	m_EchoBack.Release();
@@ -351,7 +323,6 @@ void CFrameMaker::Reset()
 	m_EchoFlow.Forget();
 	m_EchoBack.Forget();
 	m_PairFlow.Reset();
-	m_pPairBack = nullptr;
 	m_motion = Motion::None;
 	m_pairMotion = Motion::None;
 }
@@ -399,7 +370,6 @@ bool CFrameMaker::Prepare(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, 
 		if (m_wanted == Generator::Vfg) {
 			StartVfg();   // asked for once EchoFG was ready, or another size
 		}
-		PrepareOcc(pDevice);   // the same
 		return true;
 	}
 	if (m_bFailed || !m_pictures[0].pTexture) {
@@ -441,39 +411,13 @@ bool CFrameMaker::Prepare(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, 
 	if (m_wanted == Generator::Vfg) {
 		StartVfg();
 	}
-	m_bOccReady = false;   // at this size
-	PrepareOcc(pDevice);
 	return true;
-}
-
-// OccFG, where it is asked for, once EchoFG is ready: EchoFG's shaders are its analysis, so it
-// runs where EchoFG does, and EchoFG makes the pictures where it cannot (OccStatus says why).
-void CFrameMaker::PrepareOcc(ID3D11Device* pDevice)
-{
-	if (m_wanted != Generator::OccFG || m_bOccReady || m_bOccFailed) {
-		return;
-	}
-	m_Occ.SetAnalysisScale(Width() > 2560 ? 4 : 2);   // EchoFG's cells
-	m_bOccReady = m_Occ.Init(pDevice) && m_Occ.Ensure(pDevice, Width(), Height());
-	m_bOccFailed = !m_bOccReady;
-	if (m_bOccFailed) {
-		DLog(L"CFrameMaker::PrepareOcc() : {}", m_Occ.Status());
-	}
-	m_echoTimes.Clear();   // EchoFG's until now
-}
-
-std::wstring CFrameMaker::OccStatus() const
-{
-	if (m_wanted != Generator::OccFG || m_bOccReady) {
-		return {};
-	}
-	return m_bOccFailed ? m_Occ.Status() : std::wstring(L"OccFG not started yet");
 }
 
 std::wstring CFrameMaker::Status() const
 {
 	std::wstring motion = m_PairFlow.HasFlow() ? m_PairFlow.GetStatusLine() : m_EchoFlow.Status();
-	return std::format(L"{} / {}", motion, MakesOcc() ? m_Occ.Status() : m_Synth.Status());
+	return std::format(L"{} / {}", motion, m_Synth.Status());
 }
 
 // What measuring on the pair needs for the source asked: Optical Flow made for its settings
@@ -498,7 +442,6 @@ bool CFrameMaker::MeasurePair(ID3D11DeviceContext* pContext, const UINT encoding
 {
 	m_measuredPair = m_pair;
 	m_pairMotion = Motion::None;
-	m_pPairBack = nullptr;
 	if (!EnsurePairMotion(pContext)) {
 		return false;
 	}
@@ -532,15 +475,6 @@ bool CFrameMaker::MeasurePair(ID3D11DeviceContext* pContext, const UINT encoding
 					m_Aegis.RunMerged(pContext, Last(), Before(), m_PairFlow.VectorsView(0), m_PairFlow.VectorsView(1), pBack,
 						encoding, kWhiteNits, m_bEdgeAegisHalf && Width() > 2560);
 					m_bPairAegis = true;
-				}
-			}
-			// OccFG: the raw vectors the other way, the same measurement's, for the frame a point
-			// is taken from (COccSynth11::Make's pBackward).
-			if (MakesOcc() && m_pairFlow.bidirectional) {
-				CMotionStage::Output back = o;
-				back.kind = CMotionStage::Kind::RawBack;
-				if (m_PairFlow.Vectors(pContext, 2, back)) {
-					m_pPairBack = m_PairFlow.VectorsView(2);
 				}
 			}
 			return true;
@@ -641,20 +575,8 @@ bool CFrameMaker::Make(ID3D11DeviceContext* pContext, const float t, const int i
 		m_synthGiven = given;
 	}
 	const uint64_t pairKey = (m_motion == Motion::Stage && !motionName) ? 0 : m_synthName;
-	bool bMade = false;
-	if (MakesOcc()) {
-		// OccFG on the same motion and key, with the motion the other way where the source has it:
-		// the caller's from the stage, Optical Flow's on the pair measured here, EchoStorm's Edge
-		// Aegis checked against. Its pair's passes are EchoFG's, which read none of it.
-		ID3D11ShaderResourceView* pBack = (m_motion == Motion::Stage || m_motion == Motion::StageMerged) ? pBackward
-			: m_motion == Motion::OpticalFlow ? m_pPairBack
-			: m_motion == Motion::EchoStorm && m_bPairAegis ? m_EchoBack.MotionView() : nullptr;
-		bMade = motion && m_Occ.Make(pContext, Before(), Last(), motion, pBack, m_madeUav[index], t,
-			encoding, kWhiteNits, kSoften, encoding == 0 ? kGrain : 0.0f, OccRule(pBack != nullptr), pairKey);
-	} else {
-		bMade = motion && m_Synth.Make(pContext, Before(), Last(), motion, m_madeUav[index], t,
-			encoding, kWhiteNits, kSoften, encoding == 0 ? kGrain : 0.0f, pairKey);
-	}
+	const bool bMade = motion && m_Synth.Make(pContext, Before(), Last(), motion, m_madeUav[index], t,
+		encoding, kWhiteNits, kSoften, encoding == 0 ? kGrain : 0.0f, pairKey);
 	if (bTime) {
 		pContext->End(m_pTiming[2]);
 		pContext->End(m_pTiming[0]);

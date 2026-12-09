@@ -31,7 +31,6 @@
 #include "FrameGen/EdgeAegis.h"
 #include "FrameGen/echo/EchoFlow.h"
 #include "FrameGen/echo/EchoSynth11.h"
-#include "FrameGen/occ/OccSynth11.h"
 #include "FrameGen/vfg/VfgGenerator.h"
 
 // CFrameMaker: the pictures made between two drawn ones, whatever they are made for -- a
@@ -43,9 +42,7 @@
 // its runtime loads (CVfgGenerator, its own motion, the best pictures measured), or EchoFG
 // (CEchoSynth11, the frame generation branch's port of EchoStorm's OwnSynth) -- on any card,
 // and while VFG's model is still loading, which takes some 220 ms and is done on a thread of
-// its own so that the film does not stop for it. Or OccFG where it is asked for (COccSynth11):
-// EchoFG's analysis on the same motion, a point one frame does not show taken from the frame
-// that does where EchoFG blends the two. EchoFG's motion is the renderer's motion
+// its own so that the film does not stop for it. EchoFG's motion is the renderer's motion
 // stage's when that measured the picture (CMotionStage, the raw vectors unless told otherwise,
 // which a picture made half way wants: the cleaning DLSS SR is given cost it 0.9 dB,
 // FG_BENCH.md); or it is measured here on the pair, once whatever the number of pictures made
@@ -63,9 +60,7 @@ public:
 	static constexpr float kWhiteNits = 203.0f;   // the SDR white an HDR picture is compared and made under
 	// StageMerged: the stage's two fields made one here, and Edge Aegis on it.
 	enum class Motion { None, Stage, OpticalFlow, EchoStorm, Vfg, StageMerged };
-	// OccFG: EchoFG's analysis, a point one frame does not show taken from the frame that does
-	// (COccSynth11), on the motion EchoFG would have; EchoFG where it cannot start.
-	enum class Generator { EchoFG, Vfg, OccFG };
+	enum class Generator { EchoFG, Vfg };
 	// What EchoFG's pictures stand on (Settings_t::iMotionMade): Optical Flow as it comes, where
 	// it runs, EchoStorm's estimate where not; Optical Flow cleaned as DLSS SR has it; EchoStorm's
 	// estimate always; or Merged, Optical Flow cleaned with the camera model and given its raw vector
@@ -111,12 +106,6 @@ public:
 	// Who makes the pictures now: VFG once its model is loaded, EchoFG before that, where it
 	// cannot be, and where it was asked for.
 	bool MakesVfg() const { return m_wanted == Generator::Vfg && VfgReady(); }
-	// Where VFG does not make them: OccFG where it is asked for and could start, EchoFG otherwise.
-	// Their times are the same list's (EchoMs), forgotten when one takes the other's place.
-	bool MakesOcc() const { return m_wanted == Generator::OccFG && m_bOccReady; }
-	const wchar_t* SynthName() const { return MakesOcc() ? L"OccFG" : L"EchoFG"; }
-	// Why OccFG, asked for, does not make them: empty when it does or is not asked for.
-	std::wstring OccStatus() const;
 	static const wchar_t* ModeName(unsigned mode);
 	bool VfgReady() const { return m_vfgState.load() == kVfgReady; }
 	bool VfgLoading() const { return m_vfgState.load() == kVfgLoading; }
@@ -201,7 +190,6 @@ public:
 private:
 	bool EnsurePairMotion(ID3D11DeviceContext* pContext);
 	bool MeasurePair(ID3D11DeviceContext* pContext, UINT encoding);
-	void PrepareOcc(ID3D11Device* pDevice);
 	void ForgetMotionTimes();
 	void StartVfg();
 	void StopVfgModel();
@@ -238,9 +226,6 @@ private:
 	CComPtr<ID3D11UnorderedAccessView> m_madeUav[kMaxMade];
 	CComPtr<ID3D11Device> m_pDevice;
 	CEchoSynth11 m_Synth;
-	COccSynth11 m_Occ;           // made where OccFG is asked for, beside EchoFG which it falls back on
-	bool m_bOccReady = false;
-	bool m_bOccFailed = false;   // until Release
 	CMotionStage m_PairFlow;     // Optical Flow on the pair, where the renderer's stage did not measure it
 	CEchoFlow m_EchoFlow;        // and where Optical Flow does not run, or EchoStorm is asked for
 	CEchoFlow m_EchoBack;        // with Edge Aegis, EchoStorm on the pair the other way round
@@ -248,9 +233,6 @@ private:
 	bool m_bEdgeAegis = false;   // asked for
 	bool m_bEdgeAegisHalf = true;
 	bool m_bPairAegis = false;   // and run on the pair measured here
-	// For OccFG, Optical Flow's raw vectors on the pair measured here the other way round, where
-	// they could be had (null otherwise).
-	ID3D11ShaderResourceView* m_pPairBack = nullptr;
 	uint64_t m_mergedPair = 0;   // the pair the stage's two fields were made one for (Source::Merged)
 	// EchoFG's name for the pair and the motion its pictures stand on (CEchoSynth11::Make's
 	// pairKey): a new one at another pair, whenever a motion is measured or made one here (any:

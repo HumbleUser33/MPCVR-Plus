@@ -249,15 +249,15 @@ enum : int {
 
 // The frame generation (Settings_t::iFrameGen): who makes the pictures shown between two
 // drawn ones. Auto: NVIDIA VFG where its runtime is installed and the GPU takes it, EchoFG
-// elsewhere; NVIDIA VFG alone, none where it cannot run; EchoFG, on any card; OccFG, EchoFG's
-// analysis with a point one frame does not show taken from the frame that does, on any card
-// (CFrameMaker::Generator::OccFG). Appended only.
+// elsewhere; NVIDIA VFG alone, none where it cannot run; EchoFG, on any card. Appended only.
+// 4 was OccFG's, in the list of builds that never went out and judged poor by eye: it is read
+// as EchoFG (ReadSettings) and stays on the bench (tools/dlssnr_probe/FG_BENCH.md).
 enum : int {
     FRAMEGEN_Off = 0,
     FRAMEGEN_Auto,
     FRAMEGEN_Vfg,
     FRAMEGEN_EchoFG,
-    FRAMEGEN_OccFG,
+    FRAMEGEN_OccFGRetired,
     FRAMEGEN_COUNT
 };
 // The pictures a second asked for (Settings_t::iFrameGenTarget): the screen is put in that rate

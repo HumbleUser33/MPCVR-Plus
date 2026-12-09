@@ -508,14 +508,12 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		if (m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg && m_FrameMaker.VfgReady()) {
 			who = L"NVIDIA VFG, " + m_FrameMaker.VfgStatus();
 		} else {
-			who = m_FrameMaker.SynthName();
+			who = L"EchoFG";
 			if (m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg) {
 				const std::wstring why = m_FrameMaker.VfgStatus();
 				who += std::format(L" (VFG {})", why.empty() ? std::wstring(L"not started") : why);
 			} else if (m_FrameMaker.SteppedOffVfg()) {
 				who += L" (VFG's low model is too slow here)";
-			} else if (const std::wstring why = m_FrameMaker.OccStatus(); !why.empty()) {
-				who += std::format(L" ({})", why);
 			}
 		}
 		const double hz = m_dRefreshPeriodMs > 0 ? 1000.0 / m_dRefreshPeriodMs : 0.0;

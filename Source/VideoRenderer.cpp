@@ -438,6 +438,9 @@ static void ReadSettings(CRegKey& key, Settings_t& sets)
 	}
 	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_FrameGen, dw)) {
 		sets.iFrameGen = discard<int>((int)dw, FRAMEGEN_Off, FRAMEGEN_Off, FRAMEGEN_COUNT - 1);
+		if (sets.iFrameGen == FRAMEGEN_OccFGRetired) {
+			sets.iFrameGen = FRAMEGEN_EchoFG;   // OccFG's analysis, without its drawing
+		}
 	}
 	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_FrameGenTarget, dw)) {
 		sets.iFrameGenTarget = discard<int>((int)dw, FRAMEGEN_TARGET_Screen, FRAMEGEN_TARGET_MIN, FRAMEGEN_TARGET_MAX);

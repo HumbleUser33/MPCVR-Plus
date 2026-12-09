@@ -37,9 +37,9 @@
 // leave, so a picture made from them is the same to the bit.
 //
 // Measured on the bench (tools/dlssnr_probe/FG_BENCH.md, 8 December 2026), it does no better than
-// EchoFG on film, with any source or Edge Aegis. It is in the frame generation's list all the same
-// (CFrameMaker, Generator::OccFG), to be judged by eye: what a ghost along an edge is worth against
-// a point taken from the wrong frame, the bench does not say.
+// EchoFG on film, with any source or Edge Aegis. It was in the frame generation's list for a while,
+// to be judged by eye, and left it when the eye said the same (FRAMEGEN_OccFGRetired): it is the
+// bench's alone.
 //
 // The shaders bind fourteen UAVs, which takes feature level 11_1; Init says no below it.
 class COccSynth11
