@@ -3219,6 +3219,23 @@ their licences. It is 64-bit only and needs Windows 10 1703 or later. The tab sa
 is found. `tools\rife_folder.py` assembles it in `_bin\RIFE`, and `build_mpcvr.cmd` zips it when it
 is there.
 
+**On TensorRT for RTX**, where it is in that folder, the network runs on NVIDIA's TensorRT for RTX
+instead of DirectML, the rest unchanged. It is NVIDIA's and never comes with the filter: its licence
+lets it be given away only inside an application whose licence leaves it NVIDIA's, which the
+filter's, the GPL, does not. NVIDIA publishes it for Python, with no account to make, as the package
+`onnxruntime-ep-nv-tensorrt-rtx-cu12` of `pypi.org`: its `.whl` is a zip, and its folder
+`onnxruntime_ep_nv_tensorrt_rtx` goes into the folder `RIFE` as it is. It takes the RTX 30 and
+later, and a driver with CUDA 12. ONNX Runtime's interop gives it the network's input and output on
+the Direct3D 12 device the passes use, and no picture is copied. RIFE's thread waits for the input
+packed before it runs the network, and the passes' queue for the run before it makes the picture: a
+wait put on the GPU through ONNX Runtime did not hold the plugin's own CUDA stream, and the network
+read its input half written, the first picture of each pair and at 4K every one. Its pictures are
+DirectML's on the bench, to a hundredth of a dB, at 1080p and at 4K. It builds its engine as the session is made, a few seconds more than
+DirectML, EchoFG making the pictures meanwhile. Where it cannot run, DirectML does, and the tab and
+the statistics say why; the statistics' *RIFE* line names the one that runs. NVIDIA's licence does
+not let what it costs be published: the statistics give it on the PC. The tools run it where
+`MPCVR_RIFE_TRT_DIR` names its folder; `MPCVR_RIFE_ENGINE=dml` or `trt` forces one.
+
 **Its motion.** VFG measures its own. EchoFG is given the raw Optical Flow the renderer measures
 once a picture for everything that wants it (*Optical Flow, once*), at the film's size and scaled
 to the screen: the bench found the motion measured before the enlargement as good as measured
@@ -4500,7 +4517,8 @@ playback_test.exe --file <film> --framegen 3 --fgtarget 60 --playerhz N   N Hz a
 playback_test.exe --file <film> --motionsr N --motionnr N --motiondlaa N --motionmade N --flowdivider N   the motion vectors of each list, Optical Flow's resolution (--edgeaegishalf 0|1, --nrstab N: the stabilizer)
 dlssnr_harness.exe --tfgmotion --fgvariants   Optical Flow run otherwise and the combined vectors, on the scenes and EchoFG on the film
 dlssnr_harness.exe --tfggen --fggens echo,riferender   RIFE as the filter runs it, against EchoFG (--fgsize 2160, --fgstep 4): its
-                                  runtime beside the harness (MPCVR_RIFE_DIR), its model in models\rife
+                                  runtime beside the harness (MPCVR_RIFE_DIR), its model in models\rife; on TensorRT
+                                  for RTX where MPCVR_RIFE_TRT_DIR names its folder (MPCVR_RIFE_ENGINE=dml|trt forces one)
 python rife_convert.py <vs-mlrt's rife_v4.26.onnx> rife_v4.26_fp16_flow.onnx --fp16 --flow   the filter's RIFE model
 python tools\rife_folder.py       _bin\RIFE, the RIFE zip's folder: ONNX Runtime, DirectML, the C++ runtime, the model, the licences
 playback_test.exe --filter <ax>   any of the above with another build of the x64 filter
@@ -4612,12 +4630,14 @@ its notice travels with each file. Here they make the picture a cadence slip add
 resolve them, written again for this renderer's PQ BT.2020 picture.
 
 **RIFE** (`Source/FrameGen/rife/`, `Shaders/d3d12/cs_rife_*.hlsl`) runs Practical-RIFE's network,
-version 4.26, by **hzwer** (`github.com/hzwer/Practical-RIFE`), under the **MIT**
-licence (`Source/FrameGen/rife/RIFE-LICENSE.txt`), as the **vs-mlrt** project (AmusementClub) exports it to ONNX; `rife_convert.py` converts
-it to half floats and cuts its end off, which the filter's pass does in its place. It runs on
-**ONNX Runtime** (Microsoft, MIT), whose C headers are in `Source/FrameGen/rife/ort/` with their
-licence, and **DirectML** (Microsoft). None of them is in the filter's zip: the RIFE zip carries
-them, with their licences.
+version 4.26, by **hzwer** (`github.com/hzwer/Practical-RIFE`), under the **MIT** licence
+(`Source/FrameGen/rife/RIFE-LICENSE.txt`), as the **vs-mlrt** project (AmusementClub) exports it to
+ONNX; `rife_convert.py` converts it to half floats and cuts its end off, which the filter's pass
+does in its place. It runs on **ONNX Runtime** (Microsoft, MIT), whose C headers are in
+`Source/FrameGen/rife/ort/` with their licence, and **DirectML** (Microsoft). None of them is in the
+filter's zip: the RIFE zip carries them, with their licences. **TensorRT for RTX** (NVIDIA, its own
+licence) and NVIDIA's plugin of ONNX Runtime's for it (Apache 2.0) are in neither: the user takes
+them from NVIDIA.
 
 `Source/DLSS/NvOF/` holds the two interface headers of the NVIDIA Optical Flow SDK 5.0.7,
 copied unchanged. Each carries its own permission notice ("This copyright notice applies to

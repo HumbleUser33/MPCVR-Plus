@@ -4540,6 +4540,11 @@ int wmain(int argc, wchar_t* argv[])
 					printf("   (RIFE's folder is not there: the pictures were EchoFG's)\n");
 				} else if (who.find(L"RIFE too slow here") != std::wstring::npos) {
 					printf("   (RIFE left for EchoFG, too slow for this GPU at this size: the renderer's own judgement)\n");
+				} else if (!wcstoull(pictures.c_str(), nullptr, 10) && r.aheadLine.empty()) {
+					// Nothing made at all, EchoFG's none either, and no render ahead: DXGI gave no
+					// refresh times, as for a window the desktop does not show (the screen black).
+					printf("   FAILED: no frame generation ran, nor render ahead: was the window on the screen?\n");
+					failures++;
 				} else if (rife.empty() || taken == 0) {
 					printf("   FAILED: RIFE made no picture in time\n");
 					failures++;

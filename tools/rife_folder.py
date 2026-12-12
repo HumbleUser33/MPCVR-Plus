@@ -16,6 +16,8 @@ What it takes, none of it in git:
   CRifeGenerator::ModelFile names, read from its source so that the two cannot part.
 And from git: RIFE's licence (Source\\FrameGen\\rife\\RIFE-LICENSE.txt) and ONNX Runtime's C headers'
 (Source\\FrameGen\\rife\\ort\\LICENSE.txt is the same MIT text as the runtime's own).
+Never NVIDIA's TensorRT for RTX, which its licence keeps out of a free program's zip: the folder's
+README says where the user takes it.
 
 python tools\\rife_folder.py       assembles the folder, and says what is missing
 """
@@ -55,6 +57,11 @@ What is in it:
   DirectML-ThirdPartyNotices.txt).
 - msvcp140.dll, vcruntime140.dll, vcruntime140_1.dll: the Microsoft Visual C++ runtime {crt},
   which ONNX Runtime needs, Microsoft's redistributable files.
+
+NVIDIA's TensorRT for RTX is not in it, its licence NVIDIA's: put in this folder, the network runs
+on it instead of DirectML (RTX 30 and later, a driver with CUDA 12). It is the package
+onnxruntime-ep-nv-tensorrt-rtx-cu12 on pypi.org: its .whl file is a zip, and its folder
+onnxruntime_ep_nv_tensorrt_rtx goes here as it is. The statistics' RIFE line names the one running.
 """
 
 

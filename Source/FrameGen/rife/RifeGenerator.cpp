@@ -69,6 +69,12 @@ constexpr int kWarmRuns = 3;   // the first builds the kernels; the least of the
 constexpr UINT kMultiple = 64;   // RIFE 4.26's first block looks at the picture reduced by 16, then by 4 again
 constexpr UINT kOutPlanes = 5;   // the flow to each picture, x and y, and the mask
 
+// TensorRT for RTX as NVIDIA's package onnxruntime-ep-nv-tensorrt-rtx holds it: a folder of that
+// name, the plugin with TensorRT-RTX's own DLLs and the CUDA runtime beside it.
+constexpr wchar_t kTrtFolder[] = L"onnxruntime_ep_nv_tensorrt_rtx";
+constexpr wchar_t kTrtPlugin[] = L"onnxruntime_providers_nv_tensorrt_rtx.dll";
+constexpr char kTrtEp[] = "NvTensorRTRTXExecutionProvider";
+
 } // namespace
 
 // MPCVR_RIFE_DIR, for the measuring tools, names a folder of its own; then the folder RIFE beside
@@ -78,6 +84,16 @@ std::wstring CRifeGenerator::FindRuntime()
 	for (const std::wstring& dir : { Environment(L"MPCVR_RIFE_DIR"), NgxRuntime::ModuleDir() + L"\\RIFE" }) {
 		if (!dir.empty() && Exists(dir + L"\\onnxruntime.dll") && Exists(dir + L"\\DirectML.dll")) {
 			return dir;
+		}
+	}
+	return {};
+}
+
+std::wstring CRifeGenerator::FindTensorRT(const std::wstring& dir)
+{
+	for (const std::wstring& d : { Environment(L"MPCVR_RIFE_TRT_DIR"), dir.empty() ? std::wstring() : dir + L"\\" + kTrtFolder }) {
+		if (!d.empty() && Exists(d + L"\\" + kTrtPlugin)) {
+			return d;
 		}
 	}
 	return {};
@@ -218,10 +234,12 @@ void CRifeGenerator::Release()
 	m_timesCount = m_timesNext = 0;
 	m_jobsOk.store(0);
 	m_warmMs.store(-1.0);
+	m_readySec.store(-1.0);
 	m_state.store(None);
 	std::lock_guard lock(m_mutex);
 	m_jobs.clear();
 	m_status.clear();
+	m_trtWhy.clear();
 }
 
 bool CRifeGenerator::Init(ID3D11Device* pDevice, const UINT w, const UINT h, const DXGI_FORMAT format,
@@ -246,6 +264,7 @@ bool CRifeGenerator::Init(ID3D11Device* pDevice, const UINT w, const UINT h, con
 		Fail(std::format(L"no {} in its folder", ModelFile()));
 		return false;
 	}
+	const ULONGLONG started = GetTickCount64();
 	m_w = w;
 	m_h = h;
 	m_Wn = HalfSize(w, h) ? (w + 1) / 2 : w;
@@ -276,7 +295,25 @@ bool CRifeGenerator::Init(ID3D11Device* pDevice, const UINT w, const UINT h, con
 		cpu.ptr += (SIZE_T)s * m_heapStep;
 		m_pDev12->CreateShaderResourceView(m_slot12[s], &srv, cpu);
 	}
-	if (!CreateSession(model) || stopped()) {
+	// TensorRT where its folder is there; DirectML where it is not, or where TensorRT cannot run,
+	// which the status says.
+	const std::wstring engine = Environment(L"MPCVR_RIFE_ENGINE");
+	const std::wstring trt = engine == L"dml" ? std::wstring() : FindTensorRT(dir);
+	bool bSession = false;
+	if (!trt.empty()) {
+		bSession = CreateSession(model, trt);
+		if (!bSession) {
+			const std::wstring why = Status();
+			ReleaseSession();
+			std::lock_guard lock(m_mutex);
+			m_trtWhy = why;
+		}
+	}
+	if (engine == L"trt" && !bSession) {
+		Fail(trt.empty() ? std::wstring(L"TensorRT asked for, its folder not found") : L"TensorRT asked for: " + TensorRTWhy());
+		return false;
+	}
+	if ((!bSession && !CreateSession(model, {})) || stopped()) {
 		return false;
 	}
 
@@ -301,9 +338,10 @@ bool CRifeGenerator::Init(ID3D11Device* pDevice, const UINT w, const UINT h, con
 	m_timedUpTo = kWarmRuns;
 	m_jobsOk.store(0);
 	m_warmMs.store(best);
+	m_readySec.store((GetTickCount64() - started) / 1000.0);
 	{
 		std::lock_guard lock(m_mutex);
-		m_status = m_modelName;
+		m_status = m_trtWhy.empty() ? m_modelName : m_modelName + L" (TensorRT: " + m_trtWhy + L")";
 	}
 	return true;
 #endif
@@ -566,27 +604,124 @@ bool CRifeGenerator::EnsureOutput(const int out)
 	return true;
 }
 
-// The session for this size: DirectML builds the network as one graph when it knows the size
-// as the session is made (rife_convert.py names it). Its input and output are buffers of the
-// device here, which the passes write and read.
-bool CRifeGenerator::CreateSession(const std::wstring& modelPath)
+// NVIDIA's plugin registered with ONNX Runtime, on the renderer's GPU, with the importer through
+// which ONNX Runtime's interop shares the buffers of the device here with it.
+bool CRifeGenerator::AddTensorRT(OrtSessionOptions* so, const std::wstring& trtDir)
 {
+	const std::wstring plugin = trtDir + L"\\" + kTrtPlugin;
+	// Loaded here first, its own folder searched for what it needs (TensorRT-RTX, the CUDA
+	// runtime): ONNX Runtime, loading it by the same path, takes this one.
+	if (!m_hTrt) {
+		m_hTrt = LoadLibraryExW(plugin.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+		if (!m_hTrt) {
+			Fail(std::format(L"{} not loaded (error {})", kTrtPlugin, GetLastError()));
+			return false;
+		}
+	}
+	// Registered with the environment, which lives as long as the session: a second generator of
+	// the process finds it registered. The plugin names its devices' provider as it is registered.
+	if (OrtStatus* status = m_api->RegisterExecutionProviderLibrary(m_env, kTrtEp, plugin.c_str())) {
+		if (!strstr(m_api->GetErrorMessage(status), "already")) {
+			return OrtOk(status, "TensorRT's plugin");
+		}
+		m_api->ReleaseStatus(status);
+	}
+	const OrtEpDevice* const* devices = nullptr;
+	size_t count = 0;
+	if (!OrtOk(m_api->GetEpDevices(m_env, &devices, &count), "its devices")) {
+		return false;
+	}
+	// The renderer's adapter, by the LUID ONNX Runtime gives each, where it gives it.
+	const LUID luid = m_pDev12->GetAdapterLuid();
+	const uint64_t want = ((uint64_t)(uint32_t)luid.HighPart << 32) | luid.LowPart;
+	int theirs = 0;
+	std::string seen;
+	m_epDevice = nullptr;
+	for (size_t i = 0; i < count; i++) {
+		if (strcmp(m_api->EpDevice_EpName(devices[i]), kTrtEp)) {
+			continue;
+		}
+		theirs++;
+		const OrtKeyValuePairs* meta = m_api->HardwareDevice_Metadata(m_api->EpDevice_Device(devices[i]));
+		const char* value = meta ? m_api->GetKeyValue(meta, "LUID") : nullptr;
+		seen += std::format("{}{}", seen.empty() ? "" : ", ", value ? value : "no LUID");
+		if (value ? _strtoui64(value, nullptr, 10) == want : !m_epDevice) {
+			m_epDevice = devices[i];
+		}
+	}
+	if (!m_epDevice) {
+		Fail(theirs ? std::format(L"none of TensorRT's GPUs the renderer's ({}; LUID {})", (const wchar_t*)CA2W(seen.c_str()), want)
+			: std::wstring(L"TensorRT for RTX found no GPU it runs on (RTX 30 and later)"));
+		return false;
+	}
+	m_interop = m_api->GetInteropApi();
+	bool bMemory = false;
+	if (!m_interop || !OrtOk(m_interop->CreateExternalResourceImporterForDevice(m_epDevice, &m_importer), "its interop")
+			|| !m_importer
+			|| !OrtOk(m_interop->CanImportMemory(m_importer, ORT_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_RESOURCE, &bMemory), "its interop")
+			|| !bMemory) {
+		Fail(L"TensorRT's plugin shares no Direct3D 12 buffers");
+		return false;
+	}
+	return OrtOk(m_api->SessionOptionsAppendExecutionProvider_V2(so, m_env, &m_epDevice, 1, nullptr, nullptr, 0), "TensorRT on the GPU");
+}
+
+// A buffer of the device here given to TensorRT as a tensor of the shape: the memory itself, no copy.
+bool CRifeGenerator::ShareWithTensorRT(ID3D12Resource* pBuffer, const int64_t* shape, const int type,
+	OrtExternalMemoryHandle*& mem, OrtValue*& value, const char* what)
+{
+	HANDLE h = nullptr;
+	const HRESULT hr = m_pDev12->CreateSharedHandle(pBuffer, nullptr, GENERIC_ALL, nullptr, &h);
+	if (FAILED(hr) || !h) {
+		Fail(std::format(L"{} not shared with TensorRT ({})", (const wchar_t*)CA2W(what), HR2Str(hr)));
+		return false;
+	}
+	// The size of the allocation, which CUDA takes, not of what is used in it.
+	const D3D12_RESOURCE_DESC rd = pBuffer->GetDesc();
+	OrtExternalMemoryDescriptor md = {};
+	md.version = ORT_API_VERSION;
+	md.handle_type = ORT_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_RESOURCE;
+	md.native_handle = h;
+	md.size_bytes = (size_t)m_pDev12->GetResourceAllocationInfo(0, 1, &rd).SizeInBytes;
+	bool ok = OrtOk(m_interop->ImportMemory(m_importer, &md, &mem), what);
+	CloseHandle(h);
+	if (ok) {
+		OrtExternalTensorDescriptor td = {};
+		td.version = ORT_API_VERSION;
+		td.element_type = (ONNXTensorElementDataType)type;
+		td.shape = shape;
+		td.rank = 4;
+		ok = OrtOk(m_interop->CreateTensorFromMemory(m_importer, mem, &td, &value), what);
+	}
+	return ok;
+}
+
+// The session for this size, on TensorRT where trtDir names its folder, else on DirectML: both
+// build the network for the size known as the session is made (rife_convert.py names it). Its
+// input and output are buffers of the device here, which the passes write and read.
+bool CRifeGenerator::CreateSession(const std::wstring& modelPath, const std::wstring& trtDir)
+{
+	m_bTrt = !trtDir.empty();
 	OrtSessionOptions* so = nullptr;
 	if (!OrtOk(m_api->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "mpcvr-rife", &m_env), "environment")
 			|| !OrtOk(m_api->CreateSessionOptions(&so), "session options")) {
 		return false;
 	}
-	CComPtr<IDMLDevice> pDml;
-	m_pDml.QueryInterface(&pDml);
-	// DirectML wants ONNX Runtime's memory pattern planner off and one stream; it needs no
-	// thread of ONNX Runtime's own.
-	bool ok = OrtOk(m_api->DisableMemPattern(so), "options")
-		&& OrtOk(m_api->SetSessionExecutionMode(so, ORT_SEQUENTIAL), "options")
+	// One stream, no thread of ONNX Runtime's own.
+	bool ok = OrtOk(m_api->SetSessionExecutionMode(so, ORT_SEQUENTIAL), "options")
 		&& OrtOk(m_api->SetIntraOpNumThreads(so, 1), "options")
 		&& OrtOk(m_api->AddFreeDimensionOverrideByName(so, "height", m_Hp), "options")
-		&& OrtOk(m_api->AddFreeDimensionOverrideByName(so, "width", m_Wp), "options")
-		&& OrtOk(m_dmlApi->SessionOptionsAppendExecutionProvider_DML1(so, pDml, m_pQueue), "DirectML on the device")
-		&& OrtOk(m_api->CreateSession(m_env, modelPath.c_str(), so, &m_session), "the model");
+		&& OrtOk(m_api->AddFreeDimensionOverrideByName(so, "width", m_Wp), "options");
+	if (ok && m_bTrt) {
+		ok = AddTensorRT(so, trtDir);
+	} else if (ok) {
+		// DirectML wants ONNX Runtime's memory pattern planner off.
+		CComPtr<IDMLDevice> pDml;
+		m_pDml.QueryInterface(&pDml);
+		ok = OrtOk(m_api->DisableMemPattern(so), "options")
+			&& OrtOk(m_dmlApi->SessionOptionsAppendExecutionProvider_DML1(so, pDml, m_pQueue), "DirectML on the device");
+	}
+	ok = ok && OrtOk(m_api->CreateSession(m_env, modelPath.c_str(), so, &m_session), "the model");
 	m_api->ReleaseSessionOptions(so);
 	if (!ok) {
 		return false;
@@ -646,29 +781,43 @@ bool CRifeGenerator::CreateSession(const std::wstring& modelPath)
 	rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
 	rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
 	rd.Width = inBytes;
-	HRESULT hr = m_pDev12->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr, IID_PPV_ARGS(&m_pIn));
+	// Shared where TensorRT is to read and write them.
+	const D3D12_HEAP_FLAGS heapFlags = m_bTrt ? D3D12_HEAP_FLAG_SHARED : D3D12_HEAP_FLAG_NONE;
+	m_pIn.Release();
+	m_pOut.Release();
+	HRESULT hr = m_pDev12->CreateCommittedResource(&heap, heapFlags, &rd, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr, IID_PPV_ARGS(&m_pIn));
 	rd.Width = outBytes;
 	if (SUCCEEDED(hr)) {
-		hr = m_pDev12->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr, IID_PPV_ARGS(&m_pOut));
+		hr = m_pDev12->CreateCommittedResource(&heap, heapFlags, &rd, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr, IID_PPV_ARGS(&m_pOut));
 	}
 	if (FAILED(hr)) {
 		Fail(std::format(L"no memory for the network's {:.0f} MB of input and output ({})", (inBytes + outBytes) / 1048576.0, HR2Str(hr)));
 		return false;
 	}
 	const int64_t inShape[4] = { 1, 11, m_Hp, m_Wp }, outShape[4] = { 1, kOutPlanes, m_Hp, m_Wp };
-	ok = OrtOk(m_api->CreateMemoryInfo("DML", OrtDeviceAllocator, 0, OrtMemTypeDefault, &m_memory), "memory")
-		&& OrtOk(m_dmlApi->CreateGPUAllocationFromD3DResource(m_pIn, &m_inAlloc), "its input")
-		&& OrtOk(m_dmlApi->CreateGPUAllocationFromD3DResource(m_pOut, &m_outAlloc), "its output")
-		&& OrtOk(m_api->CreateTensorWithDataAsOrtValue(m_memory, m_inAlloc, (size_t)inBytes, inShape, 4, inType, &m_inValue), "its input")
-		&& OrtOk(m_api->CreateTensorWithDataAsOrtValue(m_memory, m_outAlloc, (size_t)outBytes, outShape, 4, outType, &m_outValue), "its output")
-		&& OrtOk(m_api->CreateIoBinding(m_session, &m_binding), "binding")
+	if (m_bTrt) {
+		ok = ShareWithTensorRT(m_pIn, inShape, inType, m_inMem, m_inValue, "its input")
+			&& ShareWithTensorRT(m_pOut, outShape, outType, m_outMem, m_outValue, "its output");
+		if (ok && (FAILED(m_pDev12->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_pFenceNet12)))
+				|| FAILED(m_pDev12->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_pFenceBack12))))) {
+			Fail(L"no fences for TensorRT");
+			ok = false;
+		}
+	} else {
+		ok = OrtOk(m_api->CreateMemoryInfo("DML", OrtDeviceAllocator, 0, OrtMemTypeDefault, &m_memory), "memory")
+			&& OrtOk(m_dmlApi->CreateGPUAllocationFromD3DResource(m_pIn, &m_inAlloc), "its input")
+			&& OrtOk(m_dmlApi->CreateGPUAllocationFromD3DResource(m_pOut, &m_outAlloc), "its output")
+			&& OrtOk(m_api->CreateTensorWithDataAsOrtValue(m_memory, m_inAlloc, (size_t)inBytes, inShape, 4, inType, &m_inValue), "its input")
+			&& OrtOk(m_api->CreateTensorWithDataAsOrtValue(m_memory, m_outAlloc, (size_t)outBytes, outShape, 4, outType, &m_outValue), "its output");
+	}
+	ok = ok && OrtOk(m_api->CreateIoBinding(m_session, &m_binding), "binding")
 		&& OrtOk(m_api->BindInput(m_binding, "input", m_inValue), "binding")
 		&& OrtOk(m_api->BindOutput(m_binding, "output", m_outValue), "binding");
 	if (!ok) {
 		return false;
 	}
-	m_modelName = std::format(L"RIFE 4.26, {}, {}x{}{}", m_bInHalf ? L"half floats" : L"floats", m_Wp, m_Hp,
-		m_Wn != m_w || m_Hn != m_h ? L" (half the size)" : L"");
+	m_modelName = std::format(L"RIFE 4.26, {}, {}x{}{}, {}", m_bInHalf ? L"half floats" : L"floats", m_Wp, m_Hp,
+		m_Wn != m_w || m_Hn != m_h ? L" (half the size)" : L"", m_bTrt ? L"TensorRT" : L"DirectML");
 	m_packedBefore = m_packedAfter = -1;
 	m_packedUp = 0;
 	m_bGridPacked = false;
@@ -719,7 +868,20 @@ bool CRifeGenerator::Run(const Job& job, const bool bTimed)
 			m_packedAfter = job.after;
 			m_packedUp = job.up;
 			m_bGridPacked = true;
-			ok = OrtOk(m_api->RunWithBinding(m_session, nullptr, m_binding), "run");
+			if (m_bTrt) {
+				// The input packed before TensorRT reads it, waited for on this thread, and its
+				// output written once the run returns, which waits for its stream: the queue here
+				// unpacks it then (Wait below). A wait put on the GPU through ONNX Runtime's
+				// interop did not hold the plugin's own stream: the network read its input half
+				// packed, the first picture of each pair and at 4K every one.
+				ok = SUCCEEDED(m_pQueue->Signal(m_pFenceNet12, job.id))
+					&& SUCCEEDED(m_pFenceNet12->SetEventOnCompletion(job.id, m_hEvent))
+					&& WaitForSingleObject(m_hEvent, 5000) == WAIT_OBJECT_0
+					&& OrtOk(m_api->RunWithBinding(m_session, nullptr, m_binding), "run")
+					&& SUCCEEDED(m_pFenceBack12->Signal(job.id));
+			} else {
+				ok = OrtOk(m_api->RunWithBinding(m_session, nullptr, m_binding), "run");
+			}
 		}
 	}
 	if (ok) {
@@ -755,6 +917,9 @@ bool CRifeGenerator::Run(const Job& job, const bool bTimed)
 			ok = SUCCEEDED(m_pListUnpack->Close());
 		}
 		if (ok) {
+			if (m_bTrt) {
+				m_pQueue->Wait(m_pFenceBack12, job.id);
+			}
 			ID3D12CommandList* lists[] = { m_pListUnpack };
 			m_pQueue->ExecuteCommandLists(1, lists);
 		}
@@ -937,9 +1102,16 @@ void CRifeGenerator::ReleaseSession()
 		if (m_memory) {
 			m_api->ReleaseMemoryInfo(m_memory);
 		}
+		// TensorRT's: the tensors above first, then the memory they were made of.
+		if (m_interop) {
+			m_interop->ReleaseExternalMemoryHandle(m_inMem);
+			m_interop->ReleaseExternalMemoryHandle(m_outMem);
+			m_interop->ReleaseExternalResourceImporter(m_importer);
+		}
 		if (m_session) {
 			m_api->ReleaseSession(m_session);
 		}
+		// TensorRT's plugin stays registered with the environment, which unregisters it as it goes.
 		if (m_env) {
 			m_api->ReleaseEnv(m_env);
 		}
@@ -948,9 +1120,15 @@ void CRifeGenerator::ReleaseSession()
 	m_inValue = m_outValue = nullptr;
 	m_inAlloc = m_outAlloc = nullptr;
 	m_memory = nullptr;
+	m_inMem = m_outMem = nullptr;
+	m_importer = nullptr;
+	m_epDevice = nullptr;
+	m_pFenceNet12.Release();
+	m_pFenceBack12.Release();
+	m_bTrt = false;
 	m_session = nullptr;
 	m_env = nullptr;
-	// The DLLs stay: ONNX Runtime's threads and DirectML's do not all end with a session.
+	// The DLLs stay: ONNX Runtime's threads, DirectML's and CUDA's do not all end with a session.
 }
 
 void CRifeGenerator::ReleaseD3D12()

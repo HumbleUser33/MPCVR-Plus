@@ -39,6 +39,11 @@ struct OrtMemoryInfo;
 struct OrtValue;
 struct OrtIoBinding;
 struct OrtStatus;
+struct OrtSessionOptions;
+struct OrtEpDevice;
+struct OrtInteropApi;
+struct OrtExternalResourceImporter;
+struct OrtExternalMemoryHandle;
 
 // CRifeGenerator: RIFE (Practical-RIFE, hzwer, MIT), a network that makes the picture at any
 // instant between two, as the vs-mlrt project exports it to ONNX, run by ONNX Runtime on
@@ -61,6 +66,16 @@ struct OrtStatus;
 // makes the picture from it as the model's own end did, at the pictures' size and in 32-bit
 // floats, so that the network can work at half that size where it is large (HalfSize).
 //
+// Where NVIDIA's TensorRT for RTX is in the folder too (FindTensorRT), the network runs on it
+// instead: NVIDIA's plugin of ONNX Runtime's, which brings TensorRT-RTX with it, as its PyPI
+// package onnxruntime-ep-nv-tensorrt-rtx holds it, put by the user in the folder RIFE -- its
+// licence lets nobody else give it away with a free program. ONNX Runtime's interop shares the
+// network's input and output buffers of the device here with it, so that the passes and the jobs
+// stay as they are, the network on TensorRT's CUDA stream between them, the thread waiting for the
+// input packed before the run and the queue for the run before the unpacking. Where it cannot
+// run, DirectML does, and the status says why. MPCVR_RIFE_ENGINE=dml or trt forces one, for the
+// measuring tools.
+//
 // The renderer asks for the pictures of an interval as soon as it has the pair (SetPair, Submit)
 // and takes each, when its refresh comes, only if the GPU is done with it (Done): it never waits
 // for it. A thread of its own makes the session, the first runs at the size, which take seconds,
@@ -76,6 +91,9 @@ public:
 
 	// The folder holding onnxruntime.dll, DirectML.dll and the models; empty when none.
 	static std::wstring FindRuntime();
+	// The folder of TensorRT for RTX's plugin, in the runtime's folder dir as its package names it
+	// (MPCVR_RIFE_TRT_DIR names another); empty when none.
+	static std::wstring FindTensorRT(const std::wstring& dir);
 	// The model's file: RIFE 4.26 in half floats, its flow and mask out (rife_convert.py --fp16
 	// --flow), the picture made from them by the filter's own pass.
 	static const wchar_t* ModelFile();
@@ -98,6 +116,9 @@ public:
 	std::wstring Status() const;
 	// What a picture took as the model was warmed up, the least of two; -1 until then.
 	double WarmMs() const { return m_warmMs.load(); }
+	// The seconds from Start to ready, the session made and warmed up (TensorRT builds its engine
+	// then); -1 until then.
+	double ReadySeconds() const { return m_readySec.load(); }
 
 	// The pair the next pictures are made from, numbered as the caller counts its pictures: each
 	// copied where RIFE reads it if it is not there. False when it cannot be now: a place to put it
@@ -120,6 +141,9 @@ public:
 	UINT NetWidth() const { return m_Wp; }
 	UINT NetHeight() const { return m_Hp; }
 	const std::wstring& ModelName() const { return m_modelName; }
+	bool OnTensorRT() const { return m_bTrt; }
+	// Why TensorRT is not what runs, where its folder is there; empty otherwise.
+	std::wstring TensorRTWhy() const { std::lock_guard lock(m_mutex); return m_trtWhy; }
 
 private:
 	struct Job {
@@ -136,7 +160,9 @@ private:
 	bool LoadRuntime(const std::wstring& dir);
 	bool CreateD3D12(ID3D11Device* pDevice);
 	bool CreatePasses();
-	bool CreateSession(const std::wstring& modelPath);
+	bool CreateSession(const std::wstring& modelPath, const std::wstring& trtDir);
+	bool AddTensorRT(OrtSessionOptions* so, const std::wstring& trtDir);
+	bool ShareWithTensorRT(ID3D12Resource* pBuffer, const int64_t* shape, int type, OrtExternalMemoryHandle*& mem, OrtValue*& value, const char* what);
 	bool Shared(Tex2D_t& tex, DXGI_FORMAT format, Tex2DType type, CComPtr<ID3D12Resource>& out12, const wchar_t* what);
 	bool EnsureOutput(int out);
 	bool Run(const Job& job, bool bTimed);
@@ -150,6 +176,7 @@ private:
 	std::atomic<bool> m_bStopAsked = false;
 	std::atomic<bool> m_bFinished = false;
 	std::atomic<double> m_warmMs = -1.0;
+	std::atomic<double> m_readySec = -1.0;
 	mutable std::mutex m_mutex;       // the jobs, the status, the outputs made
 	std::condition_variable m_wake;
 	std::deque<Job> m_jobs;
@@ -210,6 +237,18 @@ private:
 	OrtValue* m_outValue = nullptr;
 	OrtIoBinding* m_binding = nullptr;
 	bool m_bInHalf = false, m_bOutHalf = false;
+
+	// TensorRT for RTX, through ONNX Runtime's plugin and interop
+	HMODULE m_hTrt = nullptr;            // kept loaded, as the others are
+	bool m_bTrt = false;                 // the session runs on it
+	std::wstring m_trtWhy;
+	const OrtInteropApi* m_interop = nullptr;
+	const OrtEpDevice* m_epDevice = nullptr;
+	OrtExternalResourceImporter* m_importer = nullptr;
+	OrtExternalMemoryHandle* m_inMem = nullptr;
+	OrtExternalMemoryHandle* m_outMem = nullptr;
+	CComPtr<ID3D12Fence> m_pFenceNet12;    // signalled by the queue once a job's input is packed, waited for before the run
+	CComPtr<ID3D12Fence> m_pFenceBack12;   // signalled once the run is done, waited on by the queue before the unpacking
 
 	UINT m_w = 0, m_h = 0, m_Wn = 0, m_Hn = 0, m_Wp = 0, m_Hp = 0;   // the pictures, at the network, the network's
 	DXGI_FORMAT m_format = DXGI_FORMAT_UNKNOWN;

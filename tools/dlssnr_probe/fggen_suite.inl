@@ -2238,7 +2238,11 @@ public:
 			m_W = p.W;
 			m_H = p.H;
 			m_bHdr = p.bHdr;
-			m_note = std::format("{}, {:.2f} ms as it was warmed up", (const char*)CW2A(m_rife.ModelName().c_str()), m_rife.WarmMs());
+			m_note = std::format("{}, {:.2f} ms as it was warmed up, ready in {:.1f} s", (const char*)CW2A(m_rife.ModelName().c_str()),
+				m_rife.WarmMs(), m_rife.ReadySeconds());
+			if (!m_rife.TensorRTWhy().empty()) {
+				m_note += " (TensorRT: " + std::string(CW2A(m_rife.TensorRTWhy().c_str())) + ")";
+			}
 			m_pairId = 0;
 		}
 		// Each picture numbered once: the bench's pairs need not follow each other.

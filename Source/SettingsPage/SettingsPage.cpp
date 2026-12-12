@@ -604,8 +604,9 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"Auto: NVIDIA VFG where it runs (RTX 40 and later, its runtime installed), EchoFG elsewhere. "
 		"NVIDIA VFG: VFG, EchoFG while its model loads; nothing where VFG cannot run. EchoFG: any "
 		"card with Direct3D feature level 11_1. RIFE: the RIFE network, for GPUs well above an RTX "
-		"4060, its own download (a folder RIFE beside the 64-bit filter); each picture it has not "
-		"made in time is EchoFG's.\n"
+		"4060, its own download (a folder RIFE beside the 64-bit filter), on NVIDIA's TensorRT for "
+		"RTX where it is in that folder, else on DirectML; each picture it has not made in time is "
+		"EchoFG's.\n"
 		"Each picture is asked for a frame earlier. Needs Direct3D 11 and render ahead." },
 	{ IDC_FRAMEGEN_VFG,
 		L"NVIDIA VFG's model, for the frame generation and the hiccups' interpolated frame "
@@ -2179,8 +2180,11 @@ void CVRSettingsPPage::ShowFrameGenStatus()
 {
 #ifdef _WIN64
 	if (m_SetsPP.iFrameGen == FRAMEGEN_Rife) {
-		SetText(IDC_FRAMEGEN_STATUS, !CRifeGenerator::FindRuntime().empty() ? L"RIFE: its folder is beside the filter."
-			: L"RIFE: no folder RIFE beside the filter (the RIFE zip): the pictures are EchoFG's.");
+		// TensorRT for RTX is NVIDIA's own download, put by the user in the folder RIFE.
+		const std::wstring dir = CRifeGenerator::FindRuntime();
+		SetText(IDC_FRAMEGEN_STATUS, dir.empty() ? L"RIFE: no folder RIFE beside the filter (the RIFE zip): the pictures are EchoFG's."
+			: !CRifeGenerator::FindTensorRT(dir).empty() ? L"RIFE: its folder is beside the filter, NVIDIA's TensorRT for RTX in it."
+			: L"RIFE: its folder is beside the filter; on DirectML, NVIDIA's TensorRT for RTX not in it.");
 		return;
 	}
 	const bool bFound = !CVfgGenerator::FindRuntime().empty();
