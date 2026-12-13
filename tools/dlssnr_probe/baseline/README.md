@@ -1,9 +1,9 @@
 # The reference numbers
 
-`run_all_report.txt` here is what the whole battery measured on 7 December 2026, on an
+`run_all_report.txt` here is what the whole battery measured on 13 December 2026, on an
 RTX 4060 (driver 621.40) with the Windows desktop in HDR, Windows' hardware-accelerated GPU
 scheduling on and NVIDIA's *Prefer maximum performance* set in the driver's global settings,
-all forty-nine steps green. The filter and the tools are the code of `507414df`, as the
+all forty-nine steps green. The filter and the tools are the code of `bb12afe2`, as the
 report's commit line says, both built by MSVC 14.44. `run_all.cmd` masks
 the working folder and the user's profile in it (`<repo>`, `%USERPROFILE%`). It is the thing a
 merge from upstream is compared against, at step 8 of
@@ -38,6 +38,46 @@ down. The tables move with:
 So the baseline is a local artefact of a known-good state, not a universal truth. When a
 merge lands and the numbers are explained, replace this file with the new report — that is
 step 10.
+
+## 13 December 2026: RIFE in the frame generation's list, OccFG out of it
+
+Against the report it replaces (`507414df`, 7 December), 3940 rows compared, 18 moved, none
+gone and 1 new, no failure in either; forty-nine steps, as before. The machine is the one of
+7 December, NVIDIA's driver 621.40 from the same folder of the driver store, and the filter's
+settings were the saved ones. The code since: OccFG on the bench and then in the list to be
+judged by eye (`ebffc70d`, `5bc205ab`, `2743d11a`, `c9e92066`), and out of the list again,
+kept on the bench (`68544373`); EchoFG keeping the pair's passes from one picture of the pair to
+the next (`1f38df30`); RIFE on the bench, then in the list from a zip of its own, its licence,
+and on NVIDIA's TensorRT for RTX where the user puts it (`d3a4751b`, `f22d6e07`, `74e8b234`,
+`2bfbcb3e`); and the manual's table of the files each feature needs (`bb12afe2`). The filter is
+build 2928, of `2bfbcb3e`, which differs from `bb12afe2` only in the manual.
+
+A first run the same afternoon is not this one: a window of another program lay over the
+player's, its figures changing, and the three steps that read the desktop failed on one block
+of it (`--afternr`, 202 levels), the stills saved beside the program showing it, and "the
+upscalers through the filter, with bars" counted pictures dropped and shown late. With the
+desktop left alone everything passed.
+
+- The new row: "the HDR curve's tune and the player's Play" measured 8 places before the player
+  played, where it measured 7. The table is as long as what fits in 1.5 s.
+- 18 rows moved:
+  - 11 of the logo step, its logos through x264, as from one run to the next; the largest
+    40.34 to 39.92 dB;
+  - 3 of "HDR settings changed while playing", 23.3 to 24.0 and twice 24.0 to 24.7 pictures a
+    second: 36 and 37 pictures counted in a window of 1.5 s that holds 35.96 of the film's;
+  - "the HDR curve on an RTX Video HDR picture", the brightest 606.9 to 612.4 nits before the
+    curve and 634.8 to 640.1 after it, both by the same 5.5, the shadows and mid tones the same
+    to 0.01: the picture RTX Video HDR gave is the one of 24 November's reference (`e5f1140d`),
+    which printed these same two values, and the row goes between the two from run to run;
+  - 3 times printed bare: the pipeline's upload to done (8.22 to 8.04, 10.05 to 8.20, 0.45 to
+    0.67 ms) and the Total of the snapshot step (2.1 to 2.2 ms).
+- What the comparison does not count, being words or times: "what the Settings page greys"
+  holds RIFE's rows beside the other generators'; "the picture made for a cadence slip" checks
+  that EchoFG's pictures from the pair's kept passes are those made from nothing, at both sizes,
+  every check `[ok`; and the log NVIDIA's NGX runtime prints is 330 lines shorter in "playback,
+  10 s" and in "DLSS through the filter, five graphs".
+
+None of these is a change in what the code computes.
 
 ## 7 December 2026: a motion list for each step, the Picture cleaner, the presets shipped
 
