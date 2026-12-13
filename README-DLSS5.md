@@ -49,6 +49,38 @@ the feature is off, and the rendering is bit-identical to upstream in that state
 | Optical Flow | `nvofapi64.dll`, installed with the NVIDIA driver (RTX 20 series and later). Optional: without it nothing is steadied, and the statistics say why |
 | DLSS Super Resolution | Optional: `nvngx_dlss.dll` 310.5 or later (DLSS 4.5), from the public [NVIDIA/DLSS](https://github.com/NVIDIA/DLSS) repository (`lib/Windows_x86_64/rel`). Developed with 310.9.1 |
 
+### The files each feature needs, and where to take them
+
+The filter's zip holds everything that is ours, `dlss\nvngx.dll` among it. What each feature takes
+besides, the files it cannot run without, and the place its owner gives them out. All of it is
+64-bit, for `MpcVideoRenderer64.ax`; "beside the filter" is the folder that file is in, `MPCVR\` in
+MPC-HC. A feature whose files are missing does not run, and its tab or the statistics say what
+was not found.
+
+| Feature | Files it needs | Where they go | Where to take them | Terms |
+|---|---|---|---|---|
+| RTX Video Super Resolution and HDR, Optical Flow (the stabilizer, the motion vectors), DLSS's runtime | Nothing to copy: `nvofapi64.dll`, `_nvngx.dll` and `nvcuda.dll` come with the driver | Installed by it | The NVIDIA driver: [nvidia.com/drivers](https://www.nvidia.com/drivers), or the NVIDIA App | NVIDIA's |
+| DLSS Super Resolution, *DLAA after scaling*, the Picture cleaner | `nvngx_dlss.dll`, 310.5 or later (310.9.16 there in December 2026, 59 MB), under that name | `dlss\` beside the filter, beside the filter itself, or where the *DLL* field says | [NVIDIA/DLSS on GitHub](https://github.com/NVIDIA/DLSS/tree/main/lib/Windows_x86_64/rel), folder `lib/Windows_x86_64/rel` | NVIDIA's DLSS SDK licence |
+| DLSS 5 NR | `nvngx_dlssnr.dll`, and `dlss\nvngx.dll` from the filter's zip | `dlss\` beside the filter, or where the *DLL* field says | NVIDIA publishes no download of it: it comes only inside the games that use DLSS 5, under their licence. Copies posted elsewhere on the web are not NVIDIA's | NVIDIA's, not redistributable |
+| NVIDIA VFG (*Pictures made by*) | `NVVideoEffects.dll`, `nvVFXVideoFrameGeneration.dll`, `NVCVImage.dll`, `nvngxruntime.dll`, `cudart64_12.dll`: 5 of the 19 files of the package's `nvvfx\libs`, 211 MB. RTX 40 and later | A folder `nvidia-vfx` beside the filter | NVIDIA's package index, no account: [pypi.nvidia.com/nvidia-vfx](https://pypi.nvidia.com/nvidia-vfx/), `nvidia_vfx-0.2.0.0-cp312-abi3-win_amd64.whl` (436 MB). A `.whl` is a zip: its folder `nvvfx\libs` holds them | NVIDIA's licences, in the `.whl`'s `nvidia_vfx-0.2.0.0.dist-info\licenses` |
+| The Visual C++ runtime, for NVIDIA VFG | `msvcp140.dll`, `vcruntime140.dll` | Installed in Windows; most PCs have it | Microsoft's Visual C++ Redistributable: [vc_redist.x64.exe](https://aka.ms/vs/17/release/vc_redist.x64.exe) | Microsoft's |
+| RIFE | The folder `RIFE`: `onnxruntime.dll`, `DirectML.dll`, `msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll`, `rife_v4.26_fp16_flow.onnx` | Beside the filter | `MpcVideoRenderer-RIFE-<version>.zip`, beside the filter's zip on this project's release page | Their licences, in the folder |
+| RIFE on TensorRT for RTX (optional) | `onnxruntime_providers_nv_tensorrt_rtx.dll`, `tensorrt_rtx_1_8.dll`, `tensorrt_onnxparser_rtx_1_8.dll`, `cudart64_12.dll`: 4 of the package's, 192 MB; its `tensorrt_plugins.dll` and its Python files are not needed, and the whole folder works as well. RTX 30 and later | A folder `onnxruntime_ep_nv_tensorrt_rtx` in `RIFE` | [pypi.org](https://pypi.org/project/onnxruntime-ep-nv-tensorrt-rtx-cu12/#files), no account: `onnxruntime_ep_nv_tensorrt_rtx_cu12-0.5.1-py3-none-win_amd64.whl` (105 MB), the version tested. Its folder `onnxruntime_ep_nv_tensorrt_rtx` is the one | NVIDIA's [TensorRT for RTX licence](https://docs.nvidia.com/deeplearning/tensorrt-rtx/latest/reference/sla.html); the plugin Apache 2.0 |
+
+The two cut-down folders, VFG's five files and TensorRT's four, ran the film in `playback_test
+--framegen 2` and `--framegen 5`, nothing else beside them. Every other effect of the filter is
+its own shaders, inside it.
+
+Where the RIFE zip's files come from, for whoever puts the folder together (`tools\rife_folder.py`
+does it from these):
+
+| File | Taken from | Terms |
+|---|---|---|
+| `onnxruntime.dll` | The NuGet package [Microsoft.ML.OnnxRuntime.DirectML 1.24.4](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime.DirectML/1.24.4), `runtimes\win-x64\native` | MIT |
+| `DirectML.dll` | The NuGet package [Microsoft.AI.DirectML 1.15.4](https://www.nuget.org/packages/Microsoft.AI.DirectML/1.15.4), `bin\x64-win` | Microsoft's DirectML licence, which lets it be given out with a program |
+| `msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll` | Visual Studio's redistributable files (`VC\Redist\MSVC`), the same as the Redistributable installs | Microsoft's, redistributable |
+| `rife_v4.26_fp16_flow.onnx` | `rife_v4.26.7z` of vs-mlrt's [external-models release](https://github.com/AmusementClub/vs-mlrt/releases/tag/external-models), made by `python tools\dlssnr_probe\rife_convert.py rife_v4.26.onnx rife_v4.26_fp16_flow.onnx --fp16 --flow` | MIT (Practical-RIFE, by hzwer) |
+
 ### The DLL is not in this repository
 
 `nvngx_dlssnr.dll` is NVIDIA's property and is not redistributable, so it is not here and
