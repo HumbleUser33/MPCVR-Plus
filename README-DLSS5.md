@@ -1,19 +1,23 @@
 # MPCVR-Plus
 
 A fork of [Aleksoid1978/VideoRenderer](https://github.com/Aleksoid1978/VideoRenderer) with more
-features. Every one of them is optional and off by default, and with all of them off the
-rendering is bit-identical to upstream.
+features. Every one of them is optional, and with all of them off the rendering is bit-identical to
+upstream. A fresh installation has three of them on: EWA Lanczos Sharp for the chroma
+(upstream's is Bilinear), render ahead, and the swap chain rebuilt against Windows' 23Hz
+stutter. The rest waits until you turn it on.
 
 | | |
 |---|---|
-| **Scaling** | seven upscalers chosen by measurement — ArtCNN C4F16 DS, Anime4K CNN x2 M, FSRCNNX 8/16, RAVU-zoom and the anti-ringing versions — with both lists ordered best first |
-| **Chroma** | six more methods, libplacebo's EWA Lanczos Sharp the default, and a 4:4:4 pre-pass that hands the hardware video processor a full picture: +7 dB of colour on 10-bit film |
-| **Detail** | deblocking (PP7, or SPP for a powerful GPU) and debanding on the decoded planes, and sharpening after the resize, each with five calibrated levels; a TV channel's logo found and hidden |
-| **DLSS 5 NR** | NVIDIA neural reconstruction (NGX feature 18) with a temporal stabilizer made for video |
+| **Scaling** | seven upscalers chosen by measurement — ArtCNN C4F16 DS, Anime4K CNN x2 M AR, FSRCNNX 8/16, RAVU-zoom and the anti-ringing versions — and Spline36 among the downscalers, both lists ordered best first |
+| **Chroma** | six more methods, libplacebo's EWA Lanczos Sharp the default, and a 4:4:4 pre-pass that hands the hardware video processor a full picture: its own chroma comes out 5.6 to 7.0 dB under the shaders' on 10-bit film |
+| **Detail** | deblocking (PP7, or SPP for a powerful GPU) and debanding on the decoded planes, and sharpening after the resize (Adaptive-Sharpen, Unsharp + Clamp, AMD CAS), each with five calibrated levels; DLSS's DLAA as a picture cleaner; a dither whose pattern moves; a TV channel's logo found and hidden |
+| **DLSS 5 NR** | NVIDIA neural reconstruction (NGX feature 18) with a temporal stabilizer made for video, on the picture reduced where the card cannot carry it whole |
 | **DLSS SR** | DLSS Super Resolution 4.5 for enlarging, and DLAA at native size or after downscaling (experimental) |
-| **Presentation** | render ahead, so none of it drifts off the audio clock |
+| **HDR** | Veyra's curve on the light of every picture sent in HDR, with its presets and a tune to the film playing; the measured peak started over at a scene cut; RTX Video HDR on films smaller than the driver takes |
+| **Frame generation** | a picture for every refresh, made by EchoFG, NVIDIA VFG, or RIFE from a zip of its own, optionally on NVIDIA's TensorRT for RTX; the motion measured once by Optical Flow for every step that takes it |
+| **Presentation** | render ahead, a refresh chosen for every picture, so none of it drifts off the audio clock; the cadence hiccup hidden at a scene change or under a made picture; two of Windows' faults worked around; a video delay |
 | **Statistics** | each step and what it costs, and with rampageX's OSD Plus the codec, the audio path and the machine's load |
-| **Settings** | one page, seven tabs, in the order the picture travels through them |
+| **Settings** | one page, ten tabs, in the order the picture travels through them; ten presets on keys, three of them shipped; a registry key of their own |
 
 It was called MPCVR-DLSS5 until 1.7, when DLSS 5 stopped being the whole of it. The branch is
 still `dlss5`, so the filter reports itself as `0.11.1.xxxx.dlss5`.

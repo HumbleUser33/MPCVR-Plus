@@ -7,8 +7,10 @@ channel's logo hidden, an HDR curve, frame pacing locked to the audio clock, fra
 generation, a rebuilt settings page — and, optionally, NVIDIA **DLSS 5 neural
 reconstruction**, **DLSS Super Resolution** and the **DLAA Picture cleaner**.
 
-Every one of them is optional and off by default. With all of them off the renderer
-behaves exactly as upstream does, bit for bit.
+Every one of them is optional, and with all of them off the rendering is bit-identical to
+upstream. A fresh installation has three of them on: EWA Lanczos Sharp for the chroma
+(upstream's is Bilinear), render ahead, and the swap chain rebuilt against Windows' 23Hz
+stutter. The rest waits until you turn it on.
 
 **→ [What it does, what it needs, how to build it](README-DLSS5.md)** · **[Releases](../../releases)**
 
