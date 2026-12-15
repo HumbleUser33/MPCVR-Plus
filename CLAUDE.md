@@ -16,7 +16,9 @@ It is published as **MPCVR-Plus**: `origin` is HumbleUser33/MPCVR-Plus, the bran
 - **Commit locally; push, tag or publish only when asked, each time.** The maintainer tries a
   build in their own player before anything goes out, and makes the tags and the GitHub
   releases themselves. A release is the zip `build_mpcvr.cmd` leaves in `_bin`, renamed
-  `MPCVR-Plus-<version>.zip`, with a `changelog-<version>.md` beside it. `git ls-remote
+  `MPCVR-Plus-<version>.zip`, with a `changelog-<version>.md` beside it, and since 3.5 the
+  RIFE zip it makes beside it once `tools\rife_folder.py` has assembled `_bin\RIFE`, renamed
+  `MPCVR-Plus-RIFE-<version>.zip`, the name the manual gives it. `git ls-remote
   --tags origin` says which numbers are taken; the local tag list does not.
 
 - **The installed player is theirs.** Never write into its folder or its registry keys. Try a
