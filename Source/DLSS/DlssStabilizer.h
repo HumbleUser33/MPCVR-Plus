@@ -179,8 +179,7 @@ private:
 	CComPtr<ID3D11PixelShader> m_pPSStabilize;
 	CQuadPass                  m_Pass;   // the constants and the quad every pass draws with
 
-	Target  m_History[2];                      // RGBA16F: the steadied effect
-	Target  m_Input[2];                        // RGBA16F: network inputs, for the reprojection check
+	Target  m_History[2];                      // RGBA16F: the steadied effect; a, its picture's luma, for the reprojection check
 	Tex2D_t m_TexResult;                       // RGBA16F: what the renderer shows
 	CComPtr<ID3D11RenderTargetView> m_pResultTarget;
 
@@ -199,7 +198,6 @@ private:
 	FlowSettings m_FlowSettings;
 
 	int  m_iHistory      = 0;       // m_History slot the last new picture wrote
-	int  m_iInput        = 0;       // m_Input slot holding the last new picture's input
 	bool m_bHistoryValid = false;
 	bool m_bHaveResult   = false;   // a new picture was steadied since the reset
 	bool m_bLastReset    = true;    // and it started the history over

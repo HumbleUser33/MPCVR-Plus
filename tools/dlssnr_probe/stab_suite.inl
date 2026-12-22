@@ -49,7 +49,7 @@ public:
 	                ID3D11RenderTargetView* confidence, UINT width, UINT height);
 	void Stabilize(ID3D11DeviceContext* ctx, ID3D11ShaderResourceView* current, ID3D11ShaderResourceView* network,
 	               ID3D11ShaderResourceView* history, ID3D11ShaderResourceView* motion,
-	               ID3D11ShaderResourceView* previous, ID3D11ShaderResourceView* confidence,
+	               ID3D11ShaderResourceView* confidence,
 	               ID3D11RenderTargetView* historyOut, ID3D11RenderTargetView* colorOut,
 	               UINT width, UINT height, const Params& p);
 
@@ -197,7 +197,7 @@ void CStabilizerPasses::FlowMotion(ID3D11DeviceContext* ctx, const CDlssOpticalF
 
 void CStabilizerPasses::Stabilize(ID3D11DeviceContext* ctx, ID3D11ShaderResourceView* current, ID3D11ShaderResourceView* network,
                                   ID3D11ShaderResourceView* history, ID3D11ShaderResourceView* motion,
-                                  ID3D11ShaderResourceView* previous, ID3D11ShaderResourceView* confidence,
+                                  ID3D11ShaderResourceView* confidence,
                                   ID3D11RenderTargetView* historyOut, ID3D11RenderTargetView* colorOut,
                                   UINT width, UINT height, const Params& p)
 {
@@ -206,7 +206,7 @@ void CStabilizerPasses::Stabilize(ID3D11DeviceContext* ctx, ID3D11ShaderResource
 		p.reset ? 1.0f : 0.0f, p.outputMode ? 1.0f : 0.0f, 0, 0
 	};
 	Draw(ctx, m_ps[2], { historyOut, colorOut }, width, height,
-	     { current, network, history, motion, previous, confidence }, constants, std::size(constants));
+	     { current, network, history, motion, nullptr, confidence }, constants, std::size(constants));
 }
 
 struct StabSequence {
@@ -600,7 +600,7 @@ static int RunStab(ID3D11Device* dev, ID3D11DeviceContext* ctx, CDlssNR& dlss, c
 		CDlssStabilizer cleaned;   // DLSS Super Resolution's vectors, given to the network
 		std::vector<BYTE> shownBytes, redrawBytes;
 		Tex2D_t texIn, texOut, motionTex;
-		Target confTex, history[2], finalTex, prevInput;
+		Target confTex, history[2], finalTex;
 		CComPtr<ID3D11RenderTargetView> motionTarget;
 		CComPtr<ID3D11Texture2D> stage;
 
@@ -620,8 +620,7 @@ static int RunStab(ID3D11Device* dev, ID3D11DeviceContext* ctx, CDlssNR& dlss, c
 				&& MakeTarget(dev, W, H, false, confTex, DXGI_FORMAT_R8_UNORM)
 				&& MakeTarget(dev, W, H, false, history[0], DXGI_FORMAT_R16G16B16A16_FLOAT)
 				&& MakeTarget(dev, W, H, false, history[1], DXGI_FORMAT_R16G16B16A16_FLOAT)
-				&& MakeTarget(dev, W, H, false, finalTex, DXGI_FORMAT_R16G16B16A16_FLOAT)
-				&& MakeTarget(dev, W, H, false, prevInput, DXGI_FORMAT_R16G16B16A16_FLOAT);
+				&& MakeTarget(dev, W, H, false, finalTex, DXGI_FORMAT_R16G16B16A16_FLOAT);
 			Check(texturesOk, "textures");
 			const bool flowOk = flow.Init(dev, ctx, w2, h2, options);
 			Check(flowOk, "Optical Flow at 960x540, grid 4");
@@ -882,10 +881,9 @@ static int RunStab(ID3D11Device* dev, ID3D11DeviceContext* ctx, CDlssNR& dlss, c
 							const Target& read = history[historyIndex];
 							const Target& write = history[1 - historyIndex];
 							passes.Stabilize(ctx, texIn.pShaderResource, texOut.pShaderResource, read.srv, motionTex.pShaderResource,
-							                 prevInput.srv, confTex.srv, write.rtv, finalTex.rtv, W, H, sp);
+							                 confTex.srv, write.rtv, finalTex.rtv, W, H, sp);
 							historyIndex = 1 - historyIndex;
 							historyValid = true;
-							ctx->CopyResource(prevInput.tex, texIn.pTexture);
 							shown = finalTex.tex;
 						}
 
@@ -1134,9 +1132,9 @@ static int RunStabBench(ID3D11Device* dev, ID3D11DeviceContext* ctx)
 	// twice as slow and their p95 three times, from one run to the next.
 	const int kWarm = 32, kFrames = 64, kDistinct = 4;
 	g_report = fopen("temporal_results_stabbench.txt", "w");
-	Out("\nCDlssStabilizer cost -- GPU time from timestamp queries around PrepareMotion (motion) and Stabilize (the\n");
-	Out("stabilize pass and the input copy), and the CPU time of both calls together. NVIDIA Optical Flow's own work\n");
-	Out("lands in the motion column. Each picture waits for the previous one to finish, so no stall is counted.\n");
+	Out("\nCDlssStabilizer cost -- GPU time from timestamp queries around PrepareMotion (motion) and Stabilize (its one\n");
+	Out("pass), and the CPU time of both calls together. NVIDIA Optical Flow's own work lands in the motion column.\n");
+	Out("Each picture waits for the previous one to finish, so no stall is counted.\n");
 	Out("Moving pictures, %d warm-up frames, then %d measured.\n\n", kWarm, kFrames);
 	Out("  %-10s %-38s %10s %10s %10s %10s %10s %10s\n", "size", "motion", "motion GPU", "stab GPU", "GPU total", "GPU p95", "CPU mean", "CPU p95");
 

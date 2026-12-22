@@ -112,9 +112,6 @@ HRESULT CDlssStabilizer::CreateSteadyingResources(ID3D11Device* pDevice, UINT wi
 	hr = m_Pass.Create(pDevice, 32);
 	for (int i = 0; i < 2 && SUCCEEDED(hr); i++) {
 		hr = CPassTarget::Create(pDevice, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT, m_History[i]);
-		if (SUCCEEDED(hr)) {
-			hr = CPassTarget::Create(pDevice, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT, m_Input[i]);
-		}
 	}
 	if (SUCCEEDED(hr)) {
 		hr = m_TexResult.CheckCreate(pDevice, DXGI_FORMAT_R16G16B16A16_FLOAT, width, height, Tex2D_DefaultShaderRTarget);
@@ -246,8 +243,6 @@ void CDlssStabilizer::Release()
 	m_Pass.Release();
 	m_History[0] = Target{};
 	m_History[1] = Target{};
-	m_Input[0] = Target{};
-	m_Input[1] = Target{};
 	m_pResultTarget.Release();
 	m_TexResult.Release();
 	m_pInputLayout   = nullptr;
@@ -260,7 +255,6 @@ void CDlssStabilizer::Release()
 	m_bSteadyingOnly = false;
 	m_FlowSettings  = FlowSettings();
 	m_iHistory      = 0;
-	m_iInput        = 0;
 	m_bHistoryValid = false;
 	m_bHaveResult   = false;
 	m_bLastReset    = true;
@@ -336,15 +330,14 @@ void CDlssStabilizer::Stabilize(ID3D11DeviceContext* pContext, ID3D11ShaderResou
 		return;
 	}
 
-	// A new picture reads the last history and input and writes the other slots.
-	// A redraw reads what its picture read and rewrites that picture's slots, so
-	// both move on with the pictures only.
+	// A new picture reads the last history and writes the other slot. A redraw reads
+	// what its picture read and rewrites that picture's slot, so the history moves on
+	// with the pictures only.
 	const bool bAdvance = bNewPicture || !m_bHaveResult;
 	if (bAdvance) {
 		m_bLastReset = !m_bHistoryValid || !bHaveMotion || !pMotion;
 	}
-	const int iRead     = bAdvance ? m_iHistory : 1 - m_iHistory;
-	const int iPrevious = bAdvance ? m_iInput : 1 - m_iInput;
+	const int iRead = bAdvance ? m_iHistory : 1 - m_iHistory;
 
 	const float constants[8] = {
 		1.0f - 0.75f * std::clamp(strength, 0.0f, 1.0f),     // weight of the current frame where trusted
@@ -358,20 +351,10 @@ void CDlssStabilizer::Stabilize(ID3D11DeviceContext* pContext, ID3D11ShaderResou
 	};
 
 	Draw(pContext, m_pPSStabilize, { m_History[1 - iRead].pRenderTarget, m_pResultTarget }, m_width, m_height,
-		{ pInput, pNetwork, m_History[iRead].pShaderResource, pMotion, m_Input[iPrevious].pShaderResource,
-		  pConfidence },
+		{ pInput, pNetwork, m_History[iRead].pShaderResource, pMotion, nullptr, pConfidence },
 		constants, std::size(constants));
 
-	// This input is the previous one for the next picture's reprojection check.
-	const int iStore = 1 - iPrevious;
-	CComPtr<ID3D11Resource> pInputResource;
-	pInput->GetResource(&pInputResource);
-	if (pInputResource) {
-		pContext->CopyResource(m_Input[iStore].pTexture, pInputResource);
-	}
-
 	m_iHistory = 1 - iRead;
-	m_iInput = iStore;
 	m_bHistoryValid = true;
 	m_bHaveResult = true;
 }

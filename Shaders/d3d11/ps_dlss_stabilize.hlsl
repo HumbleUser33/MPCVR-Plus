@@ -22,7 +22,9 @@
 //   PASS 1  flow -> motion (MRT): target 0 motion in working-size pixels, current
 //           to previous (RG16F, also usable as DLSSNR.MVec); target 1 confidence
 //   PASS 2  stabilize (MRT): target 0 history for the next frame, target 1 the
-//           picture to show
+//           picture to show. The history's alpha is the luma of the network's input,
+//           for the next frame to check its motion against: the input itself was kept
+//           for that, a copy of the whole picture on every one
 //   PASS 4  block motion for DLSS Super Resolution, a pixel per vector block: each
 //           block drawn to the picture's global motion (cs_dlss_global_motion.hlsl)
 //           where it lies within the noise of it, and what keeps its own vector
@@ -527,10 +529,9 @@ float4 main(PS_INPUT input) : SV_Target
 
 Texture2D current    : register(t0);   // the network's input this frame
 Texture2D network    : register(t1);   // its output
-Texture2D history    : register(t2);   // last frame's target 0
+Texture2D history    : register(t2);   // last frame's target 0: a, the luma of its network input
 Texture2D motion     : register(t3);   // PASS 1 target 0
-Texture2D previous   : register(t4);   // last frame's network input
-Texture2D confidence : register(t5);   // PASS 1 target 1
+Texture2D confidence : register(t5);   // PASS 1 target 1; t4 was last frame's network input
 
 cbuffer PS_DLSS_STABILIZE : register(b0)
 {
@@ -555,15 +556,17 @@ float3 Fetch(Texture2D tex, int2 p, int2 last)
 	return tex.Load(int3(clamp(p, int2(0, 0), last), 0)).rgb;
 }
 
-// Bilinear at a position in pixels (centres at +0.5), from Loads.
-float3 Bilinear(Texture2D tex, float2 pos, int2 last)
+// The history at a position in pixels (centres at +0.5): a bilinear from Loads.
+float4 History(float2 pos, int2 last)
 {
 	const float2 f = pos - 0.5;
 	const int2 i0 = (int2)floor(f);
 	const float2 t = f - (float2)i0;
-	const float3 top    = lerp(Fetch(tex, i0, last), Fetch(tex, i0 + int2(1, 0), last), t.x);
-	const float3 bottom = lerp(Fetch(tex, i0 + int2(0, 1), last), Fetch(tex, i0 + int2(1, 1), last), t.x);
-	return lerp(top, bottom, t.y);
+	const float4 a = history.Load(int3(clamp(i0, int2(0, 0), last), 0));
+	const float4 b = history.Load(int3(clamp(i0 + int2(1, 0), int2(0, 0), last), 0));
+	const float4 c = history.Load(int3(clamp(i0 + int2(0, 1), int2(0, 0), last), 0));
+	const float4 d = history.Load(int3(clamp(i0 + int2(1, 1), int2(0, 0), last), 0));
+	return lerp(lerp(a, b, t.x), lerp(c, d, t.x), t.y);
 }
 
 float3 Value(int2 p, int2 last)
@@ -592,9 +595,12 @@ STABILIZE_OUTPUT main(PS_INPUT input)
 	}
 
 	const float2 previousPos = input.Pos.xy + motion.Load(int3(p, 0)).rg;
+	const float4 before = History(previousPos, last);
+	const float3 now = Fetch(current, p, last);
+	const float luma = dot(now, kLuma);
 	float trust = confidence.Load(int3(p, 0)).r;
 	if (reprojection > 0.0) {
-		const float error = abs(dot(Fetch(current, p, last) - Bilinear(previous, previousPos, last), kLuma));
+		const float error = abs(luma - before.a);
 		trust *= 1.0 - smoothstep(reprojection, 2.0 * reprojection, error);
 	}
 	if (any(previousPos < 0.0) || any(previousPos > float2(w, h))) {
@@ -602,12 +608,12 @@ STABILIZE_OUTPUT main(PS_INPUT input)
 	}
 	trust *= 1.0 - reset;
 
-	const float3 old = clamp(Bilinear(history, previousPos, last), low - tolerance, high + tolerance);
+	const float3 old = clamp(before.rgb, low - tolerance, high + tolerance);
 	const float3 steady = lerp(old, value, lerp(1.0, minCurrent, trust));
 
 	STABILIZE_OUTPUT o;
-	o.history = float4(steady, 1);
-	o.color = float4((outputMode > 0.5) ? steady : Fetch(current, p, last) + steady, 1);
+	o.history = float4(steady, luma);
+	o.color = float4((outputMode > 0.5) ? steady : now + steady, 1);
 	return o;
 }
 
