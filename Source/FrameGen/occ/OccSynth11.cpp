@@ -231,6 +231,7 @@ bool COccSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* 
 	++m_seed;
 	float now = 0.5f;   // the pair's passes run at the middle, as CEchoSynth11's
 	auto dispatch = [&](ID3D11ComputeShader* cs, int hookEntry, uint32_t mode, uint32_t phase, float k, bool bFull) {
+		const bool bGroups16 = cs == m_pCS[GrainStat];   // its groups are of 16 x 16 cells
 		const Constants c = { m_aw, m_ah, m_w, m_h, mode, phase, now, k, encoding, white, m_scale,
 			std::clamp(soften, 0.0f, 1.0f), 0.0f, bGrain ? std::clamp(grain, 0.0f, 1.0f) : 0.0f, m_seed };
 		D3D11_MAPPED_SUBRESOURCE mapped = {};
@@ -243,7 +244,7 @@ bool COccSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* 
 		if (s_passHook) {
 			s_passHook(pContext, hookEntry, false);
 		}
-		pContext->Dispatch(bFull ? fx : gx, bFull ? fy : gy, 1);
+		pContext->Dispatch(bGroups16 ? (m_aw + 15) / 16 : bFull ? fx : gx, bGroups16 ? (m_ah + 15) / 16 : bFull ? fy : gy, 1);
 		if (s_passHook) {
 			s_passHook(pContext, hookEntry, true);
 		}

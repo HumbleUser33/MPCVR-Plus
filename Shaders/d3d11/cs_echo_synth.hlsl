@@ -72,19 +72,25 @@ float HpAt(Texture2D<float4> tex, float2 q) {   // luma (SDR view) minus the mea
             + Ly(View(tex.SampleLevel(sLin, (q + 0.5 + float2(0, -1)) / float2(fsize), 0).rgb)) + Ly(View(tex.SampleLevel(sLin, (q + 0.5 + float2(0, 1)) / float2(fsize), 0).rgb));
     return Ly(c0) - 0.25 * l;
 }
-[numthreads(8, 8, 1)] void GrainStat(uint3 id : SV_DispatchThreadID) {
+// A cell's sixteen points lie 6 and 2 pixels either side of its centre (whole pixels: a sample between two pixels would blend away the very noise being measured), and those
+// are points of the cells around it too, on one lattice: a cell apart, in cells of 1, 2 and 4. So each point of a group's cells is taken once, into the group's memory, where
+// each cell took its own hundred and sixty samples. Groups of 16x16 cells: twice as wide as the other passes'.
+groupshared float gHp[28 * 28];   // the lattice under a group: 28, 22 or 19 points a side
+[numthreads(16, 16, 1)] void GrainStat(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID, uint gi : SV_GroupIndex) {
+    const int s = int(scale), n = 16 + 12 / s, first = 6 / s;   // the lattice's points before the group's first cell
+    [loop] for (uint k = gi; k < uint(n * n); k += 256) {
+        const int2 l = int2(gid.xy * 16 + uint2(k % uint(n), k / uint(n))) - first;
+        const float2 q = float2(l * s - (s == 4 ? 1 : 0));
+        const float d = HpAt(tA, q) - HpAt(tC, q);
+        gHp[k] = 0.5 * d * d;   // (what differs between the two frames in the high-pass band: independent noise gives twice its variance, a still, clean picture gives nothing)
+    }
+    GroupMemoryBarrierWithGroupSync();
     if (id.x >= size.x || id.y >= size.y) return;
-    const float2 c = floor(Cen(int2(id.xy)));   // (whole pixels: a sample between two pixels would blend away the very noise being measured)
+    const int step = 4 / s;   // 4 pixels
     float lowest = 1e30;
-    [loop] for (int g = 0; g < 4; ++g) {   // four groups of 2x2 samples, 4 pixels apart, over the 16x16 window
-        const float2 o = float2((g & 1) * 8 - 8, (g >> 1) * 8 - 8);
-        float e = 0;
-        [loop] for (int j = 0; j < 2; ++j) [loop] for (int x = 0; x < 2; ++x) {
-            const float2 q = c + o + float2(x, j) * 4.0 + 2.0;
-            const float a = HpAt(tA, q), b = HpAt(tC, q);
-            e += 0.5 * (a - b) * (a - b);   // (what differs between the two frames in the high-pass band: independent noise gives twice its variance, a still, clean picture gives nothing)
-        }
-        lowest = min(lowest, e * 0.25);
+    [unroll] for (int g = 0; g < 4; ++g) {   // four groups of 2x2 points, 4 pixels apart, over the 16x16 window
+        const int at = (int(tid.y) + (g >> 1) * 2 * step) * n + int(tid.x) + (g & 1) * 2 * step;
+        lowest = min(lowest, (gHp[at] + gHp[at + step] + gHp[at + step * n] + gHp[at + step * n + step]) * 0.25);
     }
     bG[Idx(int2(id.xy))] = asuint(lowest);
 }

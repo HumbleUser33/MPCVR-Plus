@@ -182,7 +182,7 @@ bool CEchoSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView*
 		if (s_passHook) {
 			s_passHook(pContext, e, false);
 		}
-		pContext->Dispatch(bFull ? fx : gx, bFull ? fy : gy, 1);
+		pContext->Dispatch(e == GrainStat ? (m_aw + 15) / 16 : bFull ? fx : gx, e == GrainStat ? (m_ah + 15) / 16 : bFull ? fy : gy, 1);
 		if (s_passHook) {
 			s_passHook(pContext, e, true);
 		}
