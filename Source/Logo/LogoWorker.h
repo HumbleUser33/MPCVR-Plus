@@ -40,6 +40,15 @@
 
 namespace Logo {
 
+// Planes as they were read back from the GPU: 16-bit code values, `channels` of them a pixel,
+// the rows end to end. The render thread only copies the rows; what makes them the analysis's
+// planes is the worker's to do.
+struct RawPlanes {
+	int w = 0, h = 0, channels = 1;
+	std::vector<uint16_t> v;
+	Plane Channel(int channel) const;
+};
+
 class CWorker
 {
 public:
@@ -60,8 +69,8 @@ public:
 	bool WantsLuma(int* scale) const;
 	bool WantsBox(Rect* box) const;
 	// The pictures it asked for. Called from the render thread; never waits for the work.
-	void PushLuma(Plane&& luma);
-	void PushBox(Crop&& crop);
+	void PushLuma(RawPlanes&& luma);
+	void PushBox(RawPlanes&& luma, RawPlanes&& chroma);
 
 	// The latest fit, once each time a new one is ready.
 	bool TakeMaps(Maps& out, bool* final);
@@ -78,8 +87,9 @@ private:
 	std::thread m_thread;
 	mutable std::mutex m_lock;
 	std::condition_variable m_wake;
-	std::deque<Plane> m_luma;
-	std::deque<Crop> m_crops;
+	struct RawBox { RawPlanes luma, chroma; };   // Cb and Cr side by side
+	std::deque<RawPlanes> m_luma;
+	std::deque<RawBox> m_crops;
 	bool m_quit = false;
 
 	std::atomic<Phase> m_phase{ Phase::Idle };
