@@ -38,6 +38,7 @@ struct EdgeConstants {
 static_assert(sizeof(EdgeConstants) == 32);
 
 constexpr UINT kGroup = 16;   // every pass's threads a group, each way
+constexpr UINT kLuma601 = 2;  // Luma's mode for Merge: BT.601's weights
 
 } // namespace
 
@@ -111,11 +112,7 @@ bool CEdgeAegis::Init(ID3D11Device* pDevice)
 
 void CEdgeAegis::Release()
 {
-	for (Tex* t : { &m_lumaCur, &m_lumaPrev, &m_refined, &m_out, &m_merged, &m_halfPicture, &m_halfLumaCur, &m_halfLumaPrev,
-			&m_halfForward, &m_halfBackward, &m_halfRefined, &m_halfOut }) {
-		t->Release();
-	}
-	m_width = m_height = m_halfW = m_halfH = 0;
+	ReleaseTextures();
 	m_pMerge.Release();
 	m_pLuma.Release();
 	m_pRefine.Release();
@@ -128,16 +125,21 @@ void CEdgeAegis::Release()
 	m_pDevice.Release();
 }
 
+void CEdgeAegis::ReleaseTextures()
+{
+	for (Tex* t : { &m_lumaCur, &m_lumaPrev, &m_refined, &m_out, &m_merged, &m_mergeLumaCur, &m_mergeLumaPrev, &m_halfPicture,
+			&m_halfLumaCur, &m_halfLumaPrev, &m_halfForward, &m_halfBackward, &m_halfRefined, &m_halfOut }) {
+		t->Release();
+	}
+	m_width = m_height = m_halfW = m_halfH = 0;
+}
+
 bool CEdgeAegis::Ensure(ID3D11Device* pDevice, UINT width, UINT height)
 {
 	if (width == m_width && height == m_height && m_out.pTex) {
 		return true;
 	}
-	for (Tex* t : { &m_lumaCur, &m_lumaPrev, &m_refined, &m_out, &m_merged, &m_halfPicture, &m_halfLumaCur, &m_halfLumaPrev,
-			&m_halfForward, &m_halfBackward, &m_halfRefined, &m_halfOut }) {
-		t->Release();
-	}
-	m_width = m_height = m_halfW = m_halfH = 0;
+	ReleaseTextures();
 	// The output at the pictures' size whichever way it is made; the rest at that size or at half
 	// of it, as it is asked for (EnsureHalf).
 	if (!width || !height || FAILED(m_out.Create(pDevice, width, height, DXGI_FORMAT_R16G16_FLOAT))) {
@@ -262,13 +264,20 @@ void CEdgeAegis::RunMerged(ID3D11DeviceContext* pContext, ID3D11ShaderResourceVi
 	if (!IsReady() || !m_out.pTex) {
 		return;
 	}
-	if (!m_merged.pTex && FAILED(m_merged.Create(m_pDevice, m_width, m_height, DXGI_FORMAT_R16G16_FLOAT))) {
+	if (!m_merged.pTex
+			&& (FAILED(m_mergeLumaCur.Create(m_pDevice, m_width, m_height, DXGI_FORMAT_R16_FLOAT))
+				|| FAILED(m_mergeLumaPrev.Create(m_pDevice, m_width, m_height, DXGI_FORMAT_R16_FLOAT))
+				|| FAILED(m_merged.Create(m_pDevice, m_width, m_height, DXGI_FORMAT_R16G16_FLOAT)))) {
 		return;
 	}
 	pContext->OMSetRenderTargets(0, nullptr, nullptr);
 	pContext->CSSetConstantBuffers(0, 1, &m_pConstants.p);
 	pContext->CSSetSamplers(0, 1, &m_pLinear.p);
-	Dispatch(pContext, m_pMerge, { pCur, pPrev, pFirst, pSecond }, 0, m_merged.pUav, nullptr, m_width, m_height, 0, 0,
-		encoding, whiteNits, 0);
+	// Each picture's luma once, by the weights Merge compares with: on an HDR picture each of the
+	// 36 samples a pixel took would be turned to its SDR view.
+	Dispatch(pContext, m_pLuma, { pCur }, 3, m_mergeLumaCur.pUav, nullptr, m_width, m_height, 0, 0, encoding, whiteNits, kLuma601);
+	Dispatch(pContext, m_pLuma, { pPrev }, 3, m_mergeLumaPrev.pUav, nullptr, m_width, m_height, 0, 0, encoding, whiteNits, kLuma601);
+	Dispatch(pContext, m_pMerge, { nullptr, nullptr, pFirst, pSecond, nullptr, m_mergeLumaCur.pSrv, m_mergeLumaPrev.pSrv }, 0,
+		m_merged.pUav, nullptr, m_width, m_height, 0, 0, encoding, whiteNits, 0);
 	Run(pContext, pCur, pPrev, m_merged.pSrv, pBackward, encoding, whiteNits, bHalf);
 }

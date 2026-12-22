@@ -8,7 +8,8 @@
 // file for its own rows):
 // - Luma: a picture's luma, once, for Refine to read. Computed by Refine for each of the 90
 //   samples a pixel compares, each of an HDR picture's turned to its SDR view, Refine and Fill
-//   took 6.0 ms at 1080p on an RTX 4060 where an SDR picture's took 1.4; 1.5 for both now;
+//   took 6.0 ms at 1080p on an RTX 4060 where an SDR picture's took 1.4; 1.5 for both now.
+//   With mode 2, by BT.601's weights, for Merge, which compares 36 samples a pixel;
 // - Refine: of the vectors of the block and its 8 neighbours, the one under which the 3x3 luma
 //   around the pixel matches the picture before best (the block's own wins a tie by 0.004); and
 //   with the backward field (mode 1), how far the point it lands on flows back from the pixel.
@@ -44,11 +45,11 @@ cbuffer C : register(b0)
 	uint encoding;    // 0 SDR, 2 PQ (echo_hdr.hlsli)
 	float white;      // nits of the SDR white an HDR picture is compared under
 	float bias;
-	uint mode;        // 1: the backward field is given, and checked against
+	uint mode;        // 1: the backward field is given, and checked against; Luma: 2, for Merge
 };
 #endif
 
-float EdgeLuma(float3 c) { return dot(ToSdr(c, encoding, white), float3(0.2126, 0.7152, 0.0722)); }
+float EdgeLuma(float3 c) { return dot(ToSdr(c, encoding, white), (mode & 2) ? float3(0.299, 0.587, 0.114) : float3(0.2126, 0.7152, 0.0722)); }
 
 static const int kEdgeGrid = 4;
 
@@ -155,32 +156,36 @@ void Fill(uint3 id : SV_DispatchThreadID)
 // the harness's Combine (tools/dlssnr_probe/fg_motion_passes.hlsl), the frame generation branch's
 // CMotionCombine, as --tfgmotion --fgcamera measured it. Given the camera model's cleaned field
 // first and Optical Flow's raw one, the camera for the background and the raw measure where
-// something moves on its own.
-float EdgeLuma601(float3 c) { return dot(ToSdr(c, encoding, white), float3(0.299, 0.587, 0.114)); }
-
+// something moves on its own. Both lumas are Luma's, mode 2: between the pixels of the picture
+// before it is then the mean of their lumas, where Combine takes the luma of their mean, which on
+// an HDR picture is not quite the same.
 [numthreads(16, 16, 1)]
 void Merge(uint3 id : SV_DispatchThreadID)
 {
 	if (id.x >= size.x || id.y >= size.y) return;
-	const int2 p = int2(id.xy), last = int2(size) - 1;
+	const int2 p = int2(id.xy);
 	const float2 inv = 1.0 / float2(size);
-	float c[9];
-	[unroll] for (int k = 0; k < 9; ++k) c[k] = EdgeLuma601(tCur.Load(int3(clamp(p + int2(k % 3 - 1, k / 3 - 1), int2(0, 0), last), 0)).rgb);
-
 	float2 cand[3];
 	cand[0] = tA.Load(int3(p, 0));
 	cand[1] = float2(0, 0);
 	cand[2] = tB.Load(int3(p, 0));
+	// What is the same as the first field's has nothing to win.
+	const bool same[3] = { false, all(abs(cand[1] - cand[0]) < 0.05), all(abs(cand[2] - cand[0]) < 0.05) };
 	float2 best = cand[0];
-	float bestCost = 1e30;
-	[unroll] for (int n = 0; n < 3; ++n) {
-		if (n > 0 && all(abs(cand[n] - cand[0]) < 0.05)) continue;   // the same as the first field's
-		float s = n == 0 ? 0.0 : bias;
-		[unroll] for (int k2 = 0; k2 < 9; ++k2) {
-			const float2 at = (float2(p + int2(k2 % 3 - 1, k2 / 3 - 1)) + 0.5 + cand[n]) * inv;
-			s += abs(c[k2] - EdgeLuma601(tPrev.SampleLevel(sLinear, at, 0).rgb)) * (1.0 / 9.0);
+	[branch] if (!same[1] || !same[2]) {
+		float c[9];
+		EdgeAround(tLumaCur, p, inv, c);
+		float bestCost = 1e30;
+		[unroll] for (int n = 0; n < 3; ++n) {
+			[branch] if (!same[n]) {
+				float s = n == 0 ? 0.0 : bias;
+				[unroll] for (int k = 0; k < 9; ++k) {
+					const float2 at = (float2(p + int2(k % 3 - 1, k / 3 - 1)) + 0.5 + cand[n]) * inv;
+					s += abs(c[k] - tLumaPrev.SampleLevel(sLinear, at, 0)) * (1.0 / 9.0);
+				}
+				if (s < bestCost) { bestCost = s; best = cand[n]; }
+			}
 		}
-		if (s < bestCost) { bestCost = s; best = cand[n]; }
 	}
 	uVec[id.xy] = best;
 }
