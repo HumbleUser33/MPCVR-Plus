@@ -148,6 +148,8 @@ public:
 		bool bCut = false;        // every vector leaves the picture on a cut (raw ones through a view)
 		bool bShared = true;      // shared with the DLSS device
 		Place place;
+		bool bConfidence = false; // with the raw kinds, the trust in them beside them (Vectors' ppConfidence), which only
+		                          // the stabilizer reads: a byte a pixel, and its write
 		bool operator==(const Output&) const = default;
 	};
 	static constexpr int kSlots = 6;   // consumers at once, each in a slot of its own
@@ -190,7 +192,7 @@ public:
 	// The consumer in slot's vectors for the last new picture, drawn the first time they
 	// are asked for after it and kept for its redraws; a slot asked with another Output
 	// gets them made anew. Null while Optical Flow is not running. Zero where no flow
-	// exists yet. ppConfidence: with Kind::Raw, the trust in them (R8, its size).
+	// exists yet. ppConfidence: with Output::bConfidence, the trust in them (R8, its size).
 	ID3D11Texture2D* Vectors(ID3D11DeviceContext* pContext, int slot, const Output& output,
 		ID3D11ShaderResourceView** ppConfidence = nullptr);
 	// The slot made for output now, its vectors zero, without drawing anything.
@@ -240,7 +242,7 @@ private:
 		Output output;
 		Tex2D_t tex;                                   // RG16F
 		CComPtr<ID3D11RenderTargetView> pTarget;
-		Target confidence;                             // R8, Kind::Raw and RawBack
+		Target confidence;                             // R8, Kind::Raw and RawBack, where it was asked for
 		uint64_t drawnFor = 0;                         // the picture they were drawn for; 0: none yet
 	};
 

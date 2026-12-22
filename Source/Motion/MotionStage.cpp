@@ -715,7 +715,7 @@ HRESULT CMotionStage::EnsureSlot(Slot& slot, const Output& output)
 	if (SUCCEEDED(hr)) {
 		hr = m_pDevice->CreateRenderTargetView(slot.tex.pTexture, nullptr, &slot.pTarget);
 	}
-	if (SUCCEEDED(hr) && (output.kind == Kind::Raw || output.kind == Kind::RawBack)) {
+	if (SUCCEEDED(hr) && output.bConfidence && (output.kind == Kind::Raw || output.kind == Kind::RawBack)) {
 		hr = CPassTarget::Create(m_pDevice, output.width, output.height, DXGI_FORMAT_R8_UNORM, slot.confidence);
 	}
 	if (FAILED(hr)) {

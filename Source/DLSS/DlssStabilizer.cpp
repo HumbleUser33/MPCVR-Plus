@@ -151,6 +151,7 @@ HRESULT CDlssStabilizer::Create(ID3D11Device* pDevice, ID3D11DeviceContext* pCon
 		raw.width = width;
 		raw.height = height;
 		CMotionStage::Output cleaned = raw;
+		raw.bConfidence = !bMotionOnly;   // the stabilizing pass's
 		cleaned.kind = CMotionStage::Kind::Cleaned;
 		cleaned.bCut = flow.cutDetect;
 		if (!bMotionOnly || !flow.snap) {
@@ -302,6 +303,7 @@ void CDlssStabilizer::PrepareMotion(ID3D11DeviceContext* pContext, ID3D11ShaderR
 	raw.width = m_width;
 	raw.height = m_height;
 	CMotionStage::Output cleaned = raw;
+	raw.bConfidence = !m_bMotionOnly;
 	cleaned.kind = CMotionStage::Kind::Cleaned;
 	cleaned.bCut = m_FlowSettings.cutDetect;
 	if (!m_bMotionOnly || !m_FlowSettings.snap) {

@@ -222,6 +222,7 @@ HRESULT CDX11VideoProcessor::DlssNRPass(Tex2D_t* pInputTexture, const CRect& rSr
 		raw.height = h;
 		raw.place = m_motionPlaceNR;
 		CMotionStage::Output cleaned = raw;
+		raw.bConfidence = bStabilize;
 		cleaned.kind = CMotionStage::Kind::Cleaned;
 		cleaned.bCut = false;
 		const bool bRawVectors = m_iMotionNR == MOTION_VEC_Raw;
