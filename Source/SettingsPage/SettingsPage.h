@@ -120,6 +120,8 @@ private:
 	void FillCombos();
 	void SetControls();
 	void EnableControls();
+	std::wstring FilterText(const char* field) const;   // a line the renderer has for the page, empty if none
+	void ShowDlssStatuses();
 	void ShowLogoStatus();   // what hiding the channel's logo is doing, read from the renderer
 	void ShowFrameGenStatus();   // whether NVIDIA VFG's runtime is there to be loaded
 	void ShowFrameGenTarget();   // what the target asks of the screen
