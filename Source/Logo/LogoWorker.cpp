@@ -131,6 +131,8 @@ void CWorker::Stop()
 	}
 	m_wake.notify_all();
 	if (m_thread.joinable()) {
+		// Waited for, in the middle of a fit it may be: no longer behind everybody else.
+		SetThreadPriority(m_thread.native_handle(), THREAD_PRIORITY_NORMAL);
 		m_thread.join();
 	}
 	if (m_phase == Phase::Recognising || m_phase == Phase::Locating || m_phase == Phase::Fitting) {
@@ -143,7 +145,10 @@ bool CWorker::WantsLuma(int* scale) const
 	if (m_phase != Phase::Locating) {
 		return false;
 	}
-	std::lock_guard<std::mutex> lock(m_lock);
+	std::unique_lock<std::mutex> lock(m_lock, std::try_to_lock);
+	if (!lock) {
+		return false;   // asked again on the next picture
+	}
 	if (scale) {
 		*scale = m_scale;
 	}
@@ -155,7 +160,10 @@ bool CWorker::WantsBox(Rect* box) const
 	if (m_phase != Phase::Fitting && m_phase != Phase::Recognising) {
 		return false;
 	}
-	std::lock_guard<std::mutex> lock(m_lock);
+	std::unique_lock<std::mutex> lock(m_lock, std::try_to_lock);
+	if (!lock) {
+		return false;
+	}
 	if (box) {
 		*box = m_box;
 	}
@@ -165,9 +173,9 @@ bool CWorker::WantsBox(Rect* box) const
 void CWorker::PushLuma(RawPlanes&& luma)
 {
 	{
-		std::lock_guard<std::mutex> lock(m_lock);
-		if (m_luma.size() >= kMostQueued) {
-			return;
+		std::unique_lock<std::mutex> lock(m_lock, std::try_to_lock);
+		if (!lock || m_luma.size() >= kMostQueued) {
+			return;   // one picture of hundreds
 		}
 		m_luma.push_back(std::move(luma));
 	}
@@ -177,8 +185,8 @@ void CWorker::PushLuma(RawPlanes&& luma)
 void CWorker::PushBox(RawPlanes&& luma, RawPlanes&& chroma)
 {
 	{
-		std::lock_guard<std::mutex> lock(m_lock);
-		if (m_crops.size() >= kMostQueued) {
+		std::unique_lock<std::mutex> lock(m_lock, std::try_to_lock);
+		if (!lock || m_crops.size() >= kMostQueued) {
 			return;
 		}
 		m_crops.push_back({ std::move(luma), std::move(chroma) });
@@ -188,8 +196,8 @@ void CWorker::PushBox(RawPlanes&& luma, RawPlanes&& chroma)
 
 bool CWorker::TakeMaps(Maps& out, bool* final)
 {
-	std::lock_guard<std::mutex> lock(m_lock);
-	if (!m_haveReady) {
+	std::unique_lock<std::mutex> lock(m_lock, std::try_to_lock);
+	if (!lock || !m_haveReady) {
 		return false;
 	}
 	out = m_ready;
@@ -237,6 +245,7 @@ std::wstring CWorker::Status() const
 void CWorker::RunRecognise()
 {
 	NameThisThread(L"MPCVR logo recognition");
+	RunBelowTheRenderThread();
 	const RemoveOptions ro;
 	struct Try { const Stored* kept; int dx, dy; double sum = 0; int sure = 0; };
 	std::vector<Try> tries;
@@ -309,6 +318,7 @@ void CWorker::RunRecognise()
 void CWorker::Run()
 {
 	NameThisThread(L"MPCVR logo analysis");
+	RunBelowTheRenderThread();
 	const CLocator::Options lo;
 	const CDeblender::Options fo;
 	CLocator loc;

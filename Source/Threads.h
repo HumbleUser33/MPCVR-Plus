@@ -40,3 +40,15 @@ inline void NameThisThread(const wchar_t* name)
 		pfn(GetCurrentThread(), name);
 	}
 }
+
+// For a thread whose work can wait. The pictures are drawn on the decoder's thread, at normal
+// priority: at the same one, a search through the pictures for a logo has as much right to a
+// processor as the picture due now, which counts where there are few of them.
+//
+// A thread left waiting for a processor may be holding a lock. So the render thread tries the
+// locks of these threads rather than wait for them, and these threads ask nothing of the graph
+// nor of another filter while they are below normal.
+inline void RunBelowTheRenderThread(const bool bBelow = true)
+{
+	SetThreadPriority(GetCurrentThread(), bBelow ? THREAD_PRIORITY_BELOW_NORMAL : THREAD_PRIORITY_NORMAL);
+}

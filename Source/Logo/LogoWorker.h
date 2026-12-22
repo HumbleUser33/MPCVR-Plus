@@ -68,7 +68,8 @@ public:
 	// What the render thread is to read back next: the luma (scale 1 or 2), or the box.
 	bool WantsLuma(int* scale) const;
 	bool WantsBox(Rect* box) const;
-	// The pictures it asked for. Called from the render thread; never waits for the work.
+	// The pictures it asked for. Called from the render thread, as the two above and TakeMaps:
+	// none of them waits, for the work nor for the lock (Threads.h).
 	void PushLuma(RawPlanes&& luma);
 	void PushBox(RawPlanes&& luma, RawPlanes&& chroma);
 
@@ -76,7 +77,8 @@ public:
 	bool TakeMaps(Maps& out, bool* final);
 	// The file the final fit was kept in, if any.
 	std::wstring StoredPath() const;
-	// For the statistics and the settings page.
+	// For the statistics and the settings page, while they are up: the one that waits for the lock,
+	// which the worker only holds to hand something over.
 	std::wstring Status() const;
 
 private:

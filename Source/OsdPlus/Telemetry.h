@@ -294,6 +294,9 @@ class COsdTelemetry {
                 prevIdle = Ticks(idle); prevTotal = Ticks(kernel) + Ticks(user); prevProcess = Ticks(pk) + Ticks(pu);
                 continue;
             }
+            // The counters can wait their turn. What comes before and after asks the player's other
+            // filters, whose locks the sound may be waiting for: at normal priority (Threads.h).
+            RunBelowTheRenderThread();
             double cpu = -1, process = -1;
             if (GetSystemTimes(&idle, &kernel, &user) && GetProcessTimes(GetCurrentProcess(), &creation, &exit, &pk, &pu)) {
                 const auto total = Ticks(kernel) + Ticks(user), busy = Ticks(pk) + Ticks(pu);
@@ -326,6 +329,7 @@ class COsdTelemetry {
                 openCounters();
                 if (gpuStatus.empty()) gpuStatus = failure + L" (query restarted; warming up)";
             }
+            RunBelowTheRenderThread(false);
             DXGI_QUERY_VIDEO_MEMORY_INFO memory = {};
             const bool hasMemory = adapter && SUCCEEDED(adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &memory));
             const double ram = PlayerRamMiB();
