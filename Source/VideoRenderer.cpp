@@ -29,6 +29,7 @@
 #include "VideoRendererInputPin.h"
 #include "Version.h"
 #include "VideoRenderer.h"
+#include "SettingsField.h"
 #include "HdrCurve.h"
 #include "ShippedPresets.h"
 #include "SubPic/XySubPicProvider.h"
@@ -39,90 +40,13 @@
 // MPCVR-Plus keeps its settings apart from the original renderer's (TakeSettingsOver).
 #define OPT_REGKEY_VIDEORENDERER           L"Software\\MPC-BE Filters\\MPC Video Renderer Plus"
 #define OPT_REGKEY_ORIGINAL                L"Software\\MPC-BE Filters\\MPC Video Renderer"
-#define OPT_UseD3D11                       L"UseD3D11"
-#define OPT_ShowStatistics                 L"ShowStatistics"
-#define OPT_ResizeStatistics               L"ResizeStatistics"
 #define OPT_TextureFormat                  L"TextureFormat"
-#define OPT_VPEnableNV12                   L"VPEnableNV12"
-#define OPT_VPEnableP01x                   L"VPEnableP01x"
-#define OPT_VPEnableYUY2                   L"VPEnableYUY2"
-#define OPT_VPEnableOther                  L"VPEnableOther"
-#define OPT_VPDeinterlacing                L"VPDeinterlacing"
-#define OPT_DoubleFrateDeint               L"DoubleFramerateDeinterlace"
-#define OPT_VPScaling                      L"VPScaling"
-#define OPT_VPSuperResolution              L"VPSuperResolution"
 #define OPT_VPRTXVideoHDR                  L"VPRTXVideoHDR"
-#define OPT_VPReplaceChroma                L"VPReplaceChroma"
-#define OPT_Sharpen                        L"Sharpen"
-#define OPT_SharpenLevel                   L"SharpenLevel"
-#define OPT_Deblock                        L"Deblock"
-#define OPT_DeblockLevel                   L"DeblockLevel"
-#define OPT_Deband                         L"Deband"
-#define OPT_DebandLevel                    L"DebandLevel"
-#define OPT_HideLogo                       L"HideLogo"
-#define OPT_LogoMargin                     L"LogoMargin"
-#define OPT_ChromaUpsampling               L"ChromaUpsampling"
-#define OPT_Upscaling                      L"Upscaling"
-#define OPT_Downscaling                    L"Downscaling"
-#define OPT_InterpolateAt50pct             L"InterpolateAt50pct"
-#define OPT_Dither                         L"Dither"
-#define OPT_DeintBlend                     L"DeinterlaceBlend"
-#define OPT_SwapEffect                     L"SwapEffect"
-#define OPT_ExclusiveFullscreen            L"ExclusiveFullscreen"
-#define OPT_VBlankBeforePresent            L"VBlankBeforePresent"
-#define OPT_AdjustPresentTime              L"AdjustPresentationTime"
-#define OPT_ReinitByDisplay                L"ReinitWhenChangingDisplay"
-#define OPT_HdrPreferDoVi                  L"HdrPreferDoVi"
-#define OPT_HdrPassthrough                 L"HdrPassthrough"
-#define OPT_HdrLocaLToneMapping            L"HdrLocalToneMapping"
-#define OPT_HdrLocaLToneMappingType        L"HdrLocalToneMappingType"
-#define OPT_HdrLocalMeasurePeak            L"HdrLocalMeasurePeak"
 #define OPT_HdrDoviToneMappingType         L"HdrDoviToneMappingType"
-#define OPT_HdrDisplayNits                 L"HdrDisplayNits"
-#define OPT_HdrToggleDisplay               L"HdrToggleDisplay"
-#define OPT_HdrOsdBrightness               L"HdrOsdBrightness"
-#define OPT_ConvertToSdr                   L"ConvertToSdr"
-#define OPT_UseD3DFullscreen               L"UseD3DFullscreen"
-#define OPT_DisplayNits                    L"DisplayNits"
-#define OPT_DlssNR                         L"DlssNeuralRendering"
-#define OPT_DlssNRStyle                    L"DlssNRStyle"
-#define OPT_DlssNRPreset                   L"DlssNRPreset"
-#define OPT_DlssNRIntensity                L"DlssNRIntensity"
-#define OPT_DlssNRLocalTone                L"DlssNRLocalToneStrength"
-#define OPT_DlssNRLocalStructure           L"DlssNRLocalStructureStrength"
-#define OPT_DlssNRSkinStructure            L"DlssNRSkinStructureStrength"
-#define OPT_DlssNRAutoMask                 L"DlssNRUseAutoMask"
-#define OPT_DlssNRAfterUpscale             L"DlssNRApplyAfterUpscaling"
-#define OPT_DlssNRToggleKey                L"DlssNRToggleKey"
 #define OPT_DlssNRDllPath                  L"DlssNRDllPath"
-#define OPT_DlssNRStabilizer               L"DlssNRStabilizerStrength"
-#define OPT_DlssNRWorkingScale             L"DlssNRWorkingScale"
-#define OPT_DlssNRFlowDivider              L"DlssNRFlowDivider"
-#define OPT_DlssSR                         L"DlssSRUpscaling"
-#define OPT_DlssSRPreset                   L"DlssSRPreset"
 #define OPT_DlssSRDllPath                  L"DlssSRDllPath"
-#define OPT_DlssSRDlaa                     L"DlssSRDlaa"
-#define OPT_UpscalingSmall                 L"UpscalingSmall"
-#define OPT_UpscalingSmallFilter           L"UpscalingSmallFilter"
-#define OPT_DlssRenderAhead                L"DlssRenderAhead"
-#define OPT_VideoDelay                     L"VideoDelay"
-#define OPT_CadenceSlips                   L"CadenceSlips"
-#define OPT_SwapChainRenew                 L"SwapChainRenew"
-#define OPT_DitherMoving                   L"DitherMoving"
-#define OPT_DlaaAfterScaling               L"DlaaAfterScaling"
-#define OPT_DlaaAfterNR                    L"DlaaAfterNR"
-#define OPT_DlaaPlace                      L"DlaaPlace"
-#define OPT_DlaaPreset                     L"DlaaPreset"
-#define OPT_HdrCurve                       L"HdrCurve"
-#define OPT_HdrCurvePreset                 L"HdrCurvePreset"
-#define OPT_HdrCurveShadowLift             L"HdrCurveShadowLift"
-#define OPT_HdrCurveShadowRange            L"HdrCurveShadowRange"
-#define OPT_HdrCurveMidGrey                L"HdrCurveMidGrey"
 #define OPT_HdrCurveHighlightStart         L"HdrCurveHighlightStart"
-#define OPT_HdrCurveRollOff                L"HdrCurveRollOff"
 #define OPT_HdrCurvePeakCap                L"HdrCurvePeakCap"
-#define OPT_HdrCurveStrength               L"HdrCurveStrength"
-#define OPT_SdrToneMappingType             L"SdrToneMappingType"
 // registry only, not saved
 #define OPT_SdrPeakWindowMs                L"SdrPeakWindowMs"
 #define OPT_SdrPeakFloorNits               L"SdrPeakFloorNits"
@@ -130,15 +54,9 @@
 #define OPT_SdrPeakSceneCuts               L"SdrPeakSceneCuts"
 #define OPT_HdrCurveTuneKey                L"HdrCurveTuneKey"
 #define OPT_FrameGen                       L"FrameGen"
-#define OPT_FrameGenTarget                 L"FrameGenTarget"
 #define OPT_MotionDlss                     L"MotionForDlss"
 #define OPT_MotionMade                     L"MotionForMade"
-#define OPT_FrameGenVfgQuality             L"FrameGenVfgQuality"
 #define OPT_MotionEdgeAegis                L"MotionEdgeAegis"
-#define OPT_MotionEdgeAegisHalf            L"MotionEdgeAegisHalf"
-#define OPT_MotionSR                       L"MotionForDlssSR"
-#define OPT_MotionNR                       L"MotionForDlssNR"
-#define OPT_MotionDlaa                     L"MotionForDlaa"
 // in the filter's own key, never a preset's: the presets it comes with went in (ShippedPresets.h)
 #define OPT_ShippedPresets                 L"ShippedPresets"
 
@@ -149,22 +67,172 @@ static std::atomic_int g_nInstance = 0;
 // install wins, which is no worse than two filters fighting over one key.
 static CMpcVideoRenderer* g_pToggleKeyOwner = nullptr;
 
+// A setting kept as one DWORD under its name: a box, or a whole number held to its range.
+// One row is all a setting needs, to be read and written, in the filter's own key and in the
+// presets. The name is what the registry holds and never changes.
+struct SettingRow {
+	const wchar_t* name;
+	BoolField box;      // one of the two
+	IntField  number;
+	bool bX64;          // the 64-bit filter's only: the other neither reads nor writes it
+	int  def, lo, hi;   // what a number out of its range is read as, and the range
+};
+
+#define ROW_BOOL(name, field)                 { L##name, BOOL_FIELD(field), nullptr, false, 0, 0, 0 }
+#define ROW_BOOL64(name, field)               { L##name, BOOL_FIELD(field), nullptr, true,  0, 0, 0 }
+#define ROW_INT(name, field, def, lo, hi)     { L##name, nullptr, INT_FIELD(field), false, def, lo, hi }
+#define ROW_INT64(name, field, def, lo, hi)   { L##name, nullptr, INT_FIELD(field), true,  def, lo, hi }
+
+// A number that can be negative goes into the registry's DWORD as two's complement and comes
+// back through the same cast.
+static constexpr SettingRow kSettings[] = {
+	ROW_BOOL("UseD3D11", bUseD3D11),
+	ROW_BOOL("ShowStatistics", bShowStats),
+	ROW_INT("ResizeStatistics", iResizeStats, 0, 0, 1),
+	ROW_BOOL("VPEnableNV12", VPFmts.bNV12),
+	ROW_BOOL("VPEnableP01x", VPFmts.bP01x),
+	ROW_BOOL("VPEnableYUY2", VPFmts.bYUY2),
+	ROW_BOOL("VPEnableOther", VPFmts.bOther),
+	ROW_INT("VPDeinterlacing", iVPDeinterlacing, DEINT_Enable, DEINT_Disable, DEINT_HackFutureFrames),
+	ROW_BOOL("DoubleFramerateDeinterlace", bDeintDouble),
+	ROW_BOOL("VPScaling", bVPScaling),
+	ROW_INT("VPSuperResolution", iVPSuperRes, SUPERRES_Disable, 0, SUPERRES_COUNT - 1),
+	ROW_BOOL64("VPRTXVideoHDR", bVPRTXVideoHDR),
+	ROW_BOOL("VPReplaceChroma", bVPReplaceChroma),
+	ROW_INT("Sharpen", iSharpen, SHARPEN_Disabled, 0, SHARPEN_COUNT - 1),
+	ROW_INT("SharpenLevel", iSharpenLevel, SHARPEN_LEVEL_DEF, SHARPEN_LEVEL_MIN, SHARPEN_LEVEL_MAX),
+	ROW_INT("Deblock", iDeblock, DEBLOCK_Off, DEBLOCK_Off, DEBLOCK_COUNT - 1),
+	ROW_INT("DeblockLevel", iDeblockLevel, CLEAN_LEVEL_DEF, CLEAN_LEVEL_MIN, CLEAN_LEVEL_MAX),
+	ROW_BOOL("Deband", bDeband),
+	ROW_INT("DebandLevel", iDebandLevel, CLEAN_LEVEL_DEF, CLEAN_LEVEL_MIN, CLEAN_LEVEL_MAX),
+	ROW_BOOL("HideLogo", bHideLogo),
+	ROW_INT("LogoMargin", iLogoMargin, LOGO_MARGIN_DEF, LOGO_MARGIN_MIN, LOGO_MARGIN_MAX),
+	ROW_INT("ChromaUpsampling", iChromaScaling, CHROMA_EwaLanczosSharp, 0, CHROMA_COUNT - 1),
+	ROW_INT("Upscaling", iUpscaling, UPSCALE_Jinc2, 0, UPSCALE_COUNT - 1),
+	ROW_INT("Downscaling", iDownscaling, DOWNSCALE_Hamming, 0, DOWNSCALE_COUNT - 1),
+	ROW_BOOL("InterpolateAt50pct", bInterpolateAt50pct),
+	ROW_BOOL("Dither", bUseDither),
+	ROW_BOOL("DeinterlaceBlend", bDeintBlend),
+	ROW_INT("SwapEffect", iSwapEffect, SWAPEFFECT_Flip, SWAPEFFECT_Discard, SWAPEFFECT_Flip),
+	ROW_BOOL("ExclusiveFullscreen", bExclusiveFS),
+	ROW_BOOL("VBlankBeforePresent", bVBlankBeforePresent),
+	ROW_BOOL("AdjustPresentationTime", bAdjustPresentTime),
+	ROW_BOOL("ReinitWhenChangingDisplay", bReinitByDisplay),
+	ROW_BOOL("HdrPreferDoVi", bHdrPreferDoVi),
+	ROW_BOOL("HdrPassthrough", bHdrPassthrough),
+	ROW_BOOL("HdrLocalToneMapping", bHdrLocalToneMapping),
+	ROW_INT("HdrLocalToneMappingType", iHdrLocalToneMappingType, 1, 1, 7),
+	ROW_BOOL("HdrLocalMeasurePeak", bHdrLocalMeasurePeak),
+	ROW_INT("HdrDisplayNits", iHdrDisplayMaxNits, HDR_NITS_DEF, HDR_NITS_MIN, HDR_NITS_MAX),
+	ROW_INT("HdrToggleDisplay", iHdrToggleDisplay, HDRTD_On, HDRTD_Disabled, HDRTD_OnOff),
+	ROW_INT("HdrOsdBrightness", iHdrOsdBrightness, 0, 0, 2),
+	ROW_BOOL("ConvertToSdr", bConvertToSdr),
+	ROW_INT("SdrToneMappingType", iSdrToneMappingType, SDRTM_Metadata, SDRTM_Fixed, SDRTM_COUNT - 1),
+	ROW_INT("DisplayNits", iSDRDisplayNits, SDR_NITS_DEF, SDR_NITS_MIN, SDR_NITS_MAX),
+	// DLSS: the NGX runtime and DLSS 5 NR's DLL have no 32-bit build. The two DLLs' paths are
+	// text, and by hand below.
+	ROW_BOOL64("DlssNeuralRendering", bDlssNR),
+	ROW_INT64("DlssNRStyle", iDlssNRStyle, DLSSNR_STYLE_Default, 0, DLSSNR_STYLE_COUNT - 1),
+	ROW_INT64("DlssNRPreset", iDlssNRPreset, 0, 0, DLSSNR_PRESET_COUNT - 1),
+	ROW_INT64("DlssNRIntensity", iDlssNRIntensity, DLSSNR_STR_DEF, DLSSNR_STR_MIN, DLSSNR_STR_MAX),
+	ROW_INT64("DlssNRLocalToneStrength", iDlssNRLocalTone, DLSSNR_STR_DEF, DLSSNR_STR_MIN, DLSSNR_STR_MAX),
+	ROW_INT64("DlssNRLocalStructureStrength", iDlssNRLocalStructure, DLSSNR_STR_DEF, DLSSNR_STR_MIN, DLSSNR_STR_MAX),
+	ROW_INT64("DlssNRSkinStructureStrength", iDlssNRSkinStructure, DLSSNR_STR_DEF, DLSSNR_SKIN_MIN, DLSSNR_STR_MAX),
+	ROW_BOOL64("DlssNRUseAutoMask", bDlssNRAutoMask),
+	ROW_BOOL64("DlssNRApplyAfterUpscaling", bDlssNRAfterUpscale),
+	ROW_INT64("DlssNRStabilizerStrength", iDlssNRStabilizer, DLSSNR_STAB_DEF, DLSSNR_STAB_MIN, DLSSNR_STAB_MAX),
+	ROW_INT64("DlssNRWorkingScale", iDlssNRWorkingScale, DLSSNR_SCALE_DEF, DLSSNR_SCALE_MIN, DLSSNR_SCALE_MAX),
+	ROW_INT64("DlssNRFlowDivider", iDlssNRFlowDivider, DLSSNR_FLOW_DEF, DLSSNR_FLOW_AUTO, DLSSNR_FLOW_LAST),
+	ROW_INT64("DlssNRToggleKey", iDlssNRToggleKey, VK_F12, 0, 0xFF),
+	ROW_BOOL64("DlssSRUpscaling", bDlssSR),
+	ROW_BOOL64("DlssSRDlaa", bDlssSRDlaa),
+	ROW_INT64("DlssSRPreset", iDlssSRPreset, DLSSSR_PRESET_DEF, DLSSSR_PRESET_J, DLSSSR_PRESET_M),
+	// Not the 64-bit filter's only, for all its name: render ahead serves the mpv prescalers as
+	// well, and what follows is the shaders', the presentation's or the video processor's.
+	ROW_BOOL("DlssRenderAhead", bDlssRenderAhead),
+	ROW_BOOL("UpscalingSmall", bUpscalingSmall),
+	ROW_INT("UpscalingSmallFilter", iUpscalingSmall, UPSCALE_Jinc2, 0, UPSCALE_COUNT - 1),
+	ROW_INT("VideoDelay", iVideoDelay, 0, VIDEO_DELAY_MIN, VIDEO_DELAY_MAX),
+	ROW_INT("CadenceSlips", iCadenceSlips, CADENCE_SLIPS_Off, 0, CADENCE_SLIPS_COUNT - 1),
+	ROW_BOOL("SwapChainRenew", bSwapChainRenew),
+	ROW_BOOL("DitherMoving", bDitherMoving),
+	ROW_BOOL("DlaaAfterScaling", bDlaaAfterScaling),
+	ROW_BOOL("DlaaAfterNR", bDlaaAfterNR),
+	ROW_INT("DlaaPlace", iDlaaPlace, DLAA_PLACE_After, DLAA_PLACE_After, DLAA_PLACE_COUNT - 1),
+	ROW_INT("DlaaPreset", iDlaaPreset, DLSSSR_PRESET_DEF, DLSSSR_PRESET_J, DLSSSR_PRESET_M),
+	// The HDR curve, each value held to HdrCurve.h's range.
+	ROW_BOOL("HdrCurve", bHdrCurve),
+	ROW_INT("HdrCurvePreset", iHdrCurvePreset, HdrCurve::Custom, HdrCurve::Custom, HdrCurve::PresetCount - 1),
+	ROW_INT("HdrCurveShadowLift", iHdrCurveShadowLift, 0, HdrCurve::kLiftMin, HdrCurve::kLiftMax),
+	ROW_INT("HdrCurveShadowRange", iHdrCurveShadowRange, HdrCurve::kRangeDef, HdrCurve::kRangeMin, HdrCurve::kRangeMax),
+	ROW_INT("HdrCurveMidGrey", iHdrCurveMidGrey, HdrCurve::kMidNeutral, HdrCurve::kMidMin, HdrCurve::kMidMax),
+	ROW_INT("HdrCurveRollOff", iHdrCurveRollOff, HdrCurve::kRollDef, HdrCurve::kRollMin, HdrCurve::kRollMax),
+	ROW_INT("HdrCurveStrength", iHdrCurveStrength, HdrCurve::kStrengthDef, HdrCurve::kStrengthMin, HdrCurve::kStrengthMax),
+	ROW_INT("FrameGenTarget", iFrameGenTarget, FRAMEGEN_TARGET_Screen, FRAMEGEN_TARGET_MIN, FRAMEGEN_TARGET_MAX),
+	ROW_INT("FrameGenVfgQuality", iFrameGenVfgQuality, FRAMEGEN_VFG_Medium, FRAMEGEN_VFG_Low, FRAMEGEN_VFG_COUNT - 1),
+	ROW_BOOL("MotionEdgeAegisHalf", bMotionEdgeAegisHalf),
+	// Each DLSS step's vectors: what a key without them had instead is set before this table is
+	// read (ReadSettings).
+	ROW_INT("MotionForDlssSR", iMotionSR, MOTION_VEC_Auto, MOTION_VEC_Auto, MOTION_VEC_COUNT - 1),
+	ROW_INT("MotionForDlssNR", iMotionNR, MOTION_VEC_Auto, MOTION_VEC_Auto, MOTION_VEC_COUNT - 1),
+	ROW_INT("MotionForDlaa", iMotionDlaa, MOTION_VEC_Auto, MOTION_VEC_Auto, MOTION_VEC_COUNT - 1),
+};
+
+#undef ROW_INT64
+#undef ROW_INT
+#undef ROW_BOOL64
+#undef ROW_BOOL
+
+static bool IsHere([[maybe_unused]] const SettingRow& row)
+{
+#ifdef _WIN64
+	return true;
+#else
+	return !row.bX64;
+#endif
+}
+
+static void ReadPath(CRegKey& key, const wchar_t* name, wchar_t (&path)[MAX_PATH])
+{
+	ULONG nChars = std::size(path);
+	if (ERROR_SUCCESS != key.QueryStringValue(name, path, &nChars)) {
+		path[0] = L'\0';
+	}
+	path[std::size(path) - 1] = L'\0';
+}
+
 // The settings to and from a registry key, by name. The filter's own key and each
 // preset's go through these two and nothing else, so a setting added later is in
-// the presets without anybody having to remember them.
+// the presets without anybody having to remember them. What is not a row of the table
+// is what a row cannot say: a value read as another, or two settings that say one thing.
 static void ReadSettings(CRegKey& key, Settings_t& sets)
 {
-	DWORD dw;
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_UseD3D11, dw)) {
-		sets.bUseD3D11 = !!dw;
+	DWORD dw = 0;
+	const auto Read = [&](const wchar_t* name) {
+		dw = 0;   // a damaged value, shorter than its type, is read as far as it goes and no error
+		return ERROR_SUCCESS == key.QueryDWORDValue(name, dw);
+	};
+
+	// Each DLSS step's vectors. Where a key has none yet, the one list they had before:
+	// Raw stays raw for DLSS Super Resolution and DLSS 5 NR, Cleaned and Camera are their
+	// Auto now; the DLAA had none of its own and takes its Auto. Before the table, whose
+	// rows are each step's own.
+	if (Read(OPT_MotionDlss)) {
+		sets.iMotionDlss = discard<int>((int)dw, MOTION_DLSS_Cleaned, MOTION_DLSS_Cleaned, MOTION_DLSS_COUNT - 1);
 	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_ShowStatistics, dw)) {
-		sets.bShowStats = !!dw;
+	sets.iMotionSR = sets.iMotionNR = sets.iMotionDlss == MOTION_DLSS_Raw ? MOTION_VEC_Raw : MOTION_VEC_Auto;
+
+	for (const auto& row : kSettings) {
+		if (IsHere(row) && Read(row.name)) {
+			if (row.box) {
+				row.box(sets) = !!dw;
+			} else {
+				row.number(sets) = discard<int>((int)dw, row.def, row.lo, row.hi);
+			}
+		}
 	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_ResizeStatistics, dw)) {
-		sets.iResizeStats = discard<int>(dw, 0, 0, 1);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_TextureFormat, dw)) {
+
+	if (Read(OPT_TextureFormat)) {
 		switch (dw) {
 		case TEXFMT_AUTOINT:
 		case TEXFMT_8INT:
@@ -176,306 +244,31 @@ static void ReadSettings(CRegKey& key, Settings_t& sets)
 			sets.iTexFormat = TEXFMT_AUTOINT;
 		}
 	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_VPEnableNV12, dw)) {
-		sets.VPFmts.bNV12 = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_VPEnableP01x, dw)) {
-		sets.VPFmts.bP01x = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_VPEnableYUY2, dw)) {
-		sets.VPFmts.bYUY2 = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_VPEnableOther, dw)) {
-		sets.VPFmts.bOther = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_VPDeinterlacing, dw)) {
-		sets.iVPDeinterlacing = discard<int>(dw, DEINT_Enable, DEINT_Disable, DEINT_HackFutureFrames);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DoubleFrateDeint, dw)) {
-		sets.bDeintDouble = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_VPScaling, dw)) {
-		sets.bVPScaling = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_VPSuperResolution, dw)) {
-		sets.iVPSuperRes = discard<int>(dw, SUPERRES_Disable, 0, SUPERRES_COUNT-1);
-	}
-#ifdef _WIN64
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_VPRTXVideoHDR, dw)) {
-		sets.bVPRTXVideoHDR = !!dw;
-	}
-#endif
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_VPReplaceChroma, dw)) {
-		sets.bVPReplaceChroma = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_Sharpen, dw)) {
-		sets.iSharpen = discard<int>(dw, SHARPEN_Disabled, 0, SHARPEN_COUNT - 1);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_SharpenLevel, dw)) {
-		sets.iSharpenLevel = discard<int>(dw, SHARPEN_LEVEL_DEF, SHARPEN_LEVEL_MIN, SHARPEN_LEVEL_MAX);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_Deblock, dw)) {
-		sets.iDeblock = discard<int>(dw, DEBLOCK_Off, DEBLOCK_Off, DEBLOCK_COUNT - 1);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DeblockLevel, dw)) {
-		sets.iDeblockLevel = discard<int>(dw, CLEAN_LEVEL_DEF, CLEAN_LEVEL_MIN, CLEAN_LEVEL_MAX);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_Deband, dw)) {
-		sets.bDeband = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DebandLevel, dw)) {
-		sets.iDebandLevel = discard<int>(dw, CLEAN_LEVEL_DEF, CLEAN_LEVEL_MIN, CLEAN_LEVEL_MAX);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_HideLogo, dw)) {
-		sets.bHideLogo = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_LogoMargin, dw)) {
-		sets.iLogoMargin = discard<int>(dw, LOGO_MARGIN_DEF, LOGO_MARGIN_MIN, LOGO_MARGIN_MAX);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_ChromaUpsampling, dw)) {
-		sets.iChromaScaling = discard<int>(dw, CHROMA_EwaLanczosSharp, 0, CHROMA_COUNT-1);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_Upscaling, dw)) {
-		sets.iUpscaling = discard<int>(dw, UPSCALE_Jinc2, 0, UPSCALE_COUNT-1);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_Downscaling, dw)) {
-		sets.iDownscaling = discard<int>(dw, DOWNSCALE_Hamming, 0, DOWNSCALE_COUNT-1);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_InterpolateAt50pct, dw)) {
-		sets.bInterpolateAt50pct = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_Dither, dw)) {
-		sets.bUseDither = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DeintBlend, dw)) {
-		sets.bDeintBlend = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_SwapEffect, dw)) {
-		sets.iSwapEffect = discard<int>(dw, SWAPEFFECT_Flip, SWAPEFFECT_Discard, SWAPEFFECT_Flip);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_ExclusiveFullscreen, dw)) {
-		sets.bExclusiveFS = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_VBlankBeforePresent, dw)) {
-		sets.bVBlankBeforePresent = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_AdjustPresentTime, dw)) {
-		sets.bAdjustPresentTime = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_ReinitByDisplay, dw)) {
-		sets.bReinitByDisplay = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_HdrPreferDoVi, dw)) {
-		sets.bHdrPreferDoVi = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_HdrPassthrough, dw)) {
-		sets.bHdrPassthrough = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_HdrLocaLToneMapping, dw)) {
-		sets.bHdrLocalToneMapping = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_HdrLocaLToneMappingType, dw)) {
-		sets.iHdrLocalToneMappingType = discard<int>(dw, 1, 1, 7);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_HdrLocalMeasurePeak, dw)) {
-		sets.bHdrLocalMeasurePeak = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_HdrDoviToneMappingType, dw)) {
+	if (Read(OPT_HdrDoviToneMappingType)) {
 		sets.iHdrDoviToneMappingType = dw == 0 ? 0 : 6;
 	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_HdrDisplayNits, dw)) {
-		sets.iHdrDisplayMaxNits = discard<int>(dw, HDR_NITS_DEF, HDR_NITS_MIN, HDR_NITS_MAX);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_HdrToggleDisplay, dw)) {
-		sets.iHdrToggleDisplay = discard<int>(dw, HDRTD_On, HDRTD_Disabled, HDRTD_OnOff);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_HdrOsdBrightness, dw)) {
-		sets.iHdrOsdBrightness = discard<int>(dw, 0, 0, 2);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_ConvertToSdr, dw)) {
-		sets.bConvertToSdr = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_SdrToneMappingType, dw)) {
-		sets.iSdrToneMappingType = discard<int>(dw, SDRTM_Metadata, SDRTM_Fixed, SDRTM_COUNT - 1);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DisplayNits, dw)) {
-		sets.iSDRDisplayNits = discard<int>(dw, SDR_NITS_DEF, SDR_NITS_MIN, SDR_NITS_MAX);
-	}
-#ifdef _WIN64
-	// The DLSS 5 NR snippet is x64 only.
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DlssNR, dw)) {
-		sets.bDlssNR = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DlssNRStyle, dw)) {
-		sets.iDlssNRStyle = discard<int>((int)dw, DLSSNR_STYLE_Default, 0, DLSSNR_STYLE_COUNT-1);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DlssNRPreset, dw)) {
-		sets.iDlssNRPreset = discard<int>((int)dw, 0, 0, DLSSNR_PRESET_COUNT-1);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DlssNRIntensity, dw)) {
-		sets.iDlssNRIntensity = discard<int>((int)dw, DLSSNR_STR_DEF, DLSSNR_STR_MIN, DLSSNR_STR_MAX);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DlssNRLocalTone, dw)) {
-		sets.iDlssNRLocalTone = discard<int>((int)dw, DLSSNR_STR_DEF, DLSSNR_STR_MIN, DLSSNR_STR_MAX);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DlssNRLocalStructure, dw)) {
-		sets.iDlssNRLocalStructure = discard<int>((int)dw, DLSSNR_STR_DEF, DLSSNR_STR_MIN, DLSSNR_STR_MAX);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DlssNRSkinStructure, dw)) {
-		// Negative values round-trip through DWORD as two's complement.
-		sets.iDlssNRSkinStructure = discard<int>((int)dw, DLSSNR_STR_DEF, DLSSNR_SKIN_MIN, DLSSNR_STR_MAX);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DlssNRAutoMask, dw)) {
-		sets.bDlssNRAutoMask = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DlssNRAfterUpscale, dw)) {
-		sets.bDlssNRAfterUpscale = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DlssNRStabilizer, dw)) {
-		sets.iDlssNRStabilizer = discard<int>((int)dw, DLSSNR_STAB_DEF, DLSSNR_STAB_MIN, DLSSNR_STAB_MAX);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DlssNRWorkingScale, dw)) {
-		sets.iDlssNRWorkingScale = discard<int>((int)dw, DLSSNR_SCALE_DEF, DLSSNR_SCALE_MIN, DLSSNR_SCALE_MAX);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DlssNRFlowDivider, dw)) {
-		sets.iDlssNRFlowDivider = discard<int>((int)dw, DLSSNR_FLOW_DEF, DLSSNR_FLOW_AUTO, DLSSNR_FLOW_LAST);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DlssNRToggleKey, dw)) {
-		sets.iDlssNRToggleKey = discard<int>((int)dw, VK_F12, 0, 0xFF);
-	}
-	{
-		ULONG nChars = std::size(sets.szDlssNRDllPath);
-		if (ERROR_SUCCESS != key.QueryStringValue(OPT_DlssNRDllPath, sets.szDlssNRDllPath, &nChars)) {
-			sets.szDlssNRDllPath[0] = L'\0';
-		}
-		sets.szDlssNRDllPath[std::size(sets.szDlssNRDllPath) - 1] = L'\0';
-	}
-	// DLSS Super Resolution, x64 as well: the NGX runtime has no 32-bit build.
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DlssSR, dw)) {
-		sets.bDlssSR = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DlssSRDlaa, dw)) {
-		sets.bDlssSRDlaa = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DlssSRPreset, dw)) {
-		sets.iDlssSRPreset = ((int)dw >= DLSSSR_PRESET_J && (int)dw <= DLSSSR_PRESET_M) ? (int)dw : DLSSSR_PRESET_DEF;
-	}
-	{
-		ULONG nChars = std::size(sets.szDlssSRDllPath);
-		if (ERROR_SUCCESS != key.QueryStringValue(OPT_DlssSRDllPath, sets.szDlssSRDllPath, &nChars)) {
-			sets.szDlssSRDllPath[0] = L'\0';
-		}
-		sets.szDlssSRDllPath[std::size(sets.szDlssSRDllPath) - 1] = L'\0';
-	}
-#endif
-	// Render ahead is set on the main page and covers the mpv prescalers as well,
-	// so it is not x64 only like the rest of DLSS.
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DlssRenderAhead, dw)) {
-		sets.bDlssRenderAhead = !!dw;
-	}
-	// Not x64 only either: these are plain resize shaders.
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_UpscalingSmall, dw)) {
-		sets.bUpscalingSmall = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_UpscalingSmallFilter, dw)) {
-		sets.iUpscalingSmall = discard<int>(dw, UPSCALE_Jinc2, 0, UPSCALE_COUNT-1);
-	}
-	// Signed, in a registry that only keeps unsigned values: it goes in as it is and
-	// comes back through the same cast.
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_VideoDelay, dw)) {
-		sets.iVideoDelay = discard<int>((int)dw, 0, VIDEO_DELAY_MIN, VIDEO_DELAY_MAX);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_CadenceSlips, dw)) {
-		sets.iCadenceSlips = discard<int>(dw, CADENCE_SLIPS_Off, 0, CADENCE_SLIPS_COUNT-1);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_SwapChainRenew, dw)) {
-		sets.bSwapChainRenew = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DitherMoving, dw)) {
-		sets.bDitherMoving = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DlaaAfterScaling, dw)) {
-		sets.bDlaaAfterScaling = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DlaaAfterNR, dw)) {
-		sets.bDlaaAfterNR = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DlaaPlace, dw)) {
-		sets.iDlaaPlace = discard<int>((int)dw, DLAA_PLACE_After, DLAA_PLACE_After, DLAA_PLACE_COUNT - 1);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DlaaPreset, dw)) {
-		sets.iDlaaPreset = ((int)dw >= DLSSSR_PRESET_J && (int)dw <= DLSSSR_PRESET_M) ? (int)dw : DLSSSR_PRESET_DEF;
-	}
-	// The HDR curve, each value held to HdrCurve.h's range; a roll-off's start and a cap
-	// are 0, none, or within theirs. The lift is negative to darken, through the DWORD as
-	// two's complement.
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_HdrCurve, dw)) {
-		sets.bHdrCurve = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_HdrCurvePreset, dw)) {
-		sets.iHdrCurvePreset = discard<int>((int)dw, HdrCurve::Custom, HdrCurve::Custom, HdrCurve::PresetCount - 1);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_HdrCurveShadowLift, dw)) {
-		sets.iHdrCurveShadowLift = discard<int>((int)dw, 0, HdrCurve::kLiftMin, HdrCurve::kLiftMax);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_HdrCurveShadowRange, dw)) {
-		sets.iHdrCurveShadowRange = discard<int>((int)dw, HdrCurve::kRangeDef, HdrCurve::kRangeMin, HdrCurve::kRangeMax);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_HdrCurveMidGrey, dw)) {
-		sets.iHdrCurveMidGrey = discard<int>((int)dw, HdrCurve::kMidNeutral, HdrCurve::kMidMin, HdrCurve::kMidMax);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_HdrCurveHighlightStart, dw)) {
+	// A roll-off's start and a cap are 0, none, or within their range.
+	if (Read(OPT_HdrCurveHighlightStart)) {
 		sets.iHdrCurveHighlightStart = HdrCurve::ClampOrZero((int)dw, HdrCurve::kStartMin, HdrCurve::kStartMax);
 	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_HdrCurveRollOff, dw)) {
-		sets.iHdrCurveRollOff = discard<int>((int)dw, HdrCurve::kRollDef, HdrCurve::kRollMin, HdrCurve::kRollMax);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_HdrCurvePeakCap, dw)) {
+	if (Read(OPT_HdrCurvePeakCap)) {
 		sets.iHdrCurvePeakCap = HdrCurve::ClampOrZero((int)dw, HdrCurve::kCapMin, HdrCurve::kCapMax);
 	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_HdrCurveStrength, dw)) {
-		sets.iHdrCurveStrength = discard<int>((int)dw, HdrCurve::kStrengthDef, HdrCurve::kStrengthMin, HdrCurve::kStrengthMax);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_FrameGen, dw)) {
+	if (Read(OPT_FrameGen)) {
 		sets.iFrameGen = discard<int>((int)dw, FRAMEGEN_Off, FRAMEGEN_Off, FRAMEGEN_COUNT - 1);
 		if (sets.iFrameGen == FRAMEGEN_OccFGRetired) {
 			sets.iFrameGen = FRAMEGEN_EchoFG;   // OccFG's analysis, without its drawing
 		}
 	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_FrameGenTarget, dw)) {
-		sets.iFrameGenTarget = discard<int>((int)dw, FRAMEGEN_TARGET_Screen, FRAMEGEN_TARGET_MIN, FRAMEGEN_TARGET_MAX);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_MotionDlss, dw)) {
-		sets.iMotionDlss = discard<int>((int)dw, MOTION_DLSS_Cleaned, MOTION_DLSS_Cleaned, MOTION_DLSS_COUNT - 1);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_MotionMade, dw)) {
-		sets.iMotionMade = discard<int>((int)dw, MOTION_MADE_Auto, MOTION_MADE_Auto, MOTION_MADE_COUNT - 1);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_FrameGenVfgQuality, dw)) {
-		sets.iFrameGenVfgQuality = discard<int>((int)dw, FRAMEGEN_VFG_Medium, FRAMEGEN_VFG_Low, FRAMEGEN_VFG_COUNT - 1);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_MotionEdgeAegis, dw)) {
-		sets.bMotionEdgeAegis = !!dw;
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_MotionEdgeAegisHalf, dw)) {
-		sets.bMotionEdgeAegisHalf = !!dw;
-	}
-	// Each DLSS step's vectors. Where a key has none yet, the one list they had before:
-	// Raw stays raw for DLSS Super Resolution and DLSS 5 NR, Cleaned and Camera are their
-	// Auto now; the DLAA had none of its own and takes its Auto.
-	const int motionDlss = sets.iMotionDlss == MOTION_DLSS_Raw ? MOTION_VEC_Raw : MOTION_VEC_Auto;
-	sets.iMotionSR = sets.iMotionNR = motionDlss;
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_MotionSR, dw)) {
-		sets.iMotionSR = discard<int>((int)dw, MOTION_VEC_Auto, MOTION_VEC_Auto, MOTION_VEC_COUNT - 1);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_MotionNR, dw)) {
-		sets.iMotionNR = discard<int>((int)dw, MOTION_VEC_Auto, MOTION_VEC_Auto, MOTION_VEC_COUNT - 1);
-	}
-	if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_MotionDlaa, dw)) {
-		sets.iMotionDlaa = discard<int>((int)dw, MOTION_VEC_Auto, MOTION_VEC_Auto, MOTION_VEC_COUNT - 1);
-	}
+
 	// EchoFG's: what the list no longer offers is its Auto, and EchoStorm with the Edge Aegis
 	// box that used to be beside it is the list's EchoStorm, Edge Aegis (WriteSettings).
+	if (Read(OPT_MotionMade)) {
+		sets.iMotionMade = discard<int>((int)dw, MOTION_MADE_Auto, MOTION_MADE_Auto, MOTION_MADE_COUNT - 1);
+	}
+	if (Read(OPT_MotionEdgeAegis)) {
+		sets.bMotionEdgeAegis = !!dw;
+	}
 	if (sets.iMotionMade == MOTION_MADE_OpticalFlow || sets.iMotionMade == MOTION_MADE_Cleaned
 			|| sets.iMotionMade == MOTION_MADE_Camera) {
 		sets.iMotionMade = MOTION_MADE_Auto;
@@ -484,111 +277,38 @@ static void ReadSettings(CRegKey& key, Settings_t& sets)
 		sets.iMotionMade = MOTION_MADE_EchoStormAegis;
 	}
 	sets.bMotionEdgeAegis = sets.iMotionMade == MOTION_MADE_EchoStormAegis;
+
+#ifdef _WIN64
+	ReadPath(key, OPT_DlssNRDllPath, sets.szDlssNRDllPath);
+	ReadPath(key, OPT_DlssSRDllPath, sets.szDlssSRDllPath);
+#endif
 }
 
 static void WriteSettings(CRegKey& key, const Settings_t& sets)
 {
-	key.SetDWORDValue(OPT_UseD3D11,            sets.bUseD3D11);
-	key.SetDWORDValue(OPT_ShowStatistics,      sets.bShowStats);
-	key.SetDWORDValue(OPT_ResizeStatistics,    sets.iResizeStats);
-	key.SetDWORDValue(OPT_TextureFormat,       sets.iTexFormat);
-	key.SetDWORDValue(OPT_VPEnableNV12,        sets.VPFmts.bNV12);
-	key.SetDWORDValue(OPT_VPEnableP01x,        sets.VPFmts.bP01x);
-	key.SetDWORDValue(OPT_VPEnableYUY2,        sets.VPFmts.bYUY2);
-	key.SetDWORDValue(OPT_VPEnableOther,       sets.VPFmts.bOther);
-	key.SetDWORDValue(OPT_VPDeinterlacing,     sets.iVPDeinterlacing);
-	key.SetDWORDValue(OPT_DoubleFrateDeint,    sets.bDeintDouble);
-	key.SetDWORDValue(OPT_VPScaling,           sets.bVPScaling);
-	key.SetDWORDValue(OPT_VPSuperResolution,   sets.iVPSuperRes);
-#ifdef _WIN64
-	key.SetDWORDValue(OPT_VPRTXVideoHDR,       sets.bVPRTXVideoHDR);
-#endif
-	key.SetDWORDValue(OPT_VPReplaceChroma,     sets.bVPReplaceChroma);
-	key.SetDWORDValue(OPT_Sharpen,             sets.iSharpen);
-	key.SetDWORDValue(OPT_SharpenLevel,        sets.iSharpenLevel);
-	key.SetDWORDValue(OPT_Deblock,             sets.iDeblock);
-	key.SetDWORDValue(OPT_DeblockLevel,        sets.iDeblockLevel);
-	key.SetDWORDValue(OPT_Deband,              sets.bDeband);
-	key.SetDWORDValue(OPT_DebandLevel,         sets.iDebandLevel);
-	key.SetDWORDValue(OPT_HideLogo,            sets.bHideLogo);
-	key.SetDWORDValue(OPT_LogoMargin,          sets.iLogoMargin);
-	key.SetDWORDValue(OPT_ChromaUpsampling,    sets.iChromaScaling);
-	key.SetDWORDValue(OPT_Upscaling,           sets.iUpscaling);
-	key.SetDWORDValue(OPT_Downscaling,         sets.iDownscaling);
-	key.SetDWORDValue(OPT_InterpolateAt50pct,  sets.bInterpolateAt50pct);
-	key.SetDWORDValue(OPT_Dither,              sets.bUseDither);
-	key.SetDWORDValue(OPT_DeintBlend,          sets.bDeintBlend);
-	key.SetDWORDValue(OPT_SwapEffect,          sets.iSwapEffect);
-	key.SetDWORDValue(OPT_ExclusiveFullscreen, sets.bExclusiveFS);
-	key.SetDWORDValue(OPT_VBlankBeforePresent, sets.bVBlankBeforePresent);
-	key.SetDWORDValue(OPT_AdjustPresentTime,   sets.bAdjustPresentTime);
-	key.SetDWORDValue(OPT_ReinitByDisplay,     sets.bReinitByDisplay);
-	key.SetDWORDValue(OPT_HdrPreferDoVi,       sets.bHdrPreferDoVi);
-	key.SetDWORDValue(OPT_HdrPassthrough,      sets.bHdrPassthrough);
-	key.SetDWORDValue(OPT_HdrLocaLToneMapping, sets.bHdrLocalToneMapping);
-	key.SetDWORDValue(OPT_HdrLocaLToneMappingType, sets.iHdrLocalToneMappingType);
-	key.SetDWORDValue(OPT_HdrLocalMeasurePeak, sets.bHdrLocalMeasurePeak);
+	Settings_t from = sets;   // the rows give a field that may be written, which sets is not
+	for (const auto& row : kSettings) {
+		if (IsHere(row)) {
+			key.SetDWORDValue(row.name, row.box ? (DWORD)row.box(from) : (DWORD)row.number(from));
+		}
+	}
+
+	key.SetDWORDValue(OPT_TextureFormat,          sets.iTexFormat);
 	key.SetDWORDValue(OPT_HdrDoviToneMappingType, sets.iHdrDoviToneMappingType);
-	key.SetDWORDValue(OPT_HdrDisplayNits,      sets.iHdrDisplayMaxNits);
-	key.SetDWORDValue(OPT_HdrToggleDisplay,    sets.iHdrToggleDisplay);
-	key.SetDWORDValue(OPT_HdrOsdBrightness,    sets.iHdrOsdBrightness);
-	key.SetDWORDValue(OPT_ConvertToSdr,        sets.bConvertToSdr);
-	key.SetDWORDValue(OPT_SdrToneMappingType,  sets.iSdrToneMappingType);
-	key.SetDWORDValue(OPT_DisplayNits,         sets.iSDRDisplayNits);
-#ifdef _WIN64
-	key.SetDWORDValue(OPT_DlssNR,              sets.bDlssNR);
-	key.SetDWORDValue(OPT_DlssNRStyle,         sets.iDlssNRStyle);
-	key.SetDWORDValue(OPT_DlssNRPreset,        sets.iDlssNRPreset);
-	key.SetDWORDValue(OPT_DlssNRIntensity,     sets.iDlssNRIntensity);
-	key.SetDWORDValue(OPT_DlssNRLocalTone,     sets.iDlssNRLocalTone);
-	key.SetDWORDValue(OPT_DlssNRLocalStructure, sets.iDlssNRLocalStructure);
-	key.SetDWORDValue(OPT_DlssNRSkinStructure, sets.iDlssNRSkinStructure);
-	key.SetDWORDValue(OPT_DlssNRAutoMask,      sets.bDlssNRAutoMask);
-	key.SetDWORDValue(OPT_DlssNRAfterUpscale,  sets.bDlssNRAfterUpscale);
-	key.SetDWORDValue(OPT_DlssNRStabilizer,    sets.iDlssNRStabilizer);
-	key.SetDWORDValue(OPT_DlssNRWorkingScale,  sets.iDlssNRWorkingScale);
-	key.SetDWORDValue(OPT_DlssNRFlowDivider,   sets.iDlssNRFlowDivider);
-	key.SetDWORDValue(OPT_DlssNRToggleKey,     sets.iDlssNRToggleKey);
-	key.SetStringValue(OPT_DlssNRDllPath,      sets.szDlssNRDllPath);
-	key.SetDWORDValue(OPT_DlssSR,              sets.bDlssSR);
-	key.SetDWORDValue(OPT_DlssSRDlaa,          sets.bDlssSRDlaa);
-	key.SetDWORDValue(OPT_DlssSRPreset,        sets.iDlssSRPreset);
-	key.SetStringValue(OPT_DlssSRDllPath,      sets.szDlssSRDllPath);
-#endif
-	key.SetDWORDValue(OPT_DlssRenderAhead,     sets.bDlssRenderAhead);
-	key.SetDWORDValue(OPT_UpscalingSmall,      sets.bUpscalingSmall);
-	key.SetDWORDValue(OPT_UpscalingSmallFilter, sets.iUpscalingSmall);
-	key.SetDWORDValue(OPT_VideoDelay,          (DWORD)sets.iVideoDelay);
-	key.SetDWORDValue(OPT_CadenceSlips,        sets.iCadenceSlips);
-	key.SetDWORDValue(OPT_SwapChainRenew,      sets.bSwapChainRenew);
-	key.SetDWORDValue(OPT_DitherMoving,        sets.bDitherMoving);
-	key.SetDWORDValue(OPT_DlaaAfterScaling,    sets.bDlaaAfterScaling);
-	key.SetDWORDValue(OPT_DlaaAfterNR,         sets.bDlaaAfterNR);
-	key.SetDWORDValue(OPT_DlaaPlace,           sets.iDlaaPlace);
-	key.SetDWORDValue(OPT_DlaaPreset,          sets.iDlaaPreset);
-	key.SetDWORDValue(OPT_HdrCurve,            sets.bHdrCurve);
-	key.SetDWORDValue(OPT_HdrCurvePreset,      sets.iHdrCurvePreset);
-	key.SetDWORDValue(OPT_HdrCurveShadowLift,  (DWORD)sets.iHdrCurveShadowLift);
-	key.SetDWORDValue(OPT_HdrCurveShadowRange, sets.iHdrCurveShadowRange);
-	key.SetDWORDValue(OPT_HdrCurveMidGrey,     sets.iHdrCurveMidGrey);
 	key.SetDWORDValue(OPT_HdrCurveHighlightStart, sets.iHdrCurveHighlightStart);
-	key.SetDWORDValue(OPT_HdrCurveRollOff,     sets.iHdrCurveRollOff);
-	key.SetDWORDValue(OPT_HdrCurvePeakCap,     sets.iHdrCurvePeakCap);
-	key.SetDWORDValue(OPT_HdrCurveStrength,    sets.iHdrCurveStrength);
-	key.SetDWORDValue(OPT_FrameGen,            sets.iFrameGen);
-	key.SetDWORDValue(OPT_FrameGenTarget,      sets.iFrameGenTarget);
+	key.SetDWORDValue(OPT_HdrCurvePeakCap,        sets.iHdrCurvePeakCap);
+	key.SetDWORDValue(OPT_FrameGen,               sets.iFrameGen);
 	// For an older build, the one list DLSS had, from the two steps it served, and EchoFG's
 	// EchoStorm, Edge Aegis as EchoStorm and the box it had then.
 	const bool bEchoStormAegis = sets.iMotionMade == MOTION_MADE_EchoStormAegis;
-	key.SetDWORDValue(OPT_MotionDlss,          sets.iMotionSR == MOTION_VEC_Raw && sets.iMotionNR == MOTION_VEC_Raw
+	key.SetDWORDValue(OPT_MotionDlss,             sets.iMotionSR == MOTION_VEC_Raw && sets.iMotionNR == MOTION_VEC_Raw
 		? MOTION_DLSS_Raw : MOTION_DLSS_Camera);
-	key.SetDWORDValue(OPT_MotionMade,          bEchoStormAegis ? MOTION_MADE_EchoStorm : sets.iMotionMade);
-	key.SetDWORDValue(OPT_FrameGenVfgQuality,  sets.iFrameGenVfgQuality);
-	key.SetDWORDValue(OPT_MotionEdgeAegis,     bEchoStormAegis);
-	key.SetDWORDValue(OPT_MotionEdgeAegisHalf, sets.bMotionEdgeAegisHalf);
-	key.SetDWORDValue(OPT_MotionSR,            sets.iMotionSR);
-	key.SetDWORDValue(OPT_MotionNR,            sets.iMotionNR);
-	key.SetDWORDValue(OPT_MotionDlaa,          sets.iMotionDlaa);
+	key.SetDWORDValue(OPT_MotionMade,             bEchoStormAegis ? MOTION_MADE_EchoStorm : sets.iMotionMade);
+	key.SetDWORDValue(OPT_MotionEdgeAegis,        bEchoStormAegis);
+#ifdef _WIN64
+	key.SetStringValue(OPT_DlssNRDllPath,         sets.szDlssNRDllPath);
+	key.SetStringValue(OPT_DlssSRDllPath,         sets.szDlssSRDllPath);
+#endif
 }
 
 // The settings are this renderer's own. The original is often on the same machine -- MPC-HC
