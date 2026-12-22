@@ -41,8 +41,7 @@ bool CEchoSynth11::Init(ID3D11Device* pDevice)
 	static const UINT ids[EntryCount] = {
 		IDF_CS_11_ECHO_SYNTH_CLEAR, IDF_CS_11_ECHO_SYNTH_ERR0, IDF_CS_11_ECHO_SYNTH_BOX5, IDF_CS_11_ECHO_SYNTH_ERRA,
 		IDF_CS_11_ECHO_SYNTH_SPLAT, IDF_CS_11_ECHO_SYNTH_HYP1, IDF_CS_11_ECHO_SYNTH_HYP2, IDF_CS_11_ECHO_SYNTH_HOLES,
-		IDF_CS_11_ECHO_SYNTH_SYNTH, IDF_CS_11_ECHO_SYNTH_MARKPREP, IDF_CS_11_ECHO_SYNTH_MARKLARGE, IDF_CS_11_ECHO_SYNTH_MARKUPDATE,
-		IDF_CS_11_ECHO_SYNTH_GRAINSTAT
+		IDF_CS_11_ECHO_SYNTH_SYNTH, IDF_CS_11_ECHO_SYNTH_GRAINSTAT
 	};
 	HRESULT hr = S_OK;
 	for (int e = 0; e < EntryCount && SUCCEEDED(hr); e++) {
@@ -120,6 +119,9 @@ bool CEchoSynth11::Ensure(ID3D11Device* pDevice, const uint32_t w, const uint32_
 	uav.Buffer.NumElements = aw * ah;
 	HRESULT hr = S_OK;
 	for (int b = 0; b < kBuffers && SUCCEEDED(hr); b++) {
+		if (b == kNoBuffer) {
+			continue;
+		}
 		hr = pDevice->CreateBuffer(&desc, nullptr, &m_pBuf[b]);
 		if (SUCCEEDED(hr)) {
 			hr = pDevice->CreateUnorderedAccessView(m_pBuf[b], &uav, &m_pBufUav[b]);

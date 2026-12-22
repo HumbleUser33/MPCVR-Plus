@@ -63,13 +63,14 @@ public:
 
 	const std::wstring& Status() const { return m_status; }
 
-	enum Entry { Clear, Err0, Box5, ErrA, Splat, Hyp1, Hyp2, Holes, Synth, MarkPrep, MarkLarge, MarkUpdate, GrainStat, EntryCount };
+	enum Entry { Clear, Err0, Box5, ErrA, Splat, Hyp1, Hyp2, Holes, Synth, GrainStat, EntryCount };
 	// For the harness's profile: called around each pass's dispatch, with its entry point; null
 	// in the filter.
 	static void (*s_passHook)(ID3D11DeviceContext* pContext, int entry, bool bEnd);
 
 private:
-	static constexpr int kBuffers = 13;
+	static constexpr int kBuffers = 13;   // u0 to u12, the picture after them
+	static constexpr int kNoBuffer = 11;  // EchoStorm's marks, which nothing here reads
 
 	void ReleaseBuffers();
 

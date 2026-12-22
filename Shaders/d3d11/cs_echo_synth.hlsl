@@ -8,7 +8,7 @@
 // compiled with the filter, each with /E (Shaders/compile_shaders.cmd), where EchoStorm
 // compiles them when it starts. The code is EchoStorm's, out of the C++ string it was kept
 // in, but for the direct draw (Direct), which needs the motion measured the other way
-// round as well and is not used.
+// round as well and is not used, and the marks, below.
 //
 // Given the frame before (a), this frame (c) and the vectors (a pixel of c to where it was
 // in a: c(x) ~ a(x + v)), for each time t: each cell's match error; the vectors splatted
@@ -16,9 +16,11 @@
 // onto a's cells and reversed, a second hypothesis; per cell the one whose two moved
 // samples agree better; holes filled from the nearest reached cell that fits; and the
 // frame drawn at its own size from the 2x2 nearest cells' vectors, leaning toward the
-// plain mix of the two frames where the motion is doubtful. Marks (a read-out that stays
-// while the picture moves) are held as the plain mix; grain matching gives the frame made
-// back the noise the blend took away (SDR only).
+// plain mix of the two frames where the motion is doubtful. Grain matching gives the frame
+// made back the noise the blend took away (SDR only). EchoStorm also holds marks (a read-out
+// that stays while the picture moves) as the plain mix, on a count kept from pair to pair:
+// the filter never kept one, and every pixel still looked the nine cells around it up for a
+// mark that could not be there. Their passes and that test are out.
 
 #include "echo_hdr.hlsli"
 
@@ -38,7 +40,7 @@ RWStructuredBuffer<uint> bV3 : register(u7);
 RWStructuredBuffer<uint> bB : register(u8);     // the 5x5 mean of c's match error (what the splats from c compete on)
 RWStructuredBuffer<uint> bB2 : register(u9);    // the same for a's
 RWStructuredBuffer<uint> bFL : register(u10);   // which hypothesis a cell took: 0 none, 1 from c, 2 from a, 3 filled from a neighbour
-RWStructuredBuffer<uint> bMK : register(u11);    // the marks: a cell's count (bits 0-3) and whether it is held now (bit 8), kept from pair to pair
+// (u11 was the marks' count)
 RWStructuredBuffer<uint> bG : register(u12);    // grain matching: the noise floor of the pair (high-pass variance, in levels squared), a float a cell
 RWTexture2D<float4> uOut : register(u13);
 SamplerState sLin : register(s0);
@@ -228,54 +230,6 @@ float Agree(int2 p, float2 u) {   // the moved pair's disagreement around a cell
     bK1[i] = asuint(best / 9.0);   // (nine samples summed)
 }
 
-// ---- marks (a HUD that stays put over a picture that moves)
-// MarkPrep: per cell, the vector where the two real frames differ (the moving part of the picture) and a weight of one there; into bV3 (half2) and bB2 (float)
-float CenterDiff(int2 p) { const float2 c = Cen(p); return Lev(SmpC(c) - SmpA(c)); }
-[numthreads(8, 8, 1)] void MarkPrep(uint3 id : SV_DispatchThreadID) {
-    OOB
-    const bool moving = CenterDiff(p) >= 12.0;
-    bV3[i] = Pack(moving ? VecAt(p) : float2(0, 0));
-    bB2[i] = asuint(moving ? 1.0 : 0.0);
-}
-// MarkLarge: the picture at large around each cell: the weighted mean of those vectors over 21 x 21 cells (every second one), none where less than 15 % moves; into bE0 (half2)
-[numthreads(8, 8, 1)] void MarkLarge(uint3 id : SV_DispatchThreadID) {
-    OOB
-    float2 sum = float2(0, 0); float wsum = 0;
-    [loop] for (int j = -10; j <= 10; j += 2) [loop] for (int x = -10; x <= 10; x += 2) {
-        const uint n = Idx(clamp(p + int2(x, j), int2(0, 0), int2(size) - 1));
-        const float w = asfloat(bB2[n]);
-        sum += Unpack(bV3[n]) * w; wsum += w;
-    }
-    bE0[i] = Pack(wsum > 17.0 ? sum / wsum : float2(0, 0));   // (121 samples: 15 % is about 18)
-}
-// MarkUpdate: the counts. Alike in both frames while the picture at large moves here, and drawn by its way (half of it each side) the cell would come out clearly
-// another colour: up by two (to 12); where the picture moves and it does not stay: down by one. Bit 8: held now (a counted-up cell the later frame has the same).
-[numthreads(8, 8, 1)] void MarkUpdate(uint3 id : SV_DispatchThreadID) {
-    OOB
-    const float2 c = Cen(p);
-    const float2 large = Unpack(bE0[i]);
-    const bool big = dot(large, large) > 2.25;
-    const float diff = CenterDiff(p);
-    uint count = bMK[i] & 15u;
-    if (big) {
-        const bool alike = diff < 6.0;
-        const bool changed = Lev(SmpA(c - 0.5 * large) - SmpA(c)) > 60.0 || Lev(SmpC(c + 0.5 * large) - SmpC(c)) > 60.0;
-        count = (alike && changed) ? min(count + 2u, 12u) : (count > 0u ? count - 1u : 0u);
-    }
-    bMK[i] = count | ((count >= 4u && diff < 42.0) ? 256u : 0u);
-}
-
-// is this pixel held as a mark: one of the (up to) 3 x 3 cells around its cell is held and the later frame has the pixel the same, within a looser tolerance
-bool HeldAt(int2 pixel) {
-    const int2 a0 = int2(floor((float2(pixel) - 0.5 * float(int(scale) - 1)) / float(scale)));
-    bool near = false;
-    [loop] for (int j = 0; j < 3; ++j) [loop] for (int x = 0; x < 3; ++x) {
-        const int2 a = clamp(a0 + int2(x, j) - 1, int2(0, 0), int2(size) - 1);
-        near = near || (bMK[Idx(a)] & 256u) != 0u;
-    }
-    return near && Lev(SmpC(float2(pixel)) - SmpA(float2(pixel))) < 60.0;
-}
-
 // the frame, at the frames' size: of the (up to) 2x2 nearest cells, the vector under which the moved pair agrees best here
 [numthreads(8, 8, 1)] void Synth(uint3 id : SV_DispatchThreadID) {
     if (id.x >= fsize.x || id.y >= fsize.y) return;
@@ -298,7 +252,6 @@ bool HeldAt(int2 pixel) {
     // a ghost where the motion is not known instead of pieces in the wrong place (docs/own-generator-plan.md, "bi+conf": +0.1 to +0.2 dB, more the faster the motion)
     float w = saturate((doubt - 30.0) / 90.0) * 0.8 * soft;
     const float3 mixed = (1.0 - t) * tA.SampleLevel(sLin, (q + 0.5) / float2(fsize), 0).rgb + t * tC.SampleLevel(sLin, (q + 0.5) / float2(fsize), 0).rgb;
-    if (marks > 0.5 && HeldAt(p)) w = 1.0;   // a mark (a read-out that stays while the picture moves): the plain mix, not dragged along with the picture
     // a replacement, not a movement: a pixel of a static place (menus, text, read-outs) that is one thing in a and another in c, and that no movement explains (the moved pair disagrees
     // too). Blended it shows both at once (letters morphing into the next ones); a game shows one or the other, so the nearer in time is taken whole.
     float3 res = lerp(moved, mixed, w);

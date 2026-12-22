@@ -225,9 +225,7 @@
 #define IDF_CS_11_ECHO_SYNTH_HYP2       2117
 #define IDF_CS_11_ECHO_SYNTH_HOLES      2118
 #define IDF_CS_11_ECHO_SYNTH_SYNTH      2119
-#define IDF_CS_11_ECHO_SYNTH_MARKPREP   2120
-#define IDF_CS_11_ECHO_SYNTH_MARKLARGE  2121
-#define IDF_CS_11_ECHO_SYNTH_MARKUPDATE 2122
+// 2120 to 2122: EchoStorm's marks in the frame generation branch, which the filter leaves out
 #define IDF_CS_11_ECHO_SYNTH_GRAINSTAT  2123
 // Edge Aegis, Veyra's FlowRefine and FlowFill on EchoFG's vectors (Source/FrameGen/EdgeAegis.cpp)
 #define IDF_CS_11_EDGE_REFINE           2124

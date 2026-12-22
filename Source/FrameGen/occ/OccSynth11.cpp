@@ -49,7 +49,7 @@ struct RuleConstants {
 static_assert(sizeof(RuleConstants) == 32);
 
 // EchoFG's entry points, for the profile hook: CEchoSynth11::Entry's numbers.
-constexpr int kEchoEntry[] = { 0, 1, 2, 3, 4, 5, 6, 7, 12 };
+constexpr int kEchoEntry[] = { 0, 1, 2, 3, 4, 5, 6, 7, 9 };
 
 } // namespace
 
