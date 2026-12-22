@@ -24,6 +24,7 @@
 #include <d3d11.h>
 #include <cstdint>
 #include <string>
+#include "../echo/EchoSynth11.h"
 
 // COccSynth11: OccFG, a frame generator of its own beside EchoFG, to be measured against it.
 // It runs EchoFG's analysis as CEchoSynth11 does -- EchoStorm's passes, the very shaders EchoFG
@@ -117,6 +118,7 @@ private:
 	CComPtr<ID3D11ComputeShader> m_pDraw;
 	CComPtr<ID3D11Buffer> m_pConstants, m_pRule;
 	CComPtr<ID3D11SamplerState> m_pLinear;
+	CEchoViews m_views;
 	CComPtr<ID3D11Buffer> m_pBuf[kBuffers];
 	CComPtr<ID3D11UnorderedAccessView> m_pBufUav[kBuffers];
 	uint32_t m_seed = 0;

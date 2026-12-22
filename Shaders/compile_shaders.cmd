@@ -207,6 +207,7 @@ REM EchoFG, EchoStorm's frame synthesis: an entry point for each pass (Source\Fr
 %fxc_cs5% /Fo "%workdir%\cs_echo_synth_holes.cso" "d3d11\cs_echo_synth.hlsl" /E Holes
 %fxc_cs5% /Fo "%workdir%\cs_echo_synth_synth.cso" "d3d11\cs_echo_synth.hlsl" /E Synth
 %fxc_cs5% /Fo "%workdir%\cs_echo_synth_grainstat.cso" "d3d11\cs_echo_synth.hlsl" /E GrainStat
+%fxc_cs5% /Fo "%workdir%\cs_echo_synth_makeview.cso" "d3d11\cs_echo_synth.hlsl" /E MakeView
 REM Edge Aegis, Veyra's FlowRefine and FlowFill on EchoFG's vectors (Source\FrameGen\EdgeAegis.cpp).
 %fxc_cs5% /Fo "%workdir%\cs_motion_edge_refine.cso" "d3d11\cs_motion_edge.hlsl" /E Refine
 %fxc_cs5% /Fo "%workdir%\cs_motion_edge_fill.cso" "d3d11\cs_motion_edge.hlsl" /E Fill

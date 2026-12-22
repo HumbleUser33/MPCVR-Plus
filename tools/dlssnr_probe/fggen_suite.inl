@@ -153,8 +153,9 @@ public:
 // alike; --fgechograin 1 is the renderer's grain matching). It makes the pictures of a pair as
 // the filter does, the pair's passes run for the first and kept for the next (CEchoSynth11's
 // pairKey), and a twin makes each from nothing: the two must be the same to the byte, and the
-// note says how many were. The first picture of a pair is timed from nothing, the others from
-// the passes kept: the GPU time is what each costs in turn. bFresh (echofresh): every pass every
+// note says how many were. The first picture of a pair is timed from nothing, but for the SDR
+// view of an HDR picture before, which the pair before left, and the others from the passes kept:
+// the GPU time is what each costs in turn. bFresh (echofresh): every pass every
 // picture, as EchoFG made them before it kept any, for its GPU time.
 class CFgEcho : public IFgGenerator
 {
@@ -197,16 +198,24 @@ public:
 			m_H = p.H;
 		}
 		const uint32_t encoding = p.bHdr ? 2 : 0;
-		auto make = [&](CEchoSynth11& synth, uint64_t key) {
-			return synth.Make(ctx, p.beforeView, p.nowView, p.vectors, m_uav, t, encoding, 203.0f, 0.6f, m_grain, key);
+		// The two pictures' names, as the filter counts them: the picture before is most often the
+		// last pair's picture now.
+		if (p.pairId != m_pairId) {
+			m_beforeId = !p.bReset && p.before == m_nowBytes ? m_nowId : ++m_named;
+			m_nowBytes = p.now;
+			m_pairId = p.pairId;
+		}
+		auto make = [&](CEchoSynth11& synth, uint64_t key, uint64_t beforeId, uint64_t nowId) {
+			return synth.Make(ctx, p.beforeView, p.nowView, p.vectors, m_uav, t, encoding, 203.0f, 0.6f, m_grain, key, beforeId, nowId);
 		};
 		bool ok = true;
 		int calls = 0;
 		ms = GpuMs(dev, ctx, 1, [&] {
 			if (index == 1) {
 				m_synth->Forget();
+				m_nowId = ++m_named;
 			}
-			ok = make(*m_synth, m_bFresh ? 0 : p.pairId);
+			ok = m_bFresh ? make(*m_synth, 0, 0, 0) : make(*m_synth, p.pairId, m_beforeId, m_nowId);
 			calls++;
 		});
 		if (ms >= 0) {
@@ -222,7 +231,7 @@ public:
 			// As many as were timed, two of them to warm up: the grain's seed counts the pictures.
 			bool twinOk = true;
 			for (int c = 0; c < calls; c++) {
-				twinOk = make(*m_twin, 0) && twinOk;
+				twinOk = make(*m_twin, 0, 0, 0) && twinOk;
 			}
 			std::vector<uint8_t> fresh;
 			if (twinOk && ReadTexture(dev, ctx, m_out.pTexture, 4, fresh)) {
@@ -254,6 +263,8 @@ private:
 	Tex2D_t m_out;
 	CComPtr<ID3D11UnorderedAccessView> m_uav;
 	int m_W = 0, m_H = 0;
+	uint64_t m_named = 0, m_beforeId = 0, m_nowId = 0, m_pairId = 0;
+	const std::vector<uint8_t>* m_nowBytes = nullptr;
 	int m_checked = 0, m_differing = 0, m_after = 0, m_afterDiffering = 0;
 	double m_firstMs = 0, m_laterMs = 0;   // GPU times, the first picture of a pair's and the others'
 	int m_firstTimed = 0, m_laterTimed = 0;

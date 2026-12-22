@@ -700,7 +700,7 @@ bool CFrameMaker::Make(ID3D11DeviceContext* pContext, const float t, const int i
 	}
 	const uint64_t pairKey = (m_motion == Motion::Stage && !motionName) ? 0 : m_synthName;
 	const bool bMade = motion && m_Synth.Make(pContext, Before(), Last(), motion, m_madeUav[index], t,
-		encoding, kWhiteNits, kSoften, encoding == 0 ? kGrain : 0.0f, pairKey);
+		encoding, kWhiteNits, kSoften, encoding == 0 ? kGrain : 0.0f, pairKey, m_pair - 1, m_pair);
 	if (bTime) {
 		pContext->End(m_pTiming[2]);
 		pContext->End(m_pTiming[0]);

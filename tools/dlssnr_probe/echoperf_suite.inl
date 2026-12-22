@@ -59,7 +59,7 @@ EchoPassProfile g_echoProfile;
 const char* EchoPassName(int key)
 {
 	static const char* flow[] = { "Luma", "Down", "Global", "Search", "Median", "Pixel", "FixLuma", "FixTiles", "FixDecide", "FixApply" };
-	static const char* synth[] = { "Clear", "Err0", "Box5", "ErrA", "Splat", "Hyp1", "Hyp2", "Holes", "Synth", "GrainStat" };
+	static const char* synth[] = { "Clear", "Err0", "Box5", "ErrA", "Splat", "Hyp1", "Hyp2", "Holes", "Synth", "GrainStat", "MakeView" };
 	if (key >= 100 && key - 100 < (int)std::size(synth)) {
 		return synth[key - 100];
 	}

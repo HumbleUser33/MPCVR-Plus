@@ -30,6 +30,35 @@
 #include <cstdint>
 #include <string>
 
+// The two pictures of a pair as EchoFG's matching sees them: themselves in SDR, and of an HDR
+// picture its SDR view, drawn once a picture, R10G10B10A2 at its size. The picture before is the
+// last pair's picture now, whose view is kept.
+class CEchoViews
+{
+public:
+	bool Init(ID3D11Device* pDevice);
+	void Release();
+	void ReleaseViews();
+	// pictures and views: before, then now, w x h. ids: names for what the two hold, never given to
+	// another picture; 0, not known: the view is drawn again. False when a view cannot be made. It
+	// leaves nothing bound.
+	bool Get(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* const pictures[2], const uint64_t ids[2],
+		uint32_t w, uint32_t h, uint32_t encoding, float white, ID3D11ShaderResourceView* views[2]);
+
+private:
+	CComPtr<ID3D11Device> m_pDevice;
+	CComPtr<ID3D11ComputeShader> m_pCS;
+	CComPtr<ID3D11Buffer> m_pConstants;
+	struct View {
+		CComPtr<ID3D11Texture2D> pTex;
+		CComPtr<ID3D11ShaderResourceView> pSrv;
+		CComPtr<ID3D11UnorderedAccessView> pUav;
+		uint64_t id = 0;
+	} m_view[2];
+	uint32_t m_w = 0, m_h = 0, m_encoding = 0;   // what the views are of
+	float m_white = 0;
+};
+
 class CEchoSynth11
 {
 public:
@@ -55,15 +84,19 @@ public:
 	// never again once any of them changes, what they are or what the views hold; the pair's
 	// passes are then run for its first picture only (as long as the three views, the encoding,
 	// the white and whether there is grain stay the same too). 0: every pass, every picture.
+	// beforeId, nowId: names for what the two pictures hold (CEchoViews::Get), for an HDR
+	// picture's view to be drawn once; 0 where the caller has none.
 	bool Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pBefore, ID3D11ShaderResourceView* pNow,
 		ID3D11ShaderResourceView* pMotion, ID3D11UnorderedAccessView* pOut, float t,
-		uint32_t encoding, float whiteNits, float soften, float grain, uint64_t pairKey = 0);
+		uint32_t encoding, float whiteNits, float soften, float grain, uint64_t pairKey = 0,
+		uint64_t beforeId = 0, uint64_t nowId = 0);
 	// The pair's passes are run again at the next Make, whatever its key.
 	void Forget() { m_pairKey = 0; }
 
 	const std::wstring& Status() const { return m_status; }
 
-	enum Entry { Clear, Err0, Box5, ErrA, Splat, Hyp1, Hyp2, Holes, Synth, GrainStat, EntryCount };
+	enum Entry { Clear, Err0, Box5, ErrA, Splat, Hyp1, Hyp2, Holes, Synth, GrainStat, EntryCount,
+		MakeView = EntryCount };   // CEchoViews'
 	// For the harness's profile: called around each pass's dispatch, with its entry point; null
 	// in the filter.
 	static void (*s_passHook)(ID3D11DeviceContext* pContext, int entry, bool bEnd);
@@ -77,6 +110,7 @@ private:
 	CComPtr<ID3D11ComputeShader> m_pCS[EntryCount];
 	CComPtr<ID3D11Buffer> m_pConstants;
 	CComPtr<ID3D11SamplerState> m_pLinear;
+	CEchoViews m_views;
 	CComPtr<ID3D11Buffer> m_pBuf[kBuffers];
 	CComPtr<ID3D11UnorderedAccessView> m_pBufUav[kBuffers];
 	uint32_t m_seed = 0;

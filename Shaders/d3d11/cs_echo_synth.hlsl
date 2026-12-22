@@ -29,6 +29,10 @@
 Texture2D<float4> tA : register(t0);
 Texture2D<float4> tC : register(t1);
 Texture2D<float2> tV : register(t2);
+// The two pictures as the matching sees them: themselves in SDR, and of an HDR one its SDR view, drawn once a picture (MakeView). Every sample was turned to it where it was
+// taken, ten a pixel of every picture made. (t3 to t8 are cs_occ_synth.hlsl's.)
+Texture2D<float4> tAv : register(t9);
+Texture2D<float4> tCv : register(t10);
 RWStructuredBuffer<uint> bE0 : register(u0);    // the match error of each cell of c; later the moved pair's disagreement of hypothesis 1
 RWStructuredBuffer<uint> bEa0 : register(u1);   // the match error of each cell of a (the reversed vectors); later hypothesis 2's disagreement
 RWStructuredBuffer<uint> bK1 : register(u2);    // the splat keys: onto the time of the frame made, from c
@@ -48,8 +52,8 @@ cbuffer C : register(b0) { uint2 size; uint2 fsize; uint mode; uint phase; float
 
 static const uint kEmpty = 0xFFFFFFFF;
 float3 View(float3 c) { return ToSdr(c, encoding, white); }
-float3 SmpA(float2 p) { return View(tA.SampleLevel(sLin, (p + 0.5) / float2(fsize), 0).rgb); }
-float3 SmpC(float2 p) { return View(tC.SampleLevel(sLin, (p + 0.5) / float2(fsize), 0).rgb); }
+float3 SmpA(float2 p) { return tAv.SampleLevel(sLin, (p + 0.5) / float2(fsize), 0).rgb; }
+float3 SmpC(float2 p) { return tCv.SampleLevel(sLin, (p + 0.5) / float2(fsize), 0).rgb; }
 uint Pack(float2 v) { return f32tof16(v.x) | (f32tof16(v.y) << 16); }
 float2 Unpack(uint u) { return float2(f16tof32(u & 0xFFFF), f16tof32(u >> 16)); }
 uint Idx(int2 p) { return uint(p.y) * size.x + uint(p.x); }
@@ -62,14 +66,20 @@ float2 VecAt(int2 a) {                                                          
     return s / float(scale * scale);
 }
 
+// tA's SDR view, for tAv or tCv
+[numthreads(8, 8, 1)] void MakeView(uint3 id : SV_DispatchThreadID) {
+    if (id.x >= fsize.x || id.y >= fsize.y) return;
+    uOut[id.xy] = float4(View(tA.Load(int3(id.xy, 0)).rgb), 1.0);
+}
+
 // Grain matching. A frame made from two real ones averages their noise (a game's grain, snow, particles, a neural pass's noise) away, so the noise would pulse between the real and
 // the made frames. The pair's noise floor is estimated per cell from the high-pass energy of both frames (the flattest of four 8x8 groups of the cell's 16x16 window: edges and
 // texture are skipped; what differs between the frames, so a clean still picture has none), and the frame made gets noise for what the blend removed: with the weights (1-t) and t of two independent noises the variance left is (1-t)^2 + t^2.
 float Ly(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)) * 255.0; }
 float HpAt(Texture2D<float4> tex, float2 q) {   // luma (SDR view) minus the mean of its four neighbours
-    float3 c0 = View(tex.SampleLevel(sLin, (q + 0.5) / float2(fsize), 0).rgb);
-    float l = Ly(View(tex.SampleLevel(sLin, (q + 0.5 + float2(-1, 0)) / float2(fsize), 0).rgb)) + Ly(View(tex.SampleLevel(sLin, (q + 0.5 + float2(1, 0)) / float2(fsize), 0).rgb))
-            + Ly(View(tex.SampleLevel(sLin, (q + 0.5 + float2(0, -1)) / float2(fsize), 0).rgb)) + Ly(View(tex.SampleLevel(sLin, (q + 0.5 + float2(0, 1)) / float2(fsize), 0).rgb));
+    float3 c0 = tex.SampleLevel(sLin, (q + 0.5) / float2(fsize), 0).rgb;
+    float l = Ly(tex.SampleLevel(sLin, (q + 0.5 + float2(-1, 0)) / float2(fsize), 0).rgb) + Ly(tex.SampleLevel(sLin, (q + 0.5 + float2(1, 0)) / float2(fsize), 0).rgb)
+            + Ly(tex.SampleLevel(sLin, (q + 0.5 + float2(0, -1)) / float2(fsize), 0).rgb) + Ly(tex.SampleLevel(sLin, (q + 0.5 + float2(0, 1)) / float2(fsize), 0).rgb);
     return Ly(c0) - 0.25 * l;
 }
 // A cell's sixteen points lie 6 and 2 pixels either side of its centre (whole pixels: a sample between two pixels would blend away the very noise being measured), and those
@@ -81,7 +91,7 @@ groupshared float gHp[28 * 28];   // the lattice under a group: 28, 22 or 19 poi
     [loop] for (uint k = gi; k < uint(n * n); k += 256) {
         const int2 l = int2(gid.xy * 16 + uint2(k % uint(n), k / uint(n))) - first;
         const float2 q = float2(l * s - (s == 4 ? 1 : 0));
-        const float d = HpAt(tA, q) - HpAt(tC, q);
+        const float d = HpAt(tAv, q) - HpAt(tCv, q);
         gHp[k] = 0.5 * d * d;   // (what differs between the two frames in the high-pass band: independent noise gives twice its variance, a still, clean picture gives nothing)
     }
     GroupMemoryBarrierWithGroupSync();
@@ -256,13 +266,16 @@ float Agree(int2 p, float2 u) {   // the moved pair's disagreement around a cell
     const float3 moved = (1.0 - t) * tA.SampleLevel(sLin, (q + t * F + 0.5) / float2(fsize), 0).rgb + t * tC.SampleLevel(sLin, (q - (1.0 - t) * F + 0.5) / float2(fsize), 0).rgb;
     // where the cell's motion is doubtful (the moved pair disagrees: wrong vectors, covered or uncovered things) the frame leans toward the plain mix of the two frames, as far as `soft` allows:
     // a ghost where the motion is not known instead of pieces in the wrong place (docs/own-generator-plan.md, "bi+conf": +0.1 to +0.2 dB, more the faster the motion)
-    float w = saturate((doubt - 30.0) / 90.0) * 0.8 * soft;
-    const float3 mixed = (1.0 - t) * tA.SampleLevel(sLin, (q + 0.5) / float2(fsize), 0).rgb + t * tC.SampleLevel(sLin, (q + 0.5) / float2(fsize), 0).rgb;
+    const float w = saturate((doubt - 30.0) / 90.0) * 0.8 * soft;
     // a replacement, not a movement: a pixel of a static place (menus, text, read-outs) that is one thing in a and another in c, and that no movement explains (the moved pair disagrees
     // too). Blended it shows both at once (letters morphing into the next ones); a game shows one or the other, so the nearer in time is taken whole.
-    float3 res = lerp(moved, mixed, w);
+    float3 res = moved;
+    [branch] if (w > 0.0) {
+        const float3 mixed = (1.0 - t) * tA.SampleLevel(sLin, (q + 0.5) / float2(fsize), 0).rgb + t * tC.SampleLevel(sLin, (q + 0.5) / float2(fsize), 0).rgb;
+        res = lerp(moved, mixed, w);
+    }
     float repl = 0.0;
-    {
+    [branch] if (best > 150.0) {
         const float dAC = Lev(SmpA(q) - SmpC(q));
         const float still = saturate(2.0 - length(F));
         repl = saturate((best - 150.0) / 100.0) * saturate((dAC - 250.0) / 200.0) * still;
