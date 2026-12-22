@@ -833,7 +833,9 @@ void CDX11VideoProcessor::DrawNotice(ID3D11Texture2D* pRenderTarget)
 		const RECT box = { x, y, x + text.cx + 2 * pad, y + text.cy + 2 * pad };
 		m_NoticeBackground.Set(box, rtSize, D3DCOLOR_ARGB(170, 0, 0, 0));
 		m_NoticeBackground.Draw(pRenderTargetView, rtSize);
-		m_FontNotice.Draw2DText(pRenderTargetView, rtSize, (float)(x + pad), (float)(y + pad), D3DCOLOR_XRGB(255, 255, 255), m_strNotice.c_str());
+		// The statistics' white, which is the subtitles' brightness in PQ: full white there is
+		// 10 000 nits.
+		m_FontNotice.Draw2DText(pRenderTargetView, rtSize, (float)(x + pad), (float)(y + pad), m_dwStatsTextColor, m_strNotice.c_str());
 		pRenderTargetView->Release();
 	}
 }
