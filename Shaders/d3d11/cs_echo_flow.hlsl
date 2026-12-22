@@ -10,7 +10,9 @@
 //   when it starts;
 // - the statistics it kept in u7 are left out: the renderer reads none of them;
 // - the search compares blocks by their plain difference only. The "shape" cost
-//   (meanWeight, gradWeight) is a variant EchoStorm itself does not use by default.
+//   (meanWeight, gradWeight) is a variant EchoStorm itself does not use by default;
+// - and it reads them by gathers, four pixels each, where EchoStorm loads every one, and does
+//   not try a guess of the coarser size twice: the same vectors, to the bit.
 //
 // Each frame: its brightness, read at 1 to 4 times the analysis size, and at halved sizes
 // down to about 64 pixels wide (a pyramid, kept for the next frame). Then, from the
@@ -93,19 +95,27 @@ static int2 origin;
 // The cost of straying from the coarser size's guess, capped at strayCap pixels (of this size): it settles near-ties (flat areas follow their
 // surroundings), but never holds a block to a guess that is plainly wrong for it.
 float Stray(float2 d) { return lambda * min(length(d), strayCap); }
+// The 8x8 read two rows and two columns at a time: a gather, asked for at the corner they share, gives a 2x2's four pixels, x (0,1), y (1,1), z (1,0),
+// w (0,0), clamped at the edges. The differences are added a row after the other, as EchoStorm adds them, so the sums are the same to the bit.
+static float2 perPixel;
+float4 Quad(Texture2D<float> tex, int2 p) { return tex.Gather(sLinear, float2(p + 1) * perPixel); }
 float Sad(int2 v) {   // all 64 pixels of the 8x8 (the final answer and its fraction of a pixel)
-    const int2 last = int2(size) - 1;
     float s = 0;
-    [loop] for (int j = 0; j < 8; ++j) {
-        [unroll] for (int i = 0; i < 8; ++i) s += abs(cw[j * 8 + i] - tPrev.Load(int3(clamp(origin + int2(i, j) + v, int2(0, 0), last), 0)));
+    [unroll] for (int j = 0; j < 8; j += 2) {
+        float4 q[4];
+        [unroll] for (int k = 0; k < 4; ++k) q[k] = Quad(tPrev, origin + v + int2(2 * k, j));
+        [unroll] for (int i = 0; i < 4; ++i) { s += abs(cw[j * 8 + 2 * i] - q[i].w); s += abs(cw[j * 8 + 2 * i + 1] - q[i].z); }
+        [unroll] for (int i2 = 0; i2 < 4; ++i2) { s += abs(cw[j * 8 + 8 + 2 * i2] - q[i2].x); s += abs(cw[j * 8 + 8 + 2 * i2 + 1] - q[i2].y); }
     }
     return s * (1.0 / 64.0);
 }
-float SadHalf(int2 v) {   // half of them, as a checkerboard (the search: half the reads, with no stripe the pattern could hide in)
-    const int2 last = int2(size) - 1;
+float SadHalf(int2 v) {   // half of them, as a checkerboard (the search: with no stripe the pattern could hide in): two of each 2x2, on its diagonal
     float s = 0;
-    [loop] for (int j = 0; j < 8; ++j) {
-        [unroll] for (int i = (j & 1); i < 8; i += 2) s += abs(cw[j * 8 + i] - tPrev.Load(int3(clamp(origin + int2(i, j) + v, int2(0, 0), last), 0)));
+    [unroll] for (int j = 0; j < 8; j += 2) {
+        float4 q[4];
+        [unroll] for (int k = 0; k < 4; ++k) q[k] = Quad(tPrev, origin + v + int2(2 * k, j));
+        [unroll] for (int i = 0; i < 4; ++i) s += abs(cw[j * 8 + 2 * i] - q[i].w);
+        [unroll] for (int i2 = 0; i2 < 4; ++i2) s += abs(cw[j * 8 + 8 + 2 * i2 + 1] - q[i2].y);
     }
     return s * (1.0 / 32.0);
 }
@@ -114,7 +124,11 @@ void main(uint3 id : SV_DispatchThreadID) {
     if (id.x >= grid.x || id.y >= grid.y) return;
     const int2 last = int2(size) - 1;
     origin = int2(id.xy) * 4 - 2;
-    [unroll] for (int j = 0; j < 8; ++j) [unroll] for (int i = 0; i < 8; ++i) cw[j * 8 + i] = tCur.Load(int3(clamp(origin + int2(i, j), int2(0, 0), last), 0));
+    perPixel = 1.0 / float2(size);
+    [unroll] for (int j = 0; j < 8; j += 2) [unroll] for (int i = 0; i < 8; i += 2) {
+        const float4 q = Quad(tCur, origin + int2(i, j));
+        cw[j * 8 + i] = q.w; cw[j * 8 + i + 1] = q.z; cw[j * 8 + 8 + i] = q.x; cw[j * 8 + 9 + i] = q.y;
+    }
 
     float2 predicted = float2(0, 0);
     int2 best = int2(0, 0);
@@ -124,10 +138,17 @@ void main(uint3 id : SV_DispatchThreadID) {
         predicted = tCoarse.Load(int3(c, 0)) * 2.0;
         bestCost += Stray(predicted);   // "not moving" strays from the guess too
         const int2 seeds[5] = { int2(0, 0), int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1) };
+        int2 tried[5] = { int2(0, 0), int2(0, 0), int2(0, 0), int2(0, 0), int2(0, 0) };
         [unroll] for (int s = 0; s < 5; ++s) {
             const int2 v = int2(round(tCoarse.Load(int3(clamp(c + seeds[s], int2(0, 0), int2(coarse) - 1), 0)) * 2.0));
-            const float cost = SadHalf(v) + Stray(float2(v) - predicted);
-            if (cost < bestCost) { bestCost = cost; best = v; }
+            // a guess already tried costs what it did, and could not be taken a second time
+            bool again = all(v == int2(0, 0));
+            [unroll] for (int b = 0; b < s; ++b) again = again || all(v == tried[b]);
+            tried[s] = v;
+            [branch] if (!again) {
+                const float cost = SadHalf(v) + Stray(float2(v) - predicted);
+                if (cost < bestCost) { bestCost = cost; best = v; }
+            }
         }
     } else if (flags & 4) {   // the whole picture's shift, the guess (a block moving with the camera needs no search of its own)
         const int gr = int(coarse.x), n = 2 * gr + 1;
