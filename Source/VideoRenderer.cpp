@@ -1885,6 +1885,9 @@ STDMETHODIMP CMpcVideoRenderer::GetD3DFullscreen(bool* pbEnabled)
 STDMETHODIMP CMpcVideoRenderer::Clear(REFERENCE_TIME clearNewerThan /* = 0 */)
 {
 	DLog(L"ISubRenderConsumer2::Clear");
+	if (!m_pSubPicQueue) {
+		return S_OK; // before Connect, or once the video processor is gone: nothing to clear
+	}
 	return m_pSubPicQueue->Invalidate(clearNewerThan);
 }
 
@@ -1940,6 +1943,9 @@ STDMETHODIMP CMpcVideoRenderer::Disconnect()
 {
 	DLog(L"ISubRenderConsumer::Disconnect");
 	m_pSubPicProvider.Release();
+	if (!m_pSubPicQueue) {
+		return S_OK;
+	}
 	return m_pSubPicQueue->SetSubPicProvider(m_pSubPicProvider);
 }
 
