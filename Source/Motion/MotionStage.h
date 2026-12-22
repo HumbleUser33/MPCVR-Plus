@@ -195,6 +195,10 @@ public:
 		ID3D11ShaderResourceView** ppConfidence = nullptr);
 	// The slot made for output now, its vectors zero, without drawing anything.
 	HRESULT Want(int slot, const Output& output) { return (slot >= 0 && slot < kSlots) ? EnsureSlot(m_slots[slot], output) : E_INVALIDARG; }
+	// The slot's vectors made zero, and drawn again for the same picture when Vectors is next
+	// asked for them, the same to the bit: for a network that is run on its last picture once
+	// more, whose own history is that picture already.
+	void Still(ID3D11DeviceContext* pContext, int slot);
 	// What the slot holds, as it is: null while Optical Flow is not running.
 	ID3D11Texture2D* SlotTexture(int slot) const { return (m_bFlow && slot >= 0 && slot < kSlots) ? m_slots[slot].tex.pTexture.p : nullptr; }
 	ID3D11ShaderResourceView* SlotConfidence(int slot) const { return (slot >= 0 && slot < kSlots) ? m_slots[slot].confidence.pShaderResource.p : nullptr; }

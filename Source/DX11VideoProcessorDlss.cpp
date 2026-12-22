@@ -172,6 +172,10 @@ HRESULT CDX11VideoProcessor::DlssNRPass(Tex2D_t* pInputTexture, const CRect& rSr
 		return hr;
 	}
 
+	// Whether the network has seen this picture already, asked before a new stabilizer says it
+	// has not.
+	const bool bNetworkRedraw = !m_bDlssNewPicture;
+
 	// The stabilizer steadies the network's effect after it runs; DLSSNR.ControlMask
 	// strips the effect instead (tools/dlssnr_probe --teffect). Its motion is the shared
 	// stage's, measured on new pictures only (MeasureMotion), and a redraw is steadied
@@ -208,8 +212,9 @@ HRESULT CDX11VideoProcessor::DlssNRPass(Tex2D_t* pInputTexture, const CRect& rSr
 	ID3D11ShaderResourceView* pMotion = nullptr;
 	ID3D11ShaderResourceView* pConfidence = nullptr;
 	ID3D11Texture2D* pVectors = nullptr;
+	CMotionStage::Output raw;
+	bool bRawStilled = false;
 	if (m_MotionStage.IsCreated()) {
-		CMotionStage::Output raw;
 		raw.kind = CMotionStage::Kind::Raw;
 		raw.width = w;
 		raw.height = h;
@@ -239,6 +244,14 @@ HRESULT CDX11VideoProcessor::DlssNRPass(Tex2D_t* pInputTexture, const CRect& rSr
 		pVectors = bRawVectors ? m_MotionStage.SlotTexture(kMotionNRRaw) : m_MotionStage.Vectors(m_pDeviceContext, kMotionNRVectors, cleaned);
 		if (!bStabilize) {
 			pConfidence = nullptr;
+		}
+		// A redraw: the network's own history is this picture, and the vectors that brought it
+		// the picture before would have it fetched from one motion too far. Zero rather than
+		// none: without any the network gives less of its effect, and the picture would change
+		// on a pause (--tstabport measures both).
+		if (bNetworkRedraw && pVectors) {
+			m_MotionStage.Still(m_pDeviceContext, slot);
+			bRawStilled = bRawVectors && bStabilize;
 		}
 	}
 	if (pVectors != m_pDlssNRVectorsGiven) {
@@ -276,6 +289,10 @@ HRESULT CDX11VideoProcessor::DlssNRPass(Tex2D_t* pInputTexture, const CRect& rSr
 	m_tracePasses |= CPacingTrace::DlssNR | (m_DlssNR.HasMotionVectors() ? CPacingTrace::NRVectors : 0)
 		| ((bStabilize && m_MotionStage.HasFlow()) ? CPacingTrace::NRFlow : 0);
 
+	if (bRawStilled) {
+		// The stabilizer's too, which warps the history of the picture before: drawn again.
+		m_MotionStage.Vectors(m_pDeviceContext, kMotionNRRaw, raw, &pConfidence);
+	}
 	if (bStabilize) {
 		m_DlssStageTimes.Begin(m_pDeviceContext, CGpuStageTimes::NRStabilize);
 		m_DlssStabilizer.Stabilize(m_pDeviceContext, m_TexDlssIn.pShaderResource, m_TexDlssOut.pShaderResource,

@@ -892,6 +892,16 @@ ID3D11Texture2D* CMotionStage::Vectors(ID3D11DeviceContext* pContext, const int 
 	return s.tex.pTexture;
 }
 
+void CMotionStage::Still(ID3D11DeviceContext* pContext, const int slot)
+{
+	if (slot < 0 || slot >= kSlots || !m_slots[slot].pTarget) {
+		return;
+	}
+	const FLOAT zero[4] = { 0, 0, 0, 0 };
+	pContext->ClearRenderTargetView(m_slots[slot].pTarget, zero);
+	m_slots[slot].drawnFor = 0;
+}
+
 ID3D11ShaderResourceView* CMotionStage::VectorsView(const int slot) const
 {
 	return (slot >= 0 && slot < kSlots) ? m_slots[slot].tex.pShaderResource.p : nullptr;
