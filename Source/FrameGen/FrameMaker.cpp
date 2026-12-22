@@ -552,8 +552,14 @@ bool CFrameMaker::EnsurePairMotion(ID3D11DeviceContext* pContext)
 	if (m_source == Source::EchoStorm) {
 		m_PairFlow.Release();
 	} else {
+		// The way back and the costs are there to clean the vectors, to check them and to trust
+		// them: taken raw, nobody reads either, and the engine is not asked for them.
+		CMotionStage::FlowSettings flow = m_pairFlow;
+		if (m_source == Source::OpticalFlow) {
+			flow.bidirectional = flow.cost = false;
+		}
 		// Nothing when it matches, nor again at a size it could not make.
-		m_PairFlow.Create(m_pDevice, pContext, w, h, m_pInputLayout, m_pVertexShader, m_pSamplerPoint, m_pSamplerLinear, m_pairFlow);
+		m_PairFlow.Create(m_pDevice, pContext, w, h, m_pInputLayout, m_pVertexShader, m_pSamplerPoint, m_pSamplerLinear, flow);
 	}
 	if (m_source == Source::EchoStorm || !m_PairFlow.HasFlow()) {
 		return m_EchoFlow.Init(m_pDevice) && m_EchoFlow.Ensure(m_pDevice, w, h);
