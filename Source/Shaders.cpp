@@ -65,6 +65,14 @@ HRESULT CompileShader(const std::string& srcCode, const D3D_SHADER_MACRO* pDefin
 	return hr;
 }
 
+// Where the chroma sample stands after the place asked for, t is negative and the place is in the
+// segment before: the four texels have to be the ones round it. Left out, the curve was drawn past
+// its end on every other line of MPEG-2 chroma, and column of MPEG-1.
+const char code_CatmullRom_segment[] =
+	"const float2 seg = t < 0.0 ? 1.0 : 0.0;\n"
+	"t += seg;\n"
+	"input.Tex -= seg * dxdy2;\n";
+
 const char code_CatmullRom_weights[] =
 	"float2 t2 = t * t;\n"
 	"float2 t3 = t * t2;\n"
@@ -543,7 +551,8 @@ void ShaderGetPixels(
 				code.append("colorUV = texUV.Sample(samp, input.Tex).rg;\n");
 			}
 			else if (chromaScaling == CHROMA_CatmullRom && fmtParams.Subsampling == 420) {
-				code += std::format("float2 t = frac(input.Tex * (wh*0.5)){};\n", strChromaPos2); // Very strange, but it works.
+				code += std::format("float2 t = frac(input.Tex * (wh*0.5)){};\n", strChromaPos2);
+				code.append(code_CatmullRom_segment);
 				code.append(code_CatmullRom_weights);
 				for (int y = 0; y < 4; y++) {
 					for (int x = 0; x < 4; x++) {
@@ -592,7 +601,8 @@ void ShaderGetPixels(
 				);
 			}
 			else if (chromaScaling == CHROMA_CatmullRom && fmtParams.Subsampling == 420) {
-				code += std::format("float2 t = frac(input.Tex * (wh*0.5)){};\n", strChromaPos2); // I don't know why, but it works.
+				code += std::format("float2 t = frac(input.Tex * (wh*0.5)){};\n", strChromaPos2);
+				code.append(code_CatmullRom_segment);
 				code.append(code_CatmullRom_weights);
 				code.append("float2 c00,c10,c20,c30,c01,c11,c21,c31,c02,c12,c22,c32,c03,c13,c23,c33;\n");
 				for (int y = 0; y < 4; y++) {
@@ -738,6 +748,7 @@ void ShaderGetPixels(
 					"float2 t = frac(pos);\n"
 					"pos -= t;\n");
 				code += std::format("t = t{};\n", strChromaPos2);
+				code.append("float2 seg = t < 0.0 ? 1.0 : 0.0;\nt += seg;\npos -= seg;\n"); // code_CatmullRom_segment, as Direct3D 9 has it
 				code.append(code_CatmullRom_weights);
 				for (int y = 0; y < 4; y++) {
 					for (int x = 0; x < 4; x++) {
@@ -797,6 +808,7 @@ void ShaderGetPixels(
 					"float2 t = frac(pos);\n"
 					"pos -= t;\n");
 				code += std::format("t = t{};\n", strChromaPos2);
+				code.append("float2 seg = t < 0.0 ? 1.0 : 0.0;\nt += seg;\npos -= seg;\n"); // code_CatmullRom_segment, as Direct3D 9 has it
 				code.append(code_CatmullRom_weights);
 				code.append("float2 c00,c10,c20,c30,c01,c11,c21,c31,c02,c12,c22,c32,c03,c13,c23,c33;\n");
 				for (int y = 0; y < 4; y++) {
