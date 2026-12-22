@@ -11,7 +11,9 @@
 //   took 6.0 ms at 1080p on an RTX 4060 where an SDR picture's took 1.4; 1.5 for both now;
 // - Refine: of the vectors of the block and its 8 neighbours, the one under which the 3x3 luma
 //   around the pixel matches the picture before best (the block's own wins a tie by 0.004); and
-//   with the backward field (mode 1), how far the point it lands on flows back from the pixel;
+//   with the backward field (mode 1), how far the point it lands on flows back from the pixel.
+//   They are compared at whole pixels, so that two of them that round to the same one match
+//   alike, and only the first is tried: on a still or a pan, nearly all nine;
 // - Fill: a pixel that still matches badly (cost over 0.06) or does not flow back (over 2
 //   pixels) takes the vector of the nearest confident pixel of most alike colour, on a star of 8
 //   directions out to 64 pixels;
@@ -63,24 +65,50 @@ void Luma(uint3 id : SV_DispatchThreadID)
 	uLuma[id.xy] = EdgeLuma(tCur.Load(int3(id.xy, 0)).rgb);
 }
 
+// The 3x3 of a luma round pixel q, in rows, by four gathers: each is asked for at the corner its
+// four texels share, half a texel from any other four, and clamps at the edges.
+void EdgeAround(Texture2D<float> luma, int2 q, float2 inv, out float v[9])
+{
+	const float2 at = float2(q) * inv;   // the corner q shares with the pixel above it on the left
+	const float4 a = luma.Gather(sLinear, at);
+	const float4 b = luma.Gather(sLinear, at, int2(1, 0));
+	const float4 c = luma.Gather(sLinear, at, int2(0, 1));
+	const float4 d = luma.Gather(sLinear, at, int2(1, 1));
+	v[0] = a.w; v[1] = a.z; v[2] = b.z;
+	v[3] = a.x; v[4] = a.y; v[5] = b.y;
+	v[6] = c.x; v[7] = c.y; v[8] = d.y;
+}
+
 [numthreads(16, 16, 1)]
 void Refine(uint3 id : SV_DispatchThreadID)
 {
 	if (id.x >= size.x || id.y >= size.y) return;
 	const int2 p = int2(id.xy), last = int2(size) - 1;
+	const float2 inv = 1.0 / float2(size);
 	float current[9];
-	[unroll] for (int j = 0; j < 9; ++j) current[j] = tLumaCur.Load(int3(clamp(p + int2(j % 3 - 1, j / 3 - 1), int2(0, 0), last), 0));
+	EdgeAround(tLumaCur, p, inv, current);
 	const int2 block = int2(id.xy / uint(kEdgeGrid));   // p's block: p is never negative
+	float2 v[9];
+	int2 to[9];
+	[unroll] for (int k0 = 0; k0 < 9; ++k0) {
+		v[k0] = EdgeBlockVector(tA, block + int2(k0 % 3 - 1, k0 / 3 - 1), last);
+		to[k0] = int2(round(v[k0]));
+	}
 	float bestCost = 1e9;
 	float2 best = 0;
 	[unroll] for (int k = 0; k < 9; ++k) {
-		const float2 v = EdgeBlockVector(tA, block + int2(k % 3 - 1, k / 3 - 1), last);
-		const int2 q = p + int2(round(v));
-		float cost = 0;
-		[unroll] for (int j2 = 0; j2 < 9; ++j2) cost += abs(current[j2] - tLumaPrev.Load(int3(clamp(q + int2(j2 % 3 - 1, j2 / 3 - 1), int2(0, 0), last), 0)));
-		cost /= 9;
-		if (k != 4) cost += 0.004;
-		if (cost < bestCost) { bestCost = cost; best = v; }
+		// Lands where the block's own does, which pays no 0.004, or where one before it did.
+		bool again = k != 4 && all(to[k] == to[4]);
+		[unroll] for (int before = 0; before < k; ++before) again = again || (k != 4 && all(to[k] == to[before]));
+		[branch] if (!again) {
+			float there[9];
+			EdgeAround(tLumaPrev, p + to[k], inv, there);
+			float cost = 0;
+			[unroll] for (int j = 0; j < 9; ++j) cost += abs(current[j] - there[j]);
+			cost /= 9;
+			if (k != 4) cost += 0.004;
+			if (cost < bestCost) { bestCost = cost; best = v[k]; }
+		}
 	}
 	float disagreement = 0;
 	if (mode & 1) {
