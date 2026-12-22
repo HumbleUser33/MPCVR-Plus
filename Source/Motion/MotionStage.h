@@ -272,9 +272,11 @@ private:
 	CComPtr<ID3D11ComputeShader>       m_pCSRefineStep;       // FlowSettings::globalRefine: its two passes
 	CComPtr<ID3D11ComputeShader>       m_pCSRefineSolve;
 	CComPtr<ID3D11ComputeShader>       m_pCSRefineBlur;       // FlowSettings::globalBlur
-	CComPtr<ID3D11Texture2D>           m_pRefineFrame[3];     // R32F, flow size: the two frames blurred, and one direction of it
+	CComPtr<ID3D11Texture2D>           m_pRefineFrame[3];     // R32F, flow size: the two frames blurred, by turns, and one direction of it
 	CComPtr<ID3D11ShaderResourceView>  m_pRefineFrameView[3];
 	CComPtr<ID3D11UnorderedAccessView> m_pRefineFrameTarget[3];
+	int      m_iBlurred = 0;                                  // m_pRefineFrame's that was blurred last
+	uint64_t m_blurredFor = 0;                                // and the picture it is, of m_pictures; 0: none
 	CComPtr<ID3D11Texture2D>           m_pRefinePartial[4];   // RGBA32F, a pixel per 16 x 16 group of the flow frame;
 	CComPtr<ID3D11ShaderResourceView>  m_pRefinePartialView[4];   // the last two for FlowSettings::globalModel
 	CComPtr<ID3D11UnorderedAccessView> m_pRefinePartialTarget[4];

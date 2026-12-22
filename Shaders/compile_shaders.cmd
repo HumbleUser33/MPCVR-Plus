@@ -119,7 +119,6 @@ REM The HDR curve, on every picture that leaves in HDR (Source\HdrCurve.h).
 %fxc_ps4% /Fo "%workdir%\ps_dlss_stab_flowmotion.cso"    "d3d11\ps_dlss_stabilize.hlsl" /DPASS=1
 %fxc_ps4% /Fo "%workdir%\ps_dlss_stab_stabilize.cso"     "d3d11\ps_dlss_stabilize.hlsl" /DPASS=2
 %fxc_ps4% /Fo "%workdir%\ps_dlss_stab_snapmotion.cso"    "d3d11\ps_dlss_stabilize.hlsl" /DPASS=3
-%fxc_ps4% /Fo "%workdir%\ps_dlss_stab_blockmotion.cso"   "d3d11\ps_dlss_stabilize.hlsl" /DPASS=4
 
 %fxc_ps4% /Fo "%workdir%\ps_dlss_compose_diff.cso"      "d3d11\ps_dlss_compose.hlsl" /DPASS=0
 %fxc_ps4% /Fo "%workdir%\ps_dlss_compose_reducex.cso"   "d3d11\ps_dlss_compose.hlsl" /DPASS=7
@@ -140,6 +139,8 @@ SET fxc_cs5=%fxcexe% /nologo /O2 /T cs_5_0
 %fxc_ps4% /Fo "%workdir%\ps_mpv_chroma_ar.cso"           "d3d11\ps_mpv_prescale.hlsl" /DPASS=5
 
 SET fxc_ps5=%fxcexe% /nologo /O2 /T ps_5_0
+REM The stabilizer's block motion: shader model 5 for the texels it gathers four at a time.
+%fxc_ps5% /Fo "%workdir%\ps_dlss_stab_blockmotion.cso"   "d3d11\ps_dlss_stabilize.hlsl" /DPASS=4
 REM Sharpening. PASS 2 is the unsharp mask held to what the neighbours cover;
 REM PASS 5 is adaptive-sharpen, which needs shader model 5 for its 25 taps; PASS 3 is
 REM AMD's contrast adaptive sharpening.

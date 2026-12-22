@@ -349,6 +349,8 @@ void CMotionStage::Release()
 	m_pCSRefineStep.Release();
 	m_pCSRefineSolve.Release();
 	m_pCSRefineBlur.Release();
+	m_iBlurred = 0;
+	m_blurredFor = 0;
 	for (int i = 0; i < 3; i++) {
 		m_pRefineFrameTarget[i].Release();
 		m_pRefineFrameView[i].Release();
@@ -474,14 +476,19 @@ void CMotionStage::MeasureGlobalMotion(ID3D11DeviceContext* pContext, const bool
 		const UINT groupsX = (m_Flow.Width() + 15) / 16, groupsY = (m_Flow.Height() + 15) / 16;
 		const bool bModel = m_FlowSettings.globalModel > 0 && m_pRefinePartial[3];
 		// Both frames blurred first, a direction at a time: what an interpolation cannot move
-		// by a fraction of a pixel taken out (cs_dlss_global_refine.hlsl).
+		// by a fraction of a pixel taken out (cs_dlss_global_refine.hlsl). The last frame
+		// was blurred when it was the picture's own, and is again only where that picture was
+		// not refined: a seek, a flow that failed, a picture measured for less.
 		ID3D11ShaderResourceView* pNow = m_Flow.CurrentFrame();
 		ID3D11ShaderResourceView* pLast = m_Flow.PreviousFrame();
 		if (m_pCSRefineBlur && m_pRefineFrame[2]) {
-			ID3D11ShaderResourceView* sources[2] = { pNow, pLast };
+			const int now = 1 - m_iBlurred, last = m_iBlurred;
+			ID3D11ShaderResourceView* sources[2] = {};
+			sources[now] = pNow;
+			sources[last] = m_blurredFor == m_pictures - 1 ? nullptr : pLast;
 			pContext->CSSetShader(m_pCSRefineBlur, nullptr, 0);
 			for (int f = 0; f < 2; f++) {
-				for (int d = 0; d < 2; d++) {
+				for (int d = 0; d < 2 && sources[f]; d++) {
 					const float constants[] = { d ? 0.0f : 1.0f, d ? 1.0f : 0.0f, m_FlowSettings.globalBlur, 0.0f };
 					m_Pass.SetConstants(pContext, constants, std::size(constants));
 					ID3D11Buffer* pBlurConstants = m_Pass.Constants();
@@ -495,9 +502,12 @@ void CMotionStage::MeasureGlobalMotion(ID3D11DeviceContext* pContext, const bool
 					pContext->CSSetUnorderedAccessViews(0, (UINT)std::size(noTargets), noTargets, nullptr);
 				}
 			}
-			pNow = m_pRefineFrameView[0];
-			pLast = m_pRefineFrameView[1];
+			pNow = m_pRefineFrameView[now];
+			pLast = m_pRefineFrameView[last];
+			m_iBlurred = now;
+			m_blurredFor = m_pictures;
 		}
+		pContext->CSSetSamplers(0, 1, &m_pSamplerPoint);   // for the texels gathered: it clamps
 		{
 			const float constants[] = { (float)m_Flow.GridSize(), m_FlowSettings.globalNear, 2000.0f, 0.5f, m_FlowSettings.globalRobust,
 				bModel ? 1.0f : 0.0f, 0.0f, 0.0f };
@@ -539,6 +549,7 @@ void CMotionStage::MeasureGlobalMotion(ID3D11DeviceContext* pContext, const bool
 		ID3D11ShaderResourceView* sumViews[3] = { m_Flow.CurrentFrame(), m_Flow.PreviousFrame(), m_pGlobalMotionView };
 		ID3D11UnorderedAccessView* sumTargets[2] = { m_pRefinePartialTarget[0], m_pRefinePartialTarget[1] };
 		pContext->CSSetShader(m_pCSSceneSums, nullptr, 0);
+		pContext->CSSetSamplers(0, 1, &m_pSamplerPoint);
 		pContext->CSSetShaderResources(0, (UINT)std::size(sumViews), sumViews);
 		pContext->CSSetUnorderedAccessViews(0, (UINT)std::size(sumTargets), sumTargets, nullptr);
 		pContext->Dispatch((m_Flow.Width() + 15) / 16, (m_Flow.Height() + 15) / 16, 1);

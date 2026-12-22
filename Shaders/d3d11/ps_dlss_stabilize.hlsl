@@ -31,8 +31,9 @@
 //           steadied across the blocks that move alike and across pictures
 //   PASS 3  PASS 4's blocks -> motion at the working size, for DLSS Super Resolution
 //
-// Every fetch is a Load, or a bilinear built from Loads: the renderer's linear
-// sampler only filters when magnifying, and integer textures cannot be sampled.
+// Every fetch is a Load, or a bilinear weighed here from Loads or, in PASS 4, which takes
+// ps_5_0 for it, from a Gather: the renderer's linear sampler only filters when
+// magnifying, and integer textures cannot be sampled.
 //
 // The global motion (cs_dlss_global_motion.hlsl, cs_dlss_global_refine.hlsl) is 2 x 1: [0]
 // its translation at the flow frame's centre, [1] the zoom and rotation about it, zero
@@ -230,6 +231,7 @@ Texture2D<float4> lastField    : register(t4);   // this pass's target for the l
 Texture2D<float>  frameNow     : register(t5);   // the flow frame the engine just ran on
 Texture2D<float>  frameLast    : register(t6);   // and the one before it
 Buffer<float>     cutState     : register(t7);   // [0] 1 on a cut; unbound, 0
+SamplerState      edge         : register(s0);   // clamps; its filter is not used
 
 cbuffer PS_DLSS_BLOCK_MOTION : register(b0)
 {
@@ -299,27 +301,31 @@ float Keep(int2 b, float2 v, float2 g, int2 last)
 	return (gate < 1.5) ? confidence : byDistance * confidence;
 }
 
-// Bilinear of the last flow frame at a position in pixels (centres at +0.5), from Loads.
-float LastAt(float2 pos, int2 lastPixel)
+// Bilinear of the last flow frame at a position in pixels (centres at +0.5), weighed here from
+// the four texels one Gather brings: asked for at the corner they share, half a texel from any
+// other four. perPixel is one over the frame's size.
+float LastAt(float2 pos, float2 perPixel)
 {
 	const float2 f = pos - 0.5;
-	const int2 i0 = (int2)floor(f);
-	const float2 t = f - (float2)i0;
-	const float a = frameLast.Load(int3(clamp(i0, int2(0, 0), lastPixel), 0));
-	const float b = frameLast.Load(int3(clamp(i0 + int2(1, 0), int2(0, 0), lastPixel), 0));
-	const float c = frameLast.Load(int3(clamp(i0 + int2(0, 1), int2(0, 0), lastPixel), 0));
-	const float d = frameLast.Load(int3(clamp(i0 + int2(1, 1), int2(0, 0), lastPixel), 0));
-	return lerp(lerp(a, b, t.x), lerp(c, d, t.x), t.y);
+	const float2 i0 = floor(f);
+	const float2 t = f - i0;
+	const float4 g = frameLast.Gather(edge, (i0 + 1.0) * perPixel);
+	return lerp(lerp(g.w, g.z, t.x), lerp(g.x, g.y, t.x), t.y);
 }
 
-// How badly the window around a block centre matches the last frame moved by v.
-float Mismatch(int2 origin, int size, float2 v, int2 lastPixel)
+static const float kNoBound = 3.402823e38;
+
+// How badly the window around a block centre matches the last frame moved by v. The sum only
+// grows, so a row that takes it to bound ends it: a candidate that is to be better than bound
+// has lost by then, whatever the rows left hold.
+float Mismatch(int2 origin, int size, float2 v, int2 lastPixel, float bound)
 {
+	const float2 perPixel = 1.0 / float2(lastPixel + 1);
 	float sum = 0.0;
-	for (int y = 0; y < size; y++) {
+	for (int y = 0; y < size && sum < bound; y++) {
 		for (int x = 0; x < size; x++) {
 			const int2 p = clamp(origin + int2(x, y), int2(0, 0), lastPixel);
-			const float e = frameNow.Load(int3(p, 0)) - LastAt((float2)p + 0.5 + v, lastPixel);
+			const float e = frameNow.Load(int3(p, 0)) - LastAt((float2)p + 0.5 + v, perPixel);
 			sum += e * e;
 		}
 	}
@@ -432,7 +438,7 @@ float4 main(PS_INPUT input) : SV_Target
 		float ownCost = -1.0;
 		if (sqrt(max(square / n - mean * mean, 0.0)) >= textureMin) {
 			float2 best = own;
-			float bestCost = Mismatch(origin, size, best, lastPixel);
+			float bestCost = Mismatch(origin, size, best, lastPixel, kNoBound);
 			float step = 0.5;
 			for (int level = 0; level < (int)refine; level++) {
 				const float2 centre = best;
@@ -442,7 +448,7 @@ float4 main(PS_INPUT input) : SV_Target
 							continue;
 						}
 						const float2 candidate = centre + float2(i, j) * step;
-						const float cost = Mismatch(origin, size, candidate, lastPixel);
+						const float cost = Mismatch(origin, size, candidate, lastPixel, bestCost);
 						if (cost < bestCost) {
 							best = candidate;
 							bestCost = cost;
@@ -456,9 +462,9 @@ float4 main(PS_INPUT input) : SV_Target
 		}
 		if (proof > 0.0) {
 			if (ownCost < 0.0) {
-				ownCost = Mismatch(origin, size, own, lastPixel);
+				ownCost = Mismatch(origin, size, own, lastPixel, kNoBound);
 			}
-			const float globalCost = Mismatch(origin, size, g, lastPixel);
+			const float globalCost = Mismatch(origin, size, g, lastPixel, kNoBound);
 			keep *= smoothstep(1.0, proof, globalCost / max(ownCost, 1e-8));
 		}
 	}

@@ -78,6 +78,13 @@ bool CSceneCut::Init(ID3D11Device* pDevice)
 		hr = pDevice->CreateBuffer(&desc, nullptr, &m_pLumaConstants);
 	}
 	if (SUCCEEDED(hr)) {
+		D3D11_SAMPLER_DESC desc = {};
+		desc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+		desc.AddressU = desc.AddressV = desc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+		desc.MaxLOD = D3D11_FLOAT32_MAX;
+		hr = pDevice->CreateSamplerState(&desc, &m_pLinear);
+	}
+	if (SUCCEEDED(hr)) {
 		const float constants[8] = { kHistogram, kRatio, kResidual, kCorrelation, kLightHist, kLightRatio, 0, 0 };
 		D3D11_BUFFER_DESC desc = {};
 		desc.ByteWidth = sizeof(constants);
@@ -157,6 +164,7 @@ void CSceneCut::Release()
 	m_pState.Release();
 	m_pCutConstants.Release();
 	m_pLumaConstants.Release();
+	m_pLinear.Release();
 	m_pCSCut.Release();
 	m_pCSSums.Release();
 	m_pCSLuma.Release();
@@ -235,6 +243,7 @@ bool CSceneCut::Measure(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, ID
 		ID3D11ShaderResourceView* sumViews[3] = { m_frame[cur].pSrv, m_frame[last].pSrv, m_pGlobalSrv };
 		ID3D11UnorderedAccessView* sumTargets[2] = { m_sums[0].pUav, m_sums[1].pUav };
 		pContext->CSSetShader(m_pCSSums, nullptr, 0);
+		pContext->CSSetSamplers(0, 1, &m_pLinear.p);
 		pContext->CSSetShaderResources(0, (UINT)std::size(sumViews), sumViews);
 		pContext->CSSetUnorderedAccessViews(0, (UINT)std::size(sumTargets), sumTargets, nullptr);
 		pContext->Dispatch((m_fw + 15) / 16, (m_fh + 15) / 16, 1);
