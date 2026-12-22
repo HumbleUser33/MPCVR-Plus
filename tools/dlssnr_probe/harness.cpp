@@ -1189,11 +1189,14 @@ int wmain(int argc, wchar_t** argv)
 	temporal::FgGenOptions fgOptions;               // --fggrain 1|2, --fgfiltercells, --fgechograin 1, and OccFG's rules:
 	std::wstring occModes = L"7", occTau, occKappa, occRamp, occCap;   // --fgoccmodes, --fgocctau, --fgocckappa, --fgoccramp, --fgocccap: lists, a row for each of their combinations
 	fgOptions.bFilterCells = hasArg(L"--fgfiltercells");
+	fgOptions.bCellVectors = hasArg(L"--fgcellvectors");
 	fgOptions.bPairLog = hasArg(L"--fgpairlog");
 	fgOptions.bSaveFields = hasArg(L"--fgsavefields");
 	for (int i = 1; i + 1 < argc; i++) {
 		if (!wcscmp(argv[i], L"--fggrain")) {
 			fgOptions.grain = std::clamp(_wtoi(argv[i + 1]), 0, 2);
+		} else if (!wcscmp(argv[i], L"--fgcells")) {
+			fgOptions.cells = (UINT)std::clamp(_wtoi(argv[i + 1]), 0, 4);
 		} else if (!wcscmp(argv[i], L"--fgechograin")) {
 			fgOptions.echoGrain = std::clamp((float)_wtof(argv[i + 1]), 0.0f, 1.0f);
 		} else if (!wcscmp(argv[i], L"--fgsavefrom")) {

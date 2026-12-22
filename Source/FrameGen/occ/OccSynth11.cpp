@@ -35,7 +35,9 @@ struct Constants {
 	uint32_t encoding;
 	float white;
 	uint32_t scale;
-	float soft, marks, grain;
+	float soft;
+	uint32_t cellVectors;   // none: OccFG's rules read the field a pixel at a time
+	float grain;
 	uint32_t seed;
 };
 static_assert(sizeof(Constants) == 60);
@@ -247,7 +249,7 @@ bool COccSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* 
 	auto dispatch = [&](ID3D11ComputeShader* cs, int hookEntry, uint32_t mode, uint32_t phase, float k, bool bFull) {
 		const bool bGroups16 = cs == m_pCS[GrainStat];   // its groups are of 16 x 16 cells
 		const Constants c = { m_aw, m_ah, m_w, m_h, mode, phase, now, k, encoding, white, m_scale,
-			std::clamp(soften, 0.0f, 1.0f), 0.0f, bGrain ? std::clamp(grain, 0.0f, 1.0f) : 0.0f, m_seed };
+			std::clamp(soften, 0.0f, 1.0f), 0, bGrain ? std::clamp(grain, 0.0f, 1.0f) : 0.0f, m_seed };
 		D3D11_MAPPED_SUBRESOURCE mapped = {};
 		if (FAILED(pContext->Map(m_pConstants, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
 			return false;

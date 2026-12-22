@@ -20,7 +20,9 @@ struct Constants {
 	uint32_t encoding;
 	float white;
 	uint32_t scale;
-	float soft, marks, grain;
+	float soft;
+	uint32_t cellVectors;
+	float grain;
 	uint32_t seed;
 };
 static_assert(sizeof(Constants) == 60);
@@ -296,6 +298,19 @@ bool CEchoSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView*
 		return false;
 	}
 
+	// The vectors a pixel each, or a cell each.
+	uint32_t cellVectors = 0;
+	if (m_scale > 1) {
+		CComPtr<ID3D11Resource> pResource;
+		pMotion->GetResource(&pResource);
+		CComQIPtr<ID3D11Texture2D> pField(pResource);
+		if (pField) {
+			D3D11_TEXTURE2D_DESC desc = {};
+			pField->GetDesc(&desc);
+			cellVectors = desc.Width == m_aw && desc.Height == m_ah ? 1 : 0;
+		}
+	}
+
 	// t3 to t8 are OccFG's.
 	ID3D11ShaderResourceView* srvs[11] = { pBefore, pNow, pMotion };
 	srvs[9] = views[0];
@@ -318,7 +333,7 @@ bool CEchoSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView*
 	// pass reads what the one before wrote without a barrier of its own.
 	auto pass = [&](Entry e, uint32_t mode, uint32_t phase, float k, bool bFull = false) {
 		const Constants c = { m_aw, m_ah, m_w, m_h, mode, phase, now, k, encoding, white, m_scale,
-			std::clamp(soften, 0.0f, 1.0f), 0.0f, bGrain ? std::clamp(grain, 0.0f, 1.0f) : 0.0f, m_seed };
+			std::clamp(soften, 0.0f, 1.0f), cellVectors, bGrain ? std::clamp(grain, 0.0f, 1.0f) : 0.0f, m_seed };
 		D3D11_MAPPED_SUBRESOURCE mapped = {};
 		if (FAILED(pContext->Map(m_pConstants, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
 			return false;

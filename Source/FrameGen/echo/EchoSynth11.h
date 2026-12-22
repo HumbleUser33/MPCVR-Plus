@@ -78,7 +78,9 @@ public:
 	// The picture at time t in (0, 1) between pBefore (0) and pNow (1), into pOut.
 	// pBefore, pNow: any format a shader reads as colour, w x h; pMotion: RG16F pixel
 	// vectors from pNow to pBefore (CEchoFlow::Motion); pOut: a w x h texture that takes
-	// typed stores. encoding, whiteNits: 0 SDR, 2 HDR10, and the SDR white an HDR frame is
+	// typed stores. Or pMotion at the cells' size (the pictures' divided by AnalysisScale, rounded
+	// up), in cells, a vector each: what the passes make of a field at the pictures' size, the mean
+	// of a cell's pixels, five times a pair. encoding, whiteNits: 0 SDR, 2 HDR10, and the SDR white an HDR frame is
 	// compared under; soften and grain as OwnSynth::Record. pairKey: a name the caller gives
 	// the two pictures and their motion together, the same for every picture made of them and
 	// never again once any of them changes, what they are or what the views hold; the pair's

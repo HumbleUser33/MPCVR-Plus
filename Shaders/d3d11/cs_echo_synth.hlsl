@@ -48,7 +48,7 @@ RWStructuredBuffer<uint> bFL : register(u10);   // which hypothesis a cell took:
 RWStructuredBuffer<uint> bG : register(u12);    // grain matching: the noise floor of the pair (high-pass variance, in levels squared), a float a cell
 RWTexture2D<float4> uOut : register(u13);
 SamplerState sLin : register(s0);
-cbuffer C : register(b0) { uint2 size; uint2 fsize; uint mode; uint phase; float t; float k; uint encoding; float white; uint scale; float soft; float marks; float grain; uint seed; };
+cbuffer C : register(b0) { uint2 size; uint2 fsize; uint mode; uint phase; float t; float k; uint encoding; float white; uint scale; float soft; uint cellVectors; float grain; uint seed; };
 
 static const uint kEmpty = 0xFFFFFFFF;
 float3 View(float3 c) { return ToSdr(c, encoding, white); }
@@ -62,8 +62,12 @@ float Lev(float3 d) { return (abs(d.x) + abs(d.y) + abs(d.z)) * 255.0; }
 float2 Cen(int2 a) { return float2(a * int(scale)) + 0.5 * float(int(scale) - 1); }   // a cell's centre, in the frames' pixels
 float2 VecAt(int2 a) {                                                                  // the estimate's vector for a cell: the mean over its pixels
     float2 s = float2(0, 0);
-    [loop] for (uint y = 0; y < scale; ++y) [loop] for (uint x = 0; x < scale; ++x) s += tV[min(uint2(a) * scale + uint2(x, y), fsize - 1)];
-    return s / float(scale * scale);
+    [branch] if (cellVectors != 0u) s = tV[a] * float(scale);                             // or the cell's own, in cells: a field drawn at the cells' size
+    else {
+        [loop] for (uint y = 0; y < scale; ++y) [loop] for (uint x = 0; x < scale; ++x) s += tV[min(uint2(a) * scale + uint2(x, y), fsize - 1)];
+        s /= float(scale * scale);
+    }
+    return s;
 }
 
 // tA's SDR view, for tAv or tCv
