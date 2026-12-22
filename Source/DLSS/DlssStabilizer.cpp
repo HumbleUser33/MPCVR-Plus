@@ -97,7 +97,7 @@ bool CDlssStabilizer::Matches(UINT width, UINT height, bool bMotionOnly, const F
 		&& m_FlowSettings == flow && m_pPSStabilize;
 }
 
-HRESULT CDlssStabilizer::CreateSteadyingResources(ID3D11Device* pDevice, UINT width, UINT height)
+HRESULT CDlssStabilizer::CreateSteadyingResources(ID3D11Device* pDevice, UINT width, UINT height, bool bPicture)
 {
 	LPVOID data = nullptr;
 	DWORD size = 0;
@@ -113,10 +113,10 @@ HRESULT CDlssStabilizer::CreateSteadyingResources(ID3D11Device* pDevice, UINT wi
 	for (int i = 0; i < 2 && SUCCEEDED(hr); i++) {
 		hr = CPassTarget::Create(pDevice, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT, m_History[i]);
 	}
-	if (SUCCEEDED(hr)) {
+	if (SUCCEEDED(hr) && bPicture) {
 		hr = m_TexResult.CheckCreate(pDevice, DXGI_FORMAT_R16G16B16A16_FLOAT, width, height, Tex2D_DefaultShaderRTarget);
 	}
-	if (SUCCEEDED(hr)) {
+	if (SUCCEEDED(hr) && bPicture) {
 		hr = pDevice->CreateRenderTargetView(m_TexResult.pTexture, nullptr, &m_pResultTarget);
 	}
 	return hr;
@@ -162,7 +162,7 @@ HRESULT CDlssStabilizer::Create(ID3D11Device* pDevice, ID3D11DeviceContext* pCon
 	}
 	if (SUCCEEDED(hr)) {
 		// The stabilizing pass is made motion only too: Matches has always asked for it.
-		hr = bMotionOnly ? S_OK : CreateSteadyingResources(pDevice, width, height);
+		hr = bMotionOnly ? S_OK : CreateSteadyingResources(pDevice, width, height, true);
 		if (SUCCEEDED(hr) && bMotionOnly) {
 			LPVOID data = nullptr;
 			DWORD size = 0;
@@ -203,10 +203,10 @@ HRESULT CDlssStabilizer::Create(ID3D11Device* pDevice, ID3D11DeviceContext* pCon
 
 HRESULT CDlssStabilizer::CreateSteadying(ID3D11Device* pDevice, UINT width, UINT height,
 	ID3D11InputLayout* pInputLayout, ID3D11VertexShader* pVertexShader,
-	ID3D11SamplerState* pSamplerPoint, ID3D11SamplerState* pSamplerLinear)
+	ID3D11SamplerState* pSamplerPoint, ID3D11SamplerState* pSamplerLinear, bool bPicture)
 {
 	CheckPointer(pDevice, E_POINTER);
-	if (MatchesSteadying(width, height)) {
+	if (MatchesSteadying(width, height, bPicture)) {
 		return S_OK;
 	}
 	if (width == m_failedWidth && height == m_failedHeight) {
@@ -216,7 +216,7 @@ HRESULT CDlssStabilizer::CreateSteadying(ID3D11Device* pDevice, UINT width, UINT
 	if (width < 16 || height < 16) {
 		return E_INVALIDARG;
 	}
-	const HRESULT hr = CreateSteadyingResources(pDevice, width, height);
+	const HRESULT hr = CreateSteadyingResources(pDevice, width, height, bPicture);
 	if (FAILED(hr)) {
 		DLog(L"CDlssStabilizer::CreateSteadying() : {}x{} failed with error {}", width, height, HR2Str(hr));
 		Release();

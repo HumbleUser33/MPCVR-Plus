@@ -66,6 +66,7 @@ fxc /nologo /O2 /T ps_4_0 /Fo ps_dlss_compose_aby.cso "%SH%\ps_dlss_compose.hlsl
 fxc /nologo /O2 /T ps_4_0 /Fo ps_dlss_compose_guided.cso "%SH%\ps_dlss_compose.hlsl" /DPASS=6 >NUL || EXIT /B 1
 fxc /nologo /O2 /T ps_4_0 /Fo ps_dlss_compose_reducex.cso "%SH%\ps_dlss_compose.hlsl" /DPASS=7 >NUL || EXIT /B 1
 fxc /nologo /O2 /T ps_4_0 /Fo ps_dlss_compose_reducey.cso "%SH%\ps_dlss_compose.hlsl" /DPASS=8 >NUL || EXIT /B 1
+fxc /nologo /O2 /T ps_4_0 /Fo ps_dlss_compose_effect.cso "%SH%\ps_dlss_compose.hlsl" /DPASS=9 >NUL || EXIT /B 1
 REM The cadence slips: their scene cut frame, and EchoStorm's motion and synthesis.
 fxc /nologo /O2 /T cs_5_0 /Fo cs_scene_cut_luma.cso "%SH%\cs_scene_cut_luma.hlsl" >NUL || EXIT /B 1
 FOR %%p IN (0 1 2 3 4 5) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_flow%%p.cso "%SH%\cs_echo_flow.hlsl" /DPASS=%%p >NUL || EXIT /B 1

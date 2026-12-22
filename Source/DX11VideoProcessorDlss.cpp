@@ -182,10 +182,12 @@ HRESULT CDX11VideoProcessor::DlssNRPass(Tex2D_t* pInputTexture, const CRect& rSr
 	// against the same history again.
 	bool bStabilize = false;
 	if (m_iDlssNRStabilizer > 0) {
-		if (!m_DlssStabilizer.MatchesSteadying(w, h)) {
+		// At a working size below the picture's, the composition takes the steadied change by
+		// itself, and the stabilizer makes no picture.
+		if (!m_DlssStabilizer.MatchesSteadying(w, h, !bReduce)) {
 			const bool bWasCreated = m_DlssStabilizer.IsCreated();
 			const HRESULT hrStab = m_DlssStabilizer.CreateSteadying(m_pDevice, w, h,
-				m_pVSimpleInputLayout, m_pVS_Simple, m_pSamplerPoint, m_pSamplerLinear);
+				m_pVSimpleInputLayout, m_pVS_Simple, m_pSamplerPoint, m_pSamplerLinear, !bReduce);
 			if (SUCCEEDED(hrStab)) {
 				m_bDlssNewPicture = true; // a new stabilizer has to see this picture
 			}
@@ -307,8 +309,11 @@ HRESULT CDX11VideoProcessor::DlssNRPass(Tex2D_t* pInputTexture, const CRect& rSr
 	// its own size: it keeps its own detail and grain (tools/dlssnr_probe --tnrscale).
 	if (bReduce) {
 		m_DlssStageTimes.Begin(m_pDeviceContext, CGpuStageTimes::NRCompose);
-		m_DlssCompose.Compose(m_pDeviceContext, pPicture->pShaderResource, m_TexDlssIn.pShaderResource,
-			(*ppResult)->pShaderResource);
+		if (bStabilize) {
+			m_DlssCompose.ComposeEffect(m_pDeviceContext, pPicture->pShaderResource, m_DlssStabilizer.GetEffect());
+		} else {
+			m_DlssCompose.Compose(m_pDeviceContext, pPicture->pShaderResource, m_TexDlssIn.pShaderResource, m_TexDlssOut.pShaderResource);
+		}
 		m_DlssStageTimes.End(m_pDeviceContext, CGpuStageTimes::NRCompose);
 		*ppResult = m_DlssCompose.GetResult();
 	}

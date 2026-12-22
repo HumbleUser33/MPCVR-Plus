@@ -148,8 +148,8 @@
 #define IDF_PS_11_CONVOL_SPLINE36_Y     1913
 #define IDF_PS_9_CONVOL_SPLINE36_X      1914
 #define IDF_PS_9_CONVOL_SPLINE36_Y      1915
-// PASS n of ps_dlss_compose.hlsl. The filter embeds 0, 7 and 8, the passes it runs;
-// tools/dlssnr_probe embeds every one, for the methods it measures them against.
+// PASS n of ps_dlss_compose.hlsl. The filter embeds 0, 7, 8 and 9 (1959, below), the passes it
+// runs; tools/dlssnr_probe embeds every one, for the methods it measures them against.
 #define IDF_PS_11_DLSS_COMPOSE_0        1916
 #define IDF_PS_11_DLSS_COMPOSE_1        1917
 #define IDF_PS_11_DLSS_COMPOSE_2        1918
@@ -199,6 +199,7 @@
 // RIFE's input and output on Direct3D 12 (Source/FrameGen/rife)
 #define IDF_CS_12_RIFE_PACK             1957
 #define IDF_CS_12_RIFE_UNPACK           1958
+#define IDF_PS_11_DLSS_COMPOSE_9        1959
 // EchoStorm's motion estimate and its FlowFix (Source/FrameGen/echo), numbered as the
 // frame generation branch numbers them
 #define IDF_CS_11_ECHO_LUMA             2100

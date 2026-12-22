@@ -32,17 +32,19 @@ struct NRScaleVariant {
 	CDlssCompose::Method method;
 	CDlssCompose::Tuning tuning;
 	const wchar_t* png;   // the 75 % crop saved under this name, or nullptr
+	bool effect;          // the change as the stabilizer holds it, the filter's way, or else out - in
 };
 
 static const NRScaleVariant s_NRScaleVariants[] = {
-	{ "output enlarged",    CDlssCompose::Method::Plain,      { 0.05f, 0.001f,  2 }, L"plain"      },
-	{ "difference",         CDlssCompose::Method::Difference, { 0.05f, 0.001f,  2 }, L"difference" },
-	{ "joint s0.02",        CDlssCompose::Method::Joint,      { 0.02f, 0.001f,  2 }, nullptr       },
-	{ "joint s0.05",        CDlssCompose::Method::Joint,      { 0.05f, 0.001f,  2 }, L"joint"      },
-	{ "joint s0.10",        CDlssCompose::Method::Joint,      { 0.10f, 0.001f,  2 }, nullptr       },
-	{ "guided r2 e1e-3",    CDlssCompose::Method::Guided,     { 0.05f, 0.001f,  2 }, L"guided"     },
-	{ "guided r2 e1e-4",    CDlssCompose::Method::Guided,     { 0.05f, 0.0001f, 2 }, nullptr       },
-	{ "guided r4 e1e-3",    CDlssCompose::Method::Guided,     { 0.05f, 0.001f,  4 }, nullptr       },
+	{ "output enlarged",    CDlssCompose::Method::Plain,      { 0.05f, 0.001f,  2 }, L"plain",      false },
+	{ "difference",         CDlssCompose::Method::Difference, { 0.05f, 0.001f,  2 }, L"difference", true  },
+	{ "difference, out-in", CDlssCompose::Method::Difference, { 0.05f, 0.001f,  2 }, nullptr,       false },
+	{ "joint s0.02",        CDlssCompose::Method::Joint,      { 0.02f, 0.001f,  2 }, nullptr,       false },
+	{ "joint s0.05",        CDlssCompose::Method::Joint,      { 0.05f, 0.001f,  2 }, L"joint",      false },
+	{ "joint s0.10",        CDlssCompose::Method::Joint,      { 0.10f, 0.001f,  2 }, nullptr,       false },
+	{ "guided r2 e1e-3",    CDlssCompose::Method::Guided,     { 0.05f, 0.001f,  2 }, L"guided",     false },
+	{ "guided r2 e1e-4",    CDlssCompose::Method::Guided,     { 0.05f, 0.0001f, 2 }, nullptr,       false },
+	{ "guided r4 e1e-3",    CDlssCompose::Method::Guided,     { 0.05f, 0.001f,  4 }, nullptr,       false },
 };
 
 struct NRScaleSequence {
@@ -464,8 +466,12 @@ static int RunNRScale(ID3D11Device* dev, ID3D11DeviceContext* ctx, CDlssNR& dlss
 								continue;
 							}
 							CDlssCompose& c = compose[(int)v.method];
-							c.Compose(ctx, texFull.pShaderResource, texIn.pShaderResource,
-							          stabilizer.GetResult()->pShaderResource, v.tuning);
+							if (v.effect) {
+								c.ComposeEffect(ctx, texFull.pShaderResource, stabilizer.GetEffect());
+							} else {
+								c.Compose(ctx, texFull.pShaderResource, texIn.pShaderResource,
+								          stabilizer.GetResult()->pShaderResource, v.tuning);
+							}
 							ctx->CopyResource(stage, c.GetResult()->pTexture);
 							if (!ReadRgbaHalf(ctx, stage, W, H, out)) {
 								failed++;
@@ -543,8 +549,7 @@ static int RunNRScale(ID3D11Device* dev, ID3D11DeviceContext* ctx, CDlssNR& dlss
 							continue;
 						}
 						if (reduce) {
-							compose[(int)CDlssCompose::Method::Difference].Compose(ctx, texFull.pShaderResource, texIn.pShaderResource,
-								stabilizer.GetResult()->pShaderResource);
+							compose[(int)CDlssCompose::Method::Difference].ComposeEffect(ctx, texFull.pShaderResource, stabilizer.GetEffect());
 						}
 						NRScaleFinish(dev, ctx);
 						QueryPerformanceCounter(&t1);
@@ -579,7 +584,11 @@ static int RunNRScale(ID3D11Device* dev, ID3D11DeviceContext* ctx, CDlssNR& dlss
 					if (reduce) {
 						for (int m = 1; m < 4; m++) {
 							composeMs[m] = GpuMs(dev, ctx, 16, [&] {
-								compose[m].Compose(ctx, texFull.pShaderResource, texIn.pShaderResource, stabilizer.GetResult()->pShaderResource);
+								if (m == (int)CDlssCompose::Method::Difference) {
+									compose[m].ComposeEffect(ctx, texFull.pShaderResource, stabilizer.GetEffect());
+								} else {
+									compose[m].Compose(ctx, texFull.pShaderResource, texIn.pShaderResource, stabilizer.GetResult()->pShaderResource);
+								}
 							});
 						}
 					}
