@@ -71,7 +71,8 @@ HRESULT GetShaderConvertColor(
 	const int convertType,
 	const bool blendDeinterlace,
 	const bool bSdrToneMapping,
-	ID3DBlob** ppCode);
+	ID3DBlob** ppCode,
+	const bool bShaderModel5 = false);   // the chroma's polar kernels gather their texels
 
 // A compute shader that rebuilds the chroma the same way and writes the picture as
 // packed 4:4:4 -- AYUV for an 8-bit source, Y410 above -- so that the D3D11 video
@@ -85,7 +86,8 @@ HRESULT GetShaderConvertTo444(
 	const DXVA2_ExtendedFormat exFmt,
 	const int chromaScaling,
 	const DXGI_FORMAT packedFormat,
-	ID3DBlob** ppCode);
+	ID3DBlob** ppCode,
+	UINT* pGroupSide = nullptr);   // the pixels a thread group makes each way; without it, always 8
 
 // The way back: the R'G'B' picture a DLSS pass leaves, written as the Y'CbCr the D3D11
 // video processor takes, so that the processor can enlarge it after the pass. Nothing

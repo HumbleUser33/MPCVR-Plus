@@ -4443,13 +4443,14 @@ HRESULT CDX11VideoProcessor::UpdateConvertColorShader()
 	// The prescaler where it runs, Catmull-Rom in its place elsewhere.
 	UpdateMpvChroma();
 	const int chromaScaling = ChromaScalingForShader();
+	const bool bShaderModel5 = m_pDevice->GetFeatureLevel() >= D3D_FEATURE_LEVEL_11_0;
 
 	HRESULT hr = GetShaderConvertColor(true,
 		m_srcWidth,
 		m_TexSrcVideo.desc.Width, m_TexSrcVideo.desc.Height,
 		m_srcRect, m_srcParams, m_srcExFmt, pDOVIMetadata,
 		chromaScaling, convertType, false, m_bSdrToneMapping,
-		&pShaderCode);
+		&pShaderCode, bShaderModel5);
 	if (S_OK == hr) {
 		hr = m_pDevice->CreatePixelShader(pShaderCode->GetBufferPointer(), pShaderCode->GetBufferSize(), nullptr, &m_pPSConvertColor);
 		pShaderCode->Release();
@@ -4461,7 +4462,7 @@ HRESULT CDX11VideoProcessor::UpdateConvertColorShader()
 			m_TexSrcVideo.desc.Width, m_TexSrcVideo.desc.Height,
 			m_srcRect, m_srcParams, m_srcExFmt, pDOVIMetadata,
 			chromaScaling, convertType, true, m_bSdrToneMapping,
-			&pShaderCode);
+			&pShaderCode, bShaderModel5);
 		if (S_OK == hr) {
 			hr = m_pDevice->CreatePixelShader(pShaderCode->GetBufferPointer(), pShaderCode->GetBufferSize(), nullptr, &m_pPSConvertColorDeint);
 			pShaderCode->Release();

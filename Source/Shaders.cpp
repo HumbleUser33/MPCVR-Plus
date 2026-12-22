@@ -248,14 +248,27 @@ static double EwaWeight(const EwaKernel& k, const double d)
 // and 0.36 ms now (RenderDoc). A weight a parity does not use is a zero there, and the
 // sums run in the same order as before; the GPU's compiler still arranges them its own
 // way, and the 8-bit picture differs in 15 of its 8.3 million values, by one level.
-static void AppendJincChroma420(const UINT chromaSubsampling, const EwaKernel* pKernel, const char* sample,
-	const char* target, std::string& code)
+//
+// With shader model 5 the texels are gathered instead, four a fetch and Cb and Cr apart
+// (gatherU, gatherV: "texUV.GatherRed" and "texUV.GatherGreen", or each its plane's
+// GatherRed): the 41 texels of the default kernel lie in 14 2x2s, which makes 28 fetches of
+// 41 on two planes, and of 82 on three.
+struct PolarChroma {
+	static constexpr int kReach = 4;
+	static constexpr int kSide = 2 * kReach + 1;
+	// [parity: x + 2y][row][column], normalized.
+	double weights[4][kSide][kSide] = {};
+	double arWeights[4][kSide][kSide] = {};
+	double antiring = 0;      // 0: none
+};
+
+static PolarChroma PolarChromaWeights(const UINT chromaSubsampling, const EwaKernel* pKernel)
 {
+	PolarChroma polar;
 	// Where the chroma sample sits, in chroma texels, from the centred position.
 	const double sx = (chromaSubsampling == DXVA2_VideoChromaSubsampling_MPEG1) ? 0.0 : 0.25;
 	const double sy = (chromaSubsampling == DXVA2_VideoChromaSubsampling_Cosited) ? 0.25 : 0.0;
-	constexpr int kReach = 4;
-	constexpr int kSide = 2 * kReach + 1;
+	constexpr int kReach = PolarChroma::kReach;
 	const EwaKernel* pHook = ChromaEwaKernel();
 	const EwaKernel* pEwa = pHook ? pHook : pKernel;
 	const auto weightAt = [pEwa](const double d) { return pEwa ? EwaWeight(*pEwa, d) : JincWindowed(d); };
@@ -270,12 +283,11 @@ static void AppendJincChroma420(const UINT chromaSubsampling, const EwaKernel* p
 		}
 	}
 
-	// [parity: x + 2y][row][column], normalized.
-	double weights[4][kSide][kSide] = {};
-	double arWeights[4][kSide][kSide] = {};
+	polar.antiring = arRadius > 0.0 ? pEwa->antiring : 0.0;
+
 	for (int py = 0; py < 2; py++) {
 		for (int px = 0; px < 2; px++) {
-			auto& w = weights[px + 2 * py];
+			auto& w = polar.weights[px + 2 * py];
 			double total = 0;
 			for (int j = -kReach; j <= kReach; j++) {
 				for (int i = -kReach; i <= kReach; i++) {
@@ -290,7 +302,7 @@ static void AppendJincChroma420(const UINT chromaSubsampling, const EwaKernel* p
 					// read ewa_ar, which only an anti-ringing kernel declares, and the pass
 					// did not compile -- for Jinc, EWA Lanczos Sharp and EWA Ginseng on
 					// every source sited so, which UHD and HDR10 ones are.
-					arWeights[px + 2 * py][j + kReach][i + kReach] = (arRadius > 0.0 && d <= arRadius) ? std::max(weight, 0.0) : 0.0;
+					polar.arWeights[px + 2 * py][j + kReach][i + kReach] = (arRadius > 0.0 && d <= arRadius) ? std::max(weight, 0.0) : 0.0;
 					total += weight;
 				}
 			}
@@ -301,24 +313,114 @@ static void AppendJincChroma420(const UINT chromaSubsampling, const EwaKernel* p
 			}
 		}
 	}
+	return polar;
+}
+
+// The same disc by 2x2s of texels, for Gather, which reads four in one fetch: the weights a
+// parity, in the order Gather gives the texels, x (0,1), y (1,1), z (1,0), w (0,0).
+struct PolarQuad {
+	int i, j;
+	double w[4][4], a[4][4];
+	bool bAr;
+};
+
+static std::vector<PolarQuad> PolarQuads(const PolarChroma& polar)
+{
+	static constexpr int kAt[4][2] = { { 0, 1 }, { 1, 1 }, { 1, 0 }, { 0, 0 } };
+	std::vector<PolarQuad> best;
+	for (int start = 0; start < 4; start++) {   // of the four ways to lay the 2x2s, the one with the fewest
+		std::vector<PolarQuad> quads;
+		for (int j = -PolarChroma::kReach - (start >> 1); j <= PolarChroma::kReach; j += 2) {
+			for (int i = -PolarChroma::kReach - (start & 1); i <= PolarChroma::kReach; i += 2) {
+				PolarQuad q = {};
+				q.i = i;
+				q.j = j;
+				bool bUsed = false;
+				for (int p = 0; p < 4; p++) {
+					for (int k = 0; k < 4; k++) {
+						const int x = i + kAt[k][0] + PolarChroma::kReach, y = j + kAt[k][1] + PolarChroma::kReach;
+						if (x >= 0 && x < PolarChroma::kSide && y >= 0 && y < PolarChroma::kSide) {
+							q.w[p][k] = polar.weights[p][y][x];
+							q.a[p][k] = polar.arWeights[p][y][x];
+							bUsed = bUsed || q.w[p][k] != 0.0;
+							q.bAr = q.bAr || q.a[p][k] != 0.0;
+						}
+					}
+				}
+				if (bUsed) {
+					quads.push_back(q);
+				}
+			}
+		}
+		if (best.empty() || quads.size() < best.size()) {
+			best = std::move(quads);
+		}
+	}
+	return best;
+}
+
+static std::string QuadMatrix(const double (&m)[4][4])
+{
+	std::string s = "float4x4(";
+	for (int p = 0; p < 4; p++) {
+		for (int k = 0; k < 4; k++) {
+			s += std::format("{}{:.8f}", p + k ? ", " : "", m[p][k]);
+		}
+	}
+	return s + ")";
+}
+
+// What AppendJincChroma420 needs before main when it gathers: libplacebo's soft minimum and
+// maximum on four texels at once. No .w in what is generated: w is the picture's width here.
+const char code_EwaRange[] =
+	"float4 ewa_pow32(float4 x) { x *= x; x *= x; x *= x; x *= x; return x * x; }\n"
+	"void ewa_range(float4 a, float4 s, inout float2 ar, inout float2 total)\n"
+	"{\n"
+	"const float4 lo = a * ewa_pow32(1.1 - s), hi = a * ewa_pow32(s + 0.1);\n"
+	"ar += float2(dot(lo, 1.0 - s), dot(hi, s));\n"
+	"total += float2(dot(lo, 1.0), dot(hi, 1.0));\n"
+	"}\n";
+
+static void AppendJincChroma420(const UINT chromaSubsampling, const EwaKernel* pKernel, const char* sample,
+	const char* target, const char* gatherU, const char* gatherV, std::string& code)
+{
+	const PolarChroma polar = PolarChromaWeights(chromaSubsampling, pKernel);
+	constexpr int kReach = PolarChroma::kReach;
 
 	code.append(
 		"uint2 jinc_parity = uint2(input.Tex * wh) & 1u;\n"
 		"const float4 jinc_pick = float4(jinc_parity.x == 0u && jinc_parity.y == 0u, jinc_parity.x == 1u && jinc_parity.y == 0u,\n"
 		"                                jinc_parity.x == 0u && jinc_parity.y == 1u, jinc_parity.x == 1u && jinc_parity.y == 1u);\n");
 	code += std::format("{} = 0;\n", target);
-	const bool bAntiring = arRadius > 0.0;
+	const bool bAntiring = polar.antiring > 0.0;
 	if (bAntiring) {
 		code.append("float4 ewa_ar = 0, ewa_wwsum = 0;\n");
 	}
-	for (int j = -kReach; j <= kReach; j++) {
+	if (gatherU) {
+		// The corner the chroma texel shares with the one below it on the right: half a texel from
+		// where any other four would be read, so that no rounding can move it.
+		code.append(
+			"const float2 jinc_corner = (float2(uint2(input.Tex * wh) >> 1u) + 1.0) * dxdy2;\n"
+			"float4 jinc_w, jinc_u, jinc_v;\n");
+		for (const PolarQuad& q : PolarQuads(polar)) {
+			code += std::format("jinc_u = {0}(samp, jinc_corner, int2({2}, {3})); jinc_v = {1}(samp, jinc_corner, int2({2}, {3}));\n",
+				gatherU, gatherV, q.i, q.j);
+			code += std::format("jinc_w = mul(jinc_pick, {});\n", QuadMatrix(q.w));
+			code += std::format("{} += float2(dot(jinc_w, jinc_u), dot(jinc_w, jinc_v));\n", target);
+			if (bAntiring && q.bAr) {
+				code += std::format("jinc_w = mul(jinc_pick, {});\n", QuadMatrix(q.a));
+				code.append("ewa_range(jinc_w, jinc_u, ewa_ar.xy, ewa_wwsum.xy); ewa_range(jinc_w, jinc_v, ewa_ar.zw, ewa_wwsum.zw);\n");
+			}
+		}
+	}
+	for (int j = -kReach; j <= kReach && !gatherU; j++) {
 		for (int i = -kReach; i <= kReach; i++) {
 			const double* w[4] = {};
 			const double* a[4] = {};
 			bool bUsed = false, bAr = false;
 			for (int p = 0; p < 4; p++) {
-				w[p] = &weights[p][j + kReach][i + kReach];
-				a[p] = &arWeights[p][j + kReach][i + kReach];
+				w[p] = &polar.weights[p][j + kReach][i + kReach];
+				a[p] = &polar.arWeights[p][j + kReach][i + kReach];
 				bUsed = bUsed || *w[p] != 0.0;
 				bAr = bAr || *a[p] != 0.0;
 			}
@@ -352,7 +454,7 @@ static void AppendJincChroma420(const UINT chromaSubsampling, const EwaKernel* p
 			"const float2 ewa_lo = 1.0 - ewa_e.xz, ewa_hi = ewa_e.yw;\n"
 			"float2 ewa_c = clamp({0}, ewa_lo, ewa_hi);\n"
 			"ewa_c = ewa_lo > ewa_hi ? 0.5 * (ewa_lo + ewa_hi) : ewa_c;\n"
-			"{0} = lerp({0}, ewa_c, {1:.3f});\n}}\n", target, pEwa->antiring);
+			"{0} = lerp({0}, ewa_c, {1:.3f});\n}}\n", target, polar.antiring);
 	}
 }
 
@@ -363,6 +465,7 @@ void ShaderGetPixels(
 	int chromaScaling,
 	const bool blendDeinterlace,
 	const DXGI_FORMAT packedFormat,   // DXGI_FORMAT_UNKNOWN: a pixel shader, as usual
+	const bool bGather,               // the code is compiled for shader model 5
 	std::string& code)
 {
 	int planes = 1;
@@ -470,6 +573,9 @@ void ShaderGetPixels(
 				"float4 Pos : SV_POSITION;"
 				"float2 Tex : TEXCOORD;"
 			"};\n");
+		if (bJinc && bGather) {
+			code.append(code_EwaRange);
+		}
 
 		if (packedFormat != DXGI_FORMAT_UNKNOWN) {
 			// One thread per pixel of the picture the video processor will read; the
@@ -562,7 +668,8 @@ void ShaderGetPixels(
 				code.append(code_Bicubic_UV);
 			}
 			else if (bJinc) {
-				AppendJincChroma420(chromaSubsampling, pChromaKernel, "texUV.Sample(samp, input.Tex, int2({}, {})).rg", "colorUV", code);
+				AppendJincChroma420(chromaSubsampling, pChromaKernel, "texUV.Sample(samp, input.Tex, int2({}, {})).rg", "colorUV",
+					bGather ? "texUV.GatherRed" : nullptr, "texUV.GatherGreen", code);
 			}
 			else if (chromaScaling == CHROMA_CatmullRom && fmtParams.Subsampling == 422) {
 				code.append(
@@ -616,7 +723,7 @@ void ShaderGetPixels(
 			else if (bJinc) {
 				AppendJincChroma420(chromaSubsampling, pChromaKernel,
 					"float2(texU.Sample(samp, input.Tex, int2({0}, {1})).r, texV.Sample(samp, input.Tex, int2({0}, {1})).r)",
-					"colorUV", code);
+					"colorUV", bGather ? "texU.GatherRed" : nullptr, "texV.GatherRed", code);
 			}
 			else if (chromaScaling == CHROMA_CatmullRom && fmtParams.Subsampling == 422) {
 				code.append(
@@ -925,7 +1032,8 @@ HRESULT GetShaderConvertColor(
 	const int convertType,
 	const bool blendDeinterlace,
 	const bool bSdrToneMapping,
-	ID3DBlob** ppCode)
+	ID3DBlob** ppCode,
+	const bool bShaderModel5)
 {
 	DLog(L"GetShaderConvertColor() started for {} {}x{} extfmt:{:#010x} chroma:{}", fmtParams.str, texW, texH, exFmt.value, chromaScaling);
 
@@ -1138,7 +1246,7 @@ HRESULT GetShaderConvertColor(
 		}
 	}
 
-	ShaderGetPixels(bDX11, fmtParams, exFmt.VideoChromaSubsampling, chromaScaling, blendDeinterlace, DXGI_FORMAT_UNKNOWN, code);
+	ShaderGetPixels(bDX11, fmtParams, exFmt.VideoChromaSubsampling, chromaScaling, blendDeinterlace, DXGI_FORMAT_UNKNOWN, bShaderModel5, code);
 
 	if (pDoviMetadata) {
 		if (has_mmr) {
@@ -1258,7 +1366,7 @@ HRESULT GetShaderConvertColor(
 
 	code.append("return color;\n}");
 
-	LPCSTR target = bDX11 ? "ps_4_0" : "ps_3_0";
+	LPCSTR target = bDX11 ? (bShaderModel5 ? "ps_5_0" : "ps_4_0") : "ps_3_0";
 
 	return CompileShader(code, nullptr, target, ppCode);
 }
@@ -1270,7 +1378,8 @@ HRESULT GetShaderConvertTo444(
 	const DXVA2_ExtendedFormat exFmt,
 	const int chromaScaling,
 	const DXGI_FORMAT packedFormat,
-	ID3DBlob** ppCode)
+	ID3DBlob** ppCode,
+	UINT* pGroupSide)
 {
 	DLog(L"GetShaderConvertTo444() started for {} {}x{} to {} chroma:{}", fmtParams.str, texW, texH,
 		DXGIFormatToString(packedFormat), chromaScaling);
@@ -1287,9 +1396,6 @@ HRESULT GetShaderConvertTo444(
 	code += std::format("#define dy (1.0/{})\n", texH);
 	code += std::format("static const float2 wh = {{{}, {}}};\n", fix422 ? width : texW, texH);
 	code += std::format("static const float2 dxdy2 = {{2.0/{}, 2.0/{}}};\n", texW, texH);
-
-	ShaderGetPixels(true, fmtParams, exFmt.VideoChromaSubsampling, chromaScaling, false, packedFormat, code);
-	SampleAtTopLevel(code);
 
 	// color now holds Y, Cb and Cr as the source stores them, 0 to 1 of its own scale.
 	// The video processor reads the studio range as 16/255 to 235/255 of the full
@@ -1309,15 +1415,64 @@ HRESULT GetShaderConvertTo444(
 	const bool fullrange = (exFmt.NominalRange == DXVA2_NominalRange_0_255);
 	const double scale = fullrange ? maxCode : maxCode * (235.0 - 16.0) / 255.0 / (srcWhite - srcBlack);
 
-	code += std::format("const uint3 q = (uint3)clamp(round(color.rgb * {}), 0, {});\n", scale, maxCode);
-	if (packedFormat == DXGI_FORMAT_AYUV) {
-		// V, U, Y, A through an R8G8B8A8 view, so V is the low byte.
-		code.append("packed[threadId.xy] = q.z | (q.y << 8) | (q.x << 16) | (255u << 24);\n");
-	} else {
-		// Y410: U, Y, V, A through an R10G10B10A2 view.
-		code.append("packed[threadId.xy] = q.y | (q.x << 10) | (q.z << 20) | (3u << 30);\n");
+	// V, U, Y, A through an R8G8B8A8 view, so V is the low byte; or Y410: U, Y, V, A through
+	// an R10G10B10A2 one.
+	const std::string toCode = std::format("(uint3)clamp(round(color.rgb * {}), 0, {})", scale, maxCode);
+	const char* pack = (packedFormat == DXGI_FORMAT_AYUV)
+		? "q.z | (q.y << 8) | (q.x << 16) | (255u << 24)"
+		: "q.y | (q.x << 10) | (q.z << 20) | (3u << 30)";
+
+	// A polar kernel on 4:2:0 planes has the four pixels round a chroma sample read the same
+	// texels, so one thread makes the four of them: 29 fetches for four pixels where each took
+	// 42 of its own. A kernel with the anti-ringing keeps a thread a pixel, its range being
+	// each pixel's.
+	const bool bPlanes = fmtParams.pDX11Planes && fmtParams.pDX11Planes->FmtPlane2;
+	if (pGroupSide && IsPolarChroma(chromaScaling) && fmtParams.Subsampling == 420 && bPlanes) {
+		const PolarChroma polar = PolarChromaWeights(exFmt.VideoChromaSubsampling, ChromaListKernel(chromaScaling));
+		if (polar.antiring <= 0.0) {
+			const bool bThree = fmtParams.pDX11Planes->FmtPlane3 != DXGI_FORMAT_UNKNOWN;
+			const bool bVFirst = fmtParams.cformat == CF_YV12;
+			code.append("Texture2D texY : register(t0);\n");
+			if (bThree) {
+				code += std::format("Texture2D texU : register(t{});\nTexture2D texV : register(t{});\n", bVFirst ? 2 : 1, bVFirst ? 1 : 2);
+			} else {
+				code.append("Texture2D texUV : register(t1);\n");
+			}
+			code.append("SamplerState samp : register(s0);\nRWTexture2D<uint> packed : register(u0);\n");
+			code += std::format("void Put(uint2 at, float3 color)\n{{\nconst uint3 q = {};\npacked[at] = {};\n}}\n", toCode, pack);
+			code.append(
+				"[numthreads(8, 8, 1)]\nvoid main(uint3 threadId : SV_DispatchThreadID)\n{\n"
+				"uint packedW, packedH;\n"
+				"packed.GetDimensions(packedW, packedH);\n"
+				"const uint2 at = threadId.xy * 2;\n"
+				"if (at.x >= packedW || at.y >= packedH) {\nreturn;\n}\n"
+				"const float2 corner = (float2(threadId.xy) + 1.0) * dxdy2;\n"
+				"float4 u = 0, v = 0, cu, cv;\n"      // the four pixels, in the order of the parity: x + 2y
+				"float4x4 m;\n");
+			for (const PolarQuad& q : PolarQuads(polar)) {
+				code += std::format("cu = {0}(samp, corner, int2({2}, {3})); cv = {1}(samp, corner, int2({2}, {3}));\n",
+					bThree ? "texU.GatherRed" : "texUV.GatherRed", bThree ? "texV.GatherRed" : "texUV.GatherGreen", q.i, q.j);
+				code += std::format("m = {};\nu += mul(m, cu); v += mul(m, cv);\n", QuadMatrix(q.w));
+			}
+			code.append(
+				"const float4 y = texY.GatherRed(samp, (float2(at) + 1.0) * float2(dx, dy));\n"
+				"Put(at,               float3(y.a, u.r, v.r));\n"
+				"Put(at + uint2(1, 0), float3(y.b, u.g, v.g));\n"
+				"Put(at + uint2(0, 1), float3(y.r, u.b, v.b));\n"
+				"Put(at + uint2(1, 1), float3(y.g, u.a, v.a));\n}\n");
+			if (pGroupSide) {
+				*pGroupSide = 16;
+			}
+			return CompileShader(code, nullptr, "cs_5_0", ppCode);
+		}
 	}
-	code.append("}\n");
+	if (pGroupSide) {
+		*pGroupSide = 8;
+	}
+
+	ShaderGetPixels(true, fmtParams, exFmt.VideoChromaSubsampling, chromaScaling, false, packedFormat, true, code);
+	SampleAtTopLevel(code);
+	code += std::format("const uint3 q = {};\npacked[threadId.xy] = {};\n}}\n", toCode, pack);
 
 	return CompileShader(code, nullptr, "cs_5_0", ppCode);
 }

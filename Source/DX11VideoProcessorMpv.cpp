@@ -362,7 +362,7 @@ HRESULT CDX11VideoProcessor::UpdateConvertTo444Shader()
 
 	ID3DBlob* pShaderCode = nullptr;
 	HRESULT hr = GetShaderConvertTo444(m_srcWidth, m_TexSrcVideo.desc.Width, m_TexSrcVideo.desc.Height,
-		m_srcParams, m_srcExFmt, chromaScaling, m_VPInputFmt, &pShaderCode);
+		m_srcParams, m_srcExFmt, chromaScaling, m_VPInputFmt, &pShaderCode, &m_convertTo444Group);
 	if (S_OK == hr) {
 		hr = m_pDevice->CreateComputeShader(pShaderCode->GetBufferPointer(), pShaderCode->GetBufferSize(), nullptr, &m_pCSConvertTo444);
 		pShaderCode->Release();
@@ -372,7 +372,7 @@ HRESULT CDX11VideoProcessor::UpdateConvertTo444Shader()
 	return hr;
 }
 
-// One thread per pixel, from the planes to the processor's own texture.
+// From the planes to the processor's own texture.
 void CDX11VideoProcessor::ConvertTo444Pass(ID3D11UnorderedAccessView* pUav)
 {
 	if (!m_pCSConvertTo444 || !pUav) {
@@ -405,7 +405,8 @@ void CDX11VideoProcessor::ConvertTo444Pass(ID3D11UnorderedAccessView* pUav)
 	m_pDeviceContext->CSSetShaderResources(0, 3, srvs);
 	m_pDeviceContext->CSSetSamplers(0, 2, samplers);
 	m_pDeviceContext->CSSetUnorderedAccessViews(0, 1, uavs, nullptr);
-	m_pDeviceContext->Dispatch((m_srcWidth + 7) / 8, (m_srcHeight + 7) / 8, 1);
+	m_pDeviceContext->Dispatch((m_srcWidth + m_convertTo444Group - 1) / m_convertTo444Group,
+		(m_srcHeight + m_convertTo444Group - 1) / m_convertTo444Group, 1);
 
 	ID3D11ShaderResourceView* none[3] = {};
 	ID3D11UnorderedAccessView* noUav[1] = {};
