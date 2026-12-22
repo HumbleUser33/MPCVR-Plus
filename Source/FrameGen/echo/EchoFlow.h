@@ -54,8 +54,6 @@ public:
 	// RG16F at the frames' size, pixels, current -> previous; zero after a Forget.
 	ID3D11Texture2D* Motion() const { return m_out.pTex; }
 	ID3D11ShaderResourceView* MotionView() const { return m_out.pSrv; }
-	// The estimate before FlowFix, at the analysis size: for the harness's port check.
-	ID3D11Texture2D* Estimate() const { return m_motion.pTex; }
 	const std::wstring& Status() const { return m_status; }
 	UINT AnalysisScale() const { return m_scale; }
 	UINT AnalysisWidth() const { return m_lw[0]; }

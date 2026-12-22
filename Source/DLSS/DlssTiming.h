@@ -331,7 +331,6 @@ public:
 	void Flush();   // the film goes on from somewhere else
 	// One of CadenceSlips. Kept across Reset and Flush.
 	void SetCadenceSlips(int mode);
-	int CadenceSlipsMode() const { return m_cadenceSlips; }
 	// What a made picture takes the GPU now, once the picture after it is drawn: where a 2
 	// of a 3:2 cadence leaves it too little time, a forced slip goes on a 3.
 	void SetMadeMs(double ms) { m_madeMs = ms; }

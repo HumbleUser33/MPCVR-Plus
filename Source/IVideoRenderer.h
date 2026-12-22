@@ -669,9 +669,9 @@ struct Settings_t {
 	}
 };
 
-// Every field of the DLSS 5 page, DLSS Super Resolution included, for the
-// property pages that must not overwrite each other: the main page takes these
-// from the renderer before applying.
+// Every field of what was the DLSS 5 page, DLSS Super Resolution included, for the
+// settings page's two Default buttons: the page's puts back everything but these, the
+// DLSS 5 NR tab's these alone.
 inline void CopyDlssSettings(Settings_t& dst, const Settings_t& src)
 {
 	dst.bDlssNR               = src.bDlssNR;

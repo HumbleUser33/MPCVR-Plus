@@ -193,7 +193,6 @@ public:
 	};
 	bool SetGuides(const Guides& g);   // false if a texture could not be shared
 	bool HasMotionVectors() const { return m_GuideMVec.p12 != nullptr; }
-	bool HasControlMask() const { return m_GuideMask.p12 != nullptr; }
 
 	bool IsInitialised() const { return m_bInitialised; }
 	bool IsFeatureReady() const { return m_pFeature != nullptr; }
@@ -206,7 +205,6 @@ public:
 	}
 
 	State            GetState() const { return m_State; }
-	NVSDK_NGX_Result GetLastResult() const { return m_LastResult; }
 	std::wstring     GetStatusLine() const;   // one line, for the property page
 	std::wstring     GetInfoBlock() const;    // multi-line, for the Information page
 	const std::wstring& GetDllPath() const { return m_DllPath; }

@@ -26,8 +26,9 @@
 //
 // The one settings page: a row of tabs across the top, the section's own child
 // dialog filling the page under them. It replaces upstream's Settings page and the fork's DLSS
-// page, and owns every field of Settings_t between them -- which is why neither
-// the cross-page timer dance nor CopyDlssSettings is needed here.
+// page, and owns every field of Settings_t between them, which is why there is no
+// cross-page timer dance here. CopyDlssSettings is what its two Default buttons share
+// the fields out by.
 //
 // Upstream's page (CVRMainPPage, IDD_MAINPROPPAGE) is left in the tree in upstream's
 // own text and offered by nobody: a merge from upstream then costs nothing, which is

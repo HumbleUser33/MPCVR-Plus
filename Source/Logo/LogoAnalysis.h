@@ -187,8 +187,6 @@ public:
 	bool Fit(const Options& o, Maps& out);
 	// How many pictures the last fit left out as showing no logo.
 	int Dropped() const { return m_dropped; }
-	// The logo's colour (luma) where it is over the picture, if it has one; 0 if not.
-	float Colour() const { return m_colour; }
 	// The picture's rows (columns) found blended with each bar at its edge, in luma pixels;
 	// and how much each of the first three of them follows the picture, side after side
 	// (top, bottom, left, right), -1 where there is no bar.
@@ -201,7 +199,7 @@ private:
 	int m_divW = 2, m_divH = 2;
 	std::vector<Crop> m_crops;
 	int m_dropped = 0;
-	float m_colour = 0;
+	float m_colour = 0;   // the logo's (luma) where it is over the picture, if it has one
 	Bars m_blend;
 	std::vector<float> m_follows;
 };

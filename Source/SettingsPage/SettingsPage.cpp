@@ -2105,7 +2105,7 @@ INT_PTR CVRSettingsPPage::OnSectionMessage(HWND hDlg, UINT uMsg, WPARAM wParam, 
 // ---------------------------------------------------------------- presets
 //
 // A preset is a whole Settings_t kept by the renderer under a key of its own. The
-// page only shows the eight rows and passes the buttons on: Save hands over what
+// page only shows the ten rows and passes the buttons on: Save hands over what
 // the page is showing, Load takes it back into the page and leaves Apply to the user,
 // so that nothing changes on screen before they have seen what they loaded.
 

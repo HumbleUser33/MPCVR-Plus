@@ -872,8 +872,8 @@ CMpcVideoRenderer::CMpcVideoRenderer(LPUNKNOWN pUnk, HRESULT* phr)
 //
 // A thread-local WH_KEYBOARD hook on the thread that owns the video window, so
 // it sees only that thread's input -- no system-wide hook. It swallows the one
-// key it is bound to and passes everything else through untouched, which
-// matters because the default (Home) is also a seek shortcut in most players.
+// key it is bound to, F12 unless another was chosen, and passes everything else
+// through untouched: the player keeps every other shortcut of its own.
 // ---------------------------------------------------------------------------
 
 LRESULT CALLBACK CMpcVideoRenderer::ToggleKeyProc(int code, WPARAM wParam, LPARAM lParam)
