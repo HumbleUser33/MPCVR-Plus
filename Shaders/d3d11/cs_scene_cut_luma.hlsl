@@ -7,11 +7,17 @@
 // any card, for the slips that wait for a cut: so that the thresholds chosen for the flow
 // frames hold here as well. An HDR10 picture is seen as EchoStorm's passes see it, in its
 // SDR view (echo_hdr.hlsli), where the flow frames of an SDR film would put it.
+//
+// It runs on every picture while it is watched for cuts, and at 2160p its box is 6 x 6. An
+// even box is made of 2 x 2s, and a sample at the corner four pixels share is their mean: a
+// quarter of the reads and, on an HDR picture, of the views, each then of four pixels' mean
+// where it was of each pixel. The detector only compares frames made the same way.
 
 #include "echo_hdr.hlsli"
 
 Texture2D<float4>          picture : register(t0);   // the video area as drawn
 RWTexture2D<unorm float>   frame   : register(u0);   // R8_UNORM
+SamplerState               average : register(s0);   // linear, clamped
 
 cbuffer CS_SCENE_CUT_LUMA : register(b0)
 {
@@ -39,11 +45,21 @@ void main(uint3 id : SV_DispatchThreadID)
 	const int n = f + 2 * r;
 	const int2 base = int2(id.xy) * f - r;
 	float3 c = 0;
-	[loop] for (int y = 0; y < n; y++) {
-		[loop] for (int x = 0; x < n; x++) {
-			c += ToSdr(picture.Load(int3(clamp(base + int2(x, y), int2(0, 0), last), 0)).rgb, encoding, white);
+	[branch] if ((n & 1) == 0) {
+		const float2 perPixel = 1.0 / float2(w, h);
+		[loop] for (int y = 0; y < n; y += 2) {
+			[loop] for (int x = 0; x < n; x += 2) {
+				c += ToSdr(picture.SampleLevel(average, float2(base + int2(x, y) + 1) * perPixel, 0).rgb, encoding, white);
+			}
 		}
+		c /= 0.25 * (float)(n * n);
+	} else {
+		[loop] for (int y1 = 0; y1 < n; y1++) {
+			[loop] for (int x1 = 0; x1 < n; x1++) {
+				c += ToSdr(picture.Load(int3(clamp(base + int2(x1, y1), int2(0, 0), last), 0)).rgb, encoding, white);
+			}
+		}
+		c /= (float)(n * n);
 	}
-	c /= (float)(n * n);
 	frame[id.xy] = dot(saturate(c), kLuma);
 }

@@ -71,7 +71,7 @@ private:
 
 	CComPtr<ID3D11ComputeShader> m_pCSLuma, m_pCSSums, m_pCSCut;
 	CComPtr<ID3D11Buffer> m_pLumaConstants, m_pCutConstants;
-	CComPtr<ID3D11SamplerState> m_pLinear;            // clamped
+	CComPtr<ID3D11SamplerState> m_pLinear;            // clamped: the frame's means, and the sums' gathers
 	CComPtr<ID3D11Buffer> m_pState;
 	CComPtr<ID3D11UnorderedAccessView> m_pStateUav;
 	CComPtr<ID3D11Texture2D> m_pGlobal;               // 1 x 1, zero: no global motion

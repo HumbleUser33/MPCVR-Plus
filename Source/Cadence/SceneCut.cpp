@@ -225,6 +225,7 @@ bool CSceneCut::Measure(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, ID
 		pContext->Unmap(m_pLumaConstants, 0);
 	}
 	pContext->CSSetShader(m_pCSLuma, nullptr, 0);
+	pContext->CSSetSamplers(0, 1, &m_pLinear.p);
 	pContext->CSSetConstantBuffers(0, 1, &m_pLumaConstants.p);
 	pContext->CSSetShaderResources(0, 1, &pPicture);
 	pContext->CSSetUnorderedAccessViews(0, 1, &m_frame[cur].pUav.p, nullptr);
@@ -243,7 +244,6 @@ bool CSceneCut::Measure(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, ID
 		ID3D11ShaderResourceView* sumViews[3] = { m_frame[cur].pSrv, m_frame[last].pSrv, m_pGlobalSrv };
 		ID3D11UnorderedAccessView* sumTargets[2] = { m_sums[0].pUav, m_sums[1].pUav };
 		pContext->CSSetShader(m_pCSSums, nullptr, 0);
-		pContext->CSSetSamplers(0, 1, &m_pLinear.p);
 		pContext->CSSetShaderResources(0, (UINT)std::size(sumViews), sumViews);
 		pContext->CSSetUnorderedAccessViews(0, (UINT)std::size(sumTargets), sumTargets, nullptr);
 		pContext->Dispatch((m_fw + 15) / 16, (m_fh + 15) / 16, 1);
