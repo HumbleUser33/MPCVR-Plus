@@ -57,11 +57,13 @@ It is published as **MPCVR-Plus**: `origin` is HumbleUser33/MPCVR-Plus, the bran
 
 - **One thing resizes the picture, and DLSS 5 NR is not it.** DLSS SR if it is ticked, the
   video processor if *Use the video processor for resizing* is, the shader lists otherwise.
-  DLSS 5 NR works at the source's size and leaves the resizing where it was: with the
-  processor resizing, the processor takes a second turn on what the network leaves
-  (`VPResizesFirst()`, `VPResizesAfterNR()`, `VPScalePass`). The driver's Super Resolution is
-  asked for on the turn that resizes and on no other. `Source/SettingsPage/Greying.h` is the
-  page's side of the same rule, and `playback_test --greying` fails when the two part.
+  DLSS 5 NR gives the picture back at the size it took it, whatever its *Working size*, and
+  leaves the resizing where it was. With the processor resizing, the processor takes a second
+  turn on what the network leaves, or its only turn before the network with *Apply after
+  upscaling* (`VPResizesFirst()`, `VPResizesAfterNR()`, `VPScalePass`). The driver's Super
+  Resolution is asked for on the turn that resizes and on no other.
+  `Source/SettingsPage/Greying.h` is the page's side of the same rule, and
+  `playback_test --greying` fails when the two part.
 
 - **A compute pass sets no render target.** If the caller has just drawn into a texture the
   pass reads, Direct3D drops that texture's shader resource view and the pass reads zeros
@@ -154,7 +156,7 @@ again after changing a source the other tools share.
 
 ### Running the battery
 
-- **It needs a display that is awake and nobody at the machine**, for about 40 minutes on an
+- **It needs a display that is awake and nobody at the machine**, for about 70 minutes on an
   RTX 4060. The playback steps present to the screen and watch the desktop. Once Windows has
   put the display to sleep its vertical blanks stop coming (`IDXGIOutput::WaitForVBlank`
   returns at once) and nothing those steps time means anything. Hold the display awake for
@@ -181,16 +183,18 @@ A copy of the working folder carries all of this; a clone carries none of it, an
   put in a release zip. The harness's DLSS suites need them.
 - `tools/dlssnr_probe/upscale_refs/`: the 4K film frames every picture-quality suite reads,
   and a film, `film.mkv`. Not ours to redistribute. `run_all.cmd` measures on `4K1.png` from there, and
-  plays the film for the two steps that need the hardware video processor on real pictures.
-  Those two also take LAV Filters from where an installed MPC-HC or MPC-BE keeps them
-  (`file_graph.inl`), read and never written.
+  plays the film for the `playback_test --file` steps, which need the hardware video processor
+  on real pictures. Those steps also take LAV Filters from where an installed MPC-HC or MPC-BE
+  keeps them (`file_graph.inl`), read and never written.
 - `tools/dlssnr_probe/upscalers/`: the mpv shaders the generator translates, with glslang and
   SPIRV-Cross in its `tools` folder.
 - `tools/TestBattery/`: short test films, one a format. The six HDR ones (01 to 06) are the
   masters the HDR curve's tune takes its targets from (`hdr_tune_targets.py`). Not ours to
   redistribute either.
-- `external/onnxruntime/` and `tools/dlssnr_probe/models/`: the harness's neural rows
-  (EfRLFN, measured and not integrated). The tools build without them, minus those rows.
+- `external/onnxruntime/` and `tools/dlssnr_probe/models/`: ONNX Runtime with DirectML, and the
+  models it runs. `tools\rife_folder.py` makes the RIFE zip's folder from them (`models/rife`),
+  and the harness its neural rows (EfRLFN, measured and not integrated). The tools build
+  without them, minus those rows.
 - `Optical_Flow_SDK_5.0.7/`: reference only. The two headers the filter compiles are in
   `Source/DLSS/NvOF`.
 - `_bin/`: every build product, the release zips and their changelogs.
@@ -237,14 +241,13 @@ it does not say:
   themselves when it changed. `MPCVR_DLSSNR_FAIL_AT=n` makes every n-th evaluation fail.
 - **Judge a heavy chain at the film's rate, in the television's own mode.** At 25 Hz a
   picture has to be ready 67 ms before its refresh, and one that takes most of a frame to
-  draw leaves no room: the same chain, 31 to 33 ms a picture, played at 25 pictures a second
-  with the screen left at 60 Hz and at 12.5 once the player had put it at 25 Hz, until the
-  schedule learnt to leave the next sample out undrawn instead of the picture it had drawn.
+  draw leaves no room: a chain of 31 to 33 ms a picture that plays in time with the screen at
+  60 Hz can fall behind at 25 Hz, so a run at 60 Hz does not clear it.
 - **A chain that waits for the GPU shows what the swap chain costs it.** With the two
   buffers upstream gives an SDR picture, every picture of a heavy chain waited for the next
-  refresh before it was drawn; the filter gives three. `MPCVR_SWAPCHAIN_BUFFERS=n` in the
-  player's environment forces the count, and the trace's first note says how many the swap
-  chain has and whether it is exclusive.
+  refresh before it was drawn; the filter gives three, and seven with the frame generation on.
+  `MPCVR_SWAPCHAIN_BUFFERS=n` in the player's environment forces the count, and the trace's
+  first note says how many the swap chain has and whether it is exclusive.
 - **A setting changes what is measured.** The bench takes the filter's settings from the
   registry, the maintainer's own: with *Swap effect: Discard* there is no flip model, DXGI
   gives no refresh times, and none of the scheduled presentation runs. Set what the test is
