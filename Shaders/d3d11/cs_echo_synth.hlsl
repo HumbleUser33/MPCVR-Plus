@@ -252,13 +252,22 @@ float Agree(int2 p, float2 u) {   // the moved pair's disagreement around a cell
     const int2 p = int2(id.xy);
     const float2 q = float2(p);
     const int2 a0 = int2(floor((q - 0.5 * float(int(scale) - 1)) / float(scale)));
-    const int n = scale == 1u ? 1 : 2;
+    const int n = scale == 1u ? 1 : 4;
     float2 F = float2(0, 0); float best = 1e30, doubt = 0;
-    [loop] for (int j = 0; j < n; ++j) [loop] for (int x = 0; x < n; ++x) {
-        const int2 a = clamp(a0 + int2(x, j), int2(0, 0), int2(size) - 1);
-        const float2 u = Unpack(bV1[Idx(a)]);
-        const float e = Lev(SmpA(q + t * u) - SmpC(q - (1.0 - t) * u));
-        if (e < best) { best = e; F = u; doubt = asfloat(bK1[Idx(a)]); }
+    uint tried[4] = { 0u, 0u, 0u, 0u };
+    [unroll] for (int x = 0; x < 4; ++x) {
+        if (x >= n) continue;
+        const uint a = Idx(clamp(a0 + int2(x & 1, x >> 1), int2(0, 0), int2(size) - 1));
+        const uint packed = bV1[a];
+        // a vector already tried, as where the picture stands still, disagrees as much as it did: the first keeps the place
+        bool again = false;
+        [unroll] for (int b = 0; b < x; ++b) again = again || tried[b] == packed;
+        tried[x] = packed;
+        [branch] if (!again) {
+            const float2 u = Unpack(packed);
+            const float e = Lev(SmpA(q + t * u) - SmpC(q - (1.0 - t) * u));
+            if (e < best) { best = e; F = u; doubt = asfloat(bK1[a]); }
+        }
     }
     // a dead zone: a vector of a fraction of a pixel is the estimate's noise on a picture that stands still (grain, shimmer), and moving by it only blurs; it fades in between 0.5 and 2 pixels
     F *= smoothstep(0.5, 2.0, length(F));
