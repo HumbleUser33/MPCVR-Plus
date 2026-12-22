@@ -99,12 +99,7 @@ bool CDlssStabilizer::Matches(UINT width, UINT height, bool bMotionOnly, const F
 
 HRESULT CDlssStabilizer::CreateSteadyingResources(ID3D11Device* pDevice, UINT width, UINT height, bool bPicture)
 {
-	LPVOID data = nullptr;
-	DWORD size = 0;
-	HRESULT hr = GetDataFromResource(data, size, IDF_PS_11_DLSS_STAB_STABILIZE);
-	if (SUCCEEDED(hr)) {
-		hr = pDevice->CreatePixelShader(data, size, nullptr, &m_pPSStabilize);
-	}
+	HRESULT hr = GpuPass::LoadShader(pDevice, IDF_PS_11_DLSS_STAB_STABILIZE, &m_pPSStabilize);
 	if (FAILED(hr)) {
 		DLog(L"CDlssStabilizer::Create() : shader {} failed with error {}", IDF_PS_11_DLSS_STAB_STABILIZE, HR2Str(hr));
 		return hr;
@@ -165,12 +160,7 @@ HRESULT CDlssStabilizer::Create(ID3D11Device* pDevice, ID3D11DeviceContext* pCon
 		// The stabilizing pass is made motion only too: Matches has always asked for it.
 		hr = bMotionOnly ? S_OK : CreateSteadyingResources(pDevice, width, height, true);
 		if (SUCCEEDED(hr) && bMotionOnly) {
-			LPVOID data = nullptr;
-			DWORD size = 0;
-			hr = GetDataFromResource(data, size, IDF_PS_11_DLSS_STAB_STABILIZE);
-			if (SUCCEEDED(hr)) {
-				hr = pDevice->CreatePixelShader(data, size, nullptr, &m_pPSStabilize);
-			}
+			hr = GpuPass::LoadShader(pDevice, IDF_PS_11_DLSS_STAB_STABILIZE, &m_pPSStabilize);
 		}
 	}
 	if (FAILED(hr)) {

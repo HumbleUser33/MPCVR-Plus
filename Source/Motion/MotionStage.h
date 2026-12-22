@@ -25,7 +25,7 @@
 #include <string>
 #include "DX11Helper.h"
 #include "DLSS/DlssOpticalFlow.h"
-#include "DLSS/DlssPass.h"
+#include "GpuPass.h"
 #include "Cadence/SceneCut.h"
 
 // CMotionStage
@@ -214,7 +214,7 @@ public:
 	// blocks to it in flow pixels, w the number of blocks; [1] x and y the zoom and rotation
 	// about the centre, flow pixels at half the frame's height, zero unless
 	// FlowSettings::globalModel (cs_dlss_global_refine.hlsl). Null otherwise.
-	ID3D11Texture2D* GetGlobalMotion() const { return m_pGlobalMotion; }
+	ID3D11Texture2D* GetGlobalMotion() const { return m_GlobalMotion.pTex; }
 	// With Work::bCut, what cs_dlss_scene_cut.hlsl said of the last new picture: R32F, [0]
 	// 1 on a cut, [1] the histogram distance, [2] the residual, [3] its ratio to the
 	// pictures before, [14] the median correlation, [15] the share of groups it is over.
@@ -268,20 +268,15 @@ private:
 	CComPtr<ID3D11PixelShader> m_pPSBlockMotion;
 	CComPtr<ID3D11PixelShader> m_pPSView;
 	CComPtr<ID3D11ComputeShader>       m_pCSGlobalMotion;
-	CComPtr<ID3D11Texture2D>           m_pGlobalMotion;       // RGBA32F 2x1, see GetGlobalMotion
-	CComPtr<ID3D11ShaderResourceView>  m_pGlobalMotionView;
-	CComPtr<ID3D11UnorderedAccessView> m_pGlobalMotionTarget;
+	CComputeTex                        m_GlobalMotion;        // RGBA32F 2x1, see GetGlobalMotion
 	CComPtr<ID3D11ComputeShader>       m_pCSRefineStep;       // FlowSettings::globalRefine: its two passes
 	CComPtr<ID3D11ComputeShader>       m_pCSRefineSolve;
 	CComPtr<ID3D11ComputeShader>       m_pCSRefineBlur;       // FlowSettings::globalBlur
-	CComPtr<ID3D11Texture2D>           m_pRefineFrame[3];     // R32F, flow size: the two frames blurred, by turns, and one direction of it
-	CComPtr<ID3D11ShaderResourceView>  m_pRefineFrameView[3];
-	CComPtr<ID3D11UnorderedAccessView> m_pRefineFrameTarget[3];
-	int      m_iBlurred = 0;                                  // m_pRefineFrame's that was blurred last
+	CComputeTex                        m_RefineFrame[3];      // R32F, flow size: the two frames blurred, by turns, and one direction of it
+	int      m_iBlurred = 0;                                  // m_RefineFrame's that was blurred last
 	uint64_t m_blurredFor = 0;                                // and the picture it is, of m_pictures; 0: none
-	CComPtr<ID3D11Texture2D>           m_pRefinePartial[4];   // RGBA32F, a pixel per 16 x 16 group of the flow frame;
-	CComPtr<ID3D11ShaderResourceView>  m_pRefinePartialView[4];   // the last two for FlowSettings::globalModel
-	CComPtr<ID3D11UnorderedAccessView> m_pRefinePartialTarget[4];
+	CComputeTex                        m_RefinePartial[4];    // RGBA32F, a pixel per 16 x 16 group of the flow frame;
+	                                                          // the last two for FlowSettings::globalModel
 	CComPtr<ID3D11ComputeShader>       m_pCSSceneSums;        // the cut test: its two passes
 	CComPtr<ID3D11ComputeShader>       m_pCSSceneCut;
 	CComPtr<ID3D11Buffer>              m_pCutState;           // R32F x 16, see GetCutState
@@ -291,14 +286,7 @@ private:
 	bool m_bGlobalStale = true;                               // the same for the global motion: its zoom is the next one's start
 	bool m_bCutMeasured = false;
 	bool m_bCleaned = false;                                  // the last new picture's blocks were drawn (PASS 4)
-	struct CutSlot {
-		CComPtr<ID3D11Buffer> pStaging;
-		uint64_t id = 0;
-		bool bPending = false;
-	};
-	static constexpr int kCutSlots = 3;
-	CutSlot m_cutSlots[kCutSlots];
-	int m_nextCutSlot = 0;
+	CStateReadback m_CutRead;                                 // the last pictures' answers, for ReadCut
 	CSceneCut m_CutOnly;                                      // where Optical Flow does not run
 	CQuadPass                  m_Pass;   // the constants and the quad every pass draws with
 

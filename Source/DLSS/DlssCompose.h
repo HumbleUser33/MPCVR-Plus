@@ -22,7 +22,7 @@
 
 #include <initializer_list>
 #include "DX11Helper.h"
-#include "DlssPass.h"
+#include "GpuPass.h"
 
 // CDlssCompose
 //

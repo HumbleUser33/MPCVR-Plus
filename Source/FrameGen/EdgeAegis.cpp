@@ -42,31 +42,6 @@ constexpr UINT kLuma601 = 2;  // Luma's mode for Merge: BT.601's weights
 
 } // namespace
 
-HRESULT CEdgeAegis::Tex::Create(ID3D11Device* pDevice, UINT width, UINT height, DXGI_FORMAT format)
-{
-	Release();
-	D3D11_TEXTURE2D_DESC desc = {};
-	desc.Width = width;
-	desc.Height = height;
-	desc.MipLevels = 1;
-	desc.ArraySize = 1;
-	desc.Format = format;
-	desc.SampleDesc.Count = 1;
-	desc.Usage = D3D11_USAGE_DEFAULT;
-	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-	HRESULT hr = pDevice->CreateTexture2D(&desc, nullptr, &pTex);
-	if (SUCCEEDED(hr)) {
-		hr = pDevice->CreateShaderResourceView(pTex, nullptr, &pSrv);
-	}
-	if (SUCCEEDED(hr)) {
-		hr = pDevice->CreateUnorderedAccessView(pTex, nullptr, &pUav);
-	}
-	if (FAILED(hr)) {
-		Release();
-	}
-	return hr;
-}
-
 bool CEdgeAegis::Init(ID3D11Device* pDevice)
 {
 	if (IsReady()) {
@@ -77,13 +52,8 @@ bool CEdgeAegis::Init(ID3D11Device* pDevice)
 			std::pair{ IDF_CS_11_EDGE_FILL, &m_pFill }, std::pair{ IDF_CS_11_EDGE_DOWN, &m_pDown },
 			std::pair{ IDF_CS_11_EDGE_VECDOWN, &m_pVecDown }, std::pair{ IDF_CS_11_EDGE_UP, &m_pUp },
 			std::pair{ IDF_CS_11_EDGE_MERGE, &m_pMerge } }) {
-		LPVOID data = nullptr;
-		DWORD size = 0;
 		if (SUCCEEDED(hr)) {
-			hr = GetDataFromResource(data, size, id);
-		}
-		if (SUCCEEDED(hr)) {
-			hr = pDevice->CreateComputeShader(data, size, nullptr, &*ppShader);
+			hr = GpuPass::LoadShader(pDevice, id, &*ppShader);
 		}
 	}
 	if (SUCCEEDED(hr)) {
@@ -94,11 +64,7 @@ bool CEdgeAegis::Init(ID3D11Device* pDevice)
 		hr = pDevice->CreateBuffer(&desc, nullptr, &m_pConstants);
 	}
 	if (SUCCEEDED(hr)) {
-		D3D11_SAMPLER_DESC desc = {};
-		desc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-		desc.AddressU = desc.AddressV = desc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-		desc.MaxLOD = D3D11_FLOAT32_MAX;
-		hr = pDevice->CreateSamplerState(&desc, &m_pLinear);
+		hr = GpuPass::CreateLinearClamp(pDevice, &m_pLinear);
 	}
 	if (FAILED(hr)) {
 		Release();
@@ -185,25 +151,13 @@ void CEdgeAegis::Dispatch(ID3D11DeviceContext* pContext, ID3D11ComputeShader* pS
 	c.bias = 0.004f;
 	c.mode = mode;
 	pContext->UpdateSubresource(m_pConstants, 0, nullptr, &c, 0, 0);
-	ID3D11ShaderResourceView* views[7] = {};
-	size_t i = 0;
-	for (ID3D11ShaderResourceView* v : srvs) {
-		views[i++] = v;
-	}
 	// u0 the vectors, u1 Refine's, u3 a luma, u4 the half-size picture: Down writes the last two.
 	ID3D11UnorderedAccessView* uavs[5] = {};
 	uavs[slot] = pOut;
 	if (pOut2) {
 		uavs[4] = pOut2;
 	}
-	pContext->CSSetShader(pShader, nullptr, 0);
-	pContext->CSSetShaderResources(0, 7, views);
-	pContext->CSSetUnorderedAccessViews(0, 5, uavs, nullptr);
-	pContext->Dispatch((w + kGroup - 1) / kGroup, (h + kGroup - 1) / kGroup, 1);
-	ID3D11ShaderResourceView* const noViews[7] = {};
-	ID3D11UnorderedAccessView* const noUavs[5] = {};
-	pContext->CSSetUnorderedAccessViews(0, 5, noUavs, nullptr);
-	pContext->CSSetShaderResources(0, 7, noViews);
+	GpuPass::Dispatch(pContext, pShader, srvs, { uavs[0], uavs[1], uavs[2], uavs[3], uavs[4] }, (w + kGroup - 1) / kGroup, (h + kGroup - 1) / kGroup);
 }
 
 // Refine and Fill at w x h: pCur the picture now (Fill's colours), the two fields, the two lumas.

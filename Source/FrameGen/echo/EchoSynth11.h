@@ -29,6 +29,7 @@
 #include <d3d11.h>
 #include <cstdint>
 #include <string>
+#include "../../GpuPass.h"
 
 // The two pictures of a pair as EchoFG's matching sees them: themselves in SDR, and of an HDR
 // picture its SDR view, drawn once a picture, R10G10B10A2 at its size. The picture before is the
@@ -50,9 +51,7 @@ private:
 	CComPtr<ID3D11ComputeShader> m_pCS;
 	CComPtr<ID3D11Buffer> m_pConstants;
 	struct View {
-		CComPtr<ID3D11Texture2D> pTex;
-		CComPtr<ID3D11ShaderResourceView> pSrv;
-		CComPtr<ID3D11UnorderedAccessView> pUav;
+		CComputeTex tex;
 		uint64_t id = 0;
 	} m_view[2];
 	uint32_t m_w = 0, m_h = 0, m_encoding = 0;   // what the views are of

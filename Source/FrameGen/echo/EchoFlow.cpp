@@ -39,31 +39,6 @@ UINT Groups(UINT n, UINT size) { return (n + size - 1) / size; }
 
 void (*CEchoFlow::s_passHook)(ID3D11DeviceContext*, int, bool) = nullptr;
 
-HRESULT CEchoFlow::Tex::Create(ID3D11Device* pDevice, UINT width, UINT height, DXGI_FORMAT format)
-{
-	Release();
-	D3D11_TEXTURE2D_DESC desc = {};
-	desc.Width = width;
-	desc.Height = height;
-	desc.MipLevels = 1;
-	desc.ArraySize = 1;
-	desc.Format = format;
-	desc.SampleDesc.Count = 1;
-	desc.Usage = D3D11_USAGE_DEFAULT;
-	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-	HRESULT hr = pDevice->CreateTexture2D(&desc, nullptr, &pTex);
-	if (SUCCEEDED(hr)) {
-		hr = pDevice->CreateShaderResourceView(pTex, nullptr, &pSrv);
-	}
-	if (SUCCEEDED(hr)) {
-		hr = pDevice->CreateUnorderedAccessView(pTex, nullptr, &pUav);
-	}
-	if (FAILED(hr)) {
-		Release();
-	}
-	return hr;
-}
-
 bool CEchoFlow::Init(ID3D11Device* pDevice)
 {
 	if (IsReady()) {
@@ -75,27 +50,13 @@ bool CEchoFlow::Init(ID3D11Device* pDevice)
 	};
 	HRESULT hr = S_OK;
 	for (int i = 0; i < ShaderCount && SUCCEEDED(hr); i++) {
-		LPVOID data = nullptr;
-		DWORD size = 0;
-		hr = GetDataFromResource(data, size, ids[i]);
-		if (SUCCEEDED(hr)) {
-			hr = pDevice->CreateComputeShader(data, size, nullptr, &m_pCS[i]);
-		}
+		hr = GpuPass::LoadShader(pDevice, ids[i], &m_pCS[i]);
 	}
 	if (SUCCEEDED(hr)) {
-		D3D11_BUFFER_DESC desc = {};
-		desc.ByteWidth = 64;
-		desc.Usage = D3D11_USAGE_DYNAMIC;
-		desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-		desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-		hr = pDevice->CreateBuffer(&desc, nullptr, &m_pConstants);
+		hr = GpuPass::CreateConstants(pDevice, 64, &m_pConstants);
 	}
 	if (SUCCEEDED(hr)) {
-		D3D11_SAMPLER_DESC desc = {};
-		desc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-		desc.AddressU = desc.AddressV = desc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-		desc.MaxLOD = D3D11_FLOAT32_MAX;
-		hr = pDevice->CreateSamplerState(&desc, &m_pLinear);
+		hr = GpuPass::CreateLinearClamp(pDevice, &m_pLinear);
 	}
 	if (FAILED(hr)) {
 		Release();
@@ -214,35 +175,18 @@ bool CEchoFlow::Ensure(ID3D11Device* pDevice, UINT width, UINT height)
 void CEchoFlow::Run(ID3D11DeviceContext* pContext, int shader, std::initializer_list<ID3D11ShaderResourceView*> srvs,
 	std::initializer_list<ID3D11UnorderedAccessView*> uavs, const void* constants, UINT size, UINT groupsX, UINT groupsY)
 {
-	D3D11_MAPPED_SUBRESOURCE mapped = {};
-	if (FAILED(pContext->Map(m_pConstants, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+	if (!GpuPass::WriteConstants(pContext, m_pConstants, constants, size)) {
 		return;
 	}
-	memcpy(mapped.pData, constants, size);
-	pContext->Unmap(m_pConstants, 0);
-
-	ID3D11ShaderResourceView* srv[8] = {};
-	std::copy(srvs.begin(), srvs.end(), srv);
-	ID3D11UnorderedAccessView* uav[5] = {};
-	std::copy(uavs.begin(), uavs.end(), uav);
-	pContext->CSSetShader(m_pCS[shader], nullptr, 0);
 	pContext->CSSetConstantBuffers(0, 1, &m_pConstants.p);
 	pContext->CSSetSamplers(0, 1, &m_pLinear.p);
-	pContext->CSSetShaderResources(0, 8, srv);
-	pContext->CSSetUnorderedAccessViews(0, 5, uav, nullptr);
 	if (s_passHook) {
 		s_passHook(pContext, shader, false);
 	}
-	pContext->Dispatch(groupsX, groupsY, 1);
+	GpuPass::Dispatch(pContext, m_pCS[shader], srvs, uavs, groupsX, groupsY);
 	if (s_passHook) {
 		s_passHook(pContext, shader, true);
 	}
-
-	// Unbound: what a pass writes the next one reads.
-	ID3D11ShaderResourceView* noSrv[8] = {};
-	ID3D11UnorderedAccessView* noUav[5] = {};
-	pContext->CSSetShaderResources(0, 8, noSrv);
-	pContext->CSSetUnorderedAccessViews(0, 5, noUav, nullptr);
 }
 
 // The frame's pyramid, into the slot of the frame now (m_current).

@@ -70,12 +70,7 @@ HRESULT CDlssCompose::Create(ID3D11Device* pDevice, UINT fullW, UINT fullH, UINT
 	}
 	HRESULT hr = S_OK;
 	for (const int pass : passes) {
-		LPVOID data = nullptr;
-		DWORD size = 0;
-		hr = GetDataFromResource(data, size, pass == 9 ? IDF_PS_11_DLSS_COMPOSE_9 : IDF_PS_11_DLSS_COMPOSE_0 + pass);
-		if (SUCCEEDED(hr)) {
-			hr = pDevice->CreatePixelShader(data, size, nullptr, &m_pPS[pass]);
-		}
+		hr = GpuPass::LoadShader(pDevice, pass == 9 ? IDF_PS_11_DLSS_COMPOSE_9 : IDF_PS_11_DLSS_COMPOSE_0 + pass, &m_pPS[pass]);
 		if (FAILED(hr)) {
 			DLog(L"CDlssCompose::Create() : PASS {} failed with error {}", pass, HR2Str(hr));
 			Release();

@@ -24,7 +24,7 @@
 #include <string>
 #include "DX11Helper.h"
 #include "DlssOpticalFlow.h"
-#include "DlssPass.h"
+#include "GpuPass.h"
 #include "Motion/MotionStage.h"
 
 // CDlssStabilizer

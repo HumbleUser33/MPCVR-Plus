@@ -36,15 +36,9 @@ bool CEchoViews::Init(ID3D11Device* pDevice)
 	if (m_pCS) {
 		return true;
 	}
-	LPVOID data = nullptr;
-	DWORD size = 0;
-	HRESULT hr = GetDataFromResource(data, size, IDF_CS_11_ECHO_SYNTH_MAKEVIEW);
+	HRESULT hr = GpuPass::LoadShader(pDevice, IDF_CS_11_ECHO_SYNTH_MAKEVIEW, &m_pCS);
 	if (SUCCEEDED(hr)) {
-		hr = pDevice->CreateComputeShader(data, size, nullptr, &m_pCS);
-	}
-	if (SUCCEEDED(hr)) {
-		const D3D11_BUFFER_DESC desc = { 64, D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0 };
-		hr = pDevice->CreateBuffer(&desc, nullptr, &m_pConstants);
+		hr = GpuPass::CreateConstants(pDevice, 64, &m_pConstants);
 	}
 	if (FAILED(hr)) {
 		Release();
@@ -84,21 +78,10 @@ bool CEchoViews::Get(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* co
 	if (!m_pCS) {
 		return false;
 	}
-	if (w != m_w || h != m_h || !m_view[1].pUav) {
+	if (w != m_w || h != m_h || !m_view[1].tex.pUav) {
 		ReleaseViews();
-		D3D11_TEXTURE2D_DESC desc = {};
-		desc.Width = w;
-		desc.Height = h;
-		desc.MipLevels = 1;
-		desc.ArraySize = 1;
-		desc.Format = DXGI_FORMAT_R10G10B10A2_UNORM;
-		desc.SampleDesc.Count = 1;
-		desc.Usage = D3D11_USAGE_DEFAULT;
-		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 		for (View& v : m_view) {
-			if (FAILED(m_pDevice->CreateTexture2D(&desc, nullptr, &v.pTex))
-					|| FAILED(m_pDevice->CreateShaderResourceView(v.pTex, nullptr, &v.pSrv))
-					|| FAILED(m_pDevice->CreateUnorderedAccessView(v.pTex, nullptr, &v.pUav))) {
+			if (FAILED(v.tex.Create(m_pDevice, w, h, DXGI_FORMAT_R10G10B10A2_UNORM))) {
 				ReleaseViews();
 				return false;
 			}
@@ -129,21 +112,18 @@ bool CEchoViews::Get(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* co
 		if (bDraw[p]) {
 			View& v = m_view[at[p]];
 			v.id = 0;
-			D3D11_MAPPED_SUBRESOURCE mapped = {};
-			if (FAILED(pContext->Map(m_pConstants, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
-				return false;
-			}
 			Constants c = {};
 			c.fw = w;
 			c.fh = h;
 			c.encoding = encoding;
 			c.white = white;
-			memcpy(mapped.pData, &c, sizeof(c));
-			pContext->Unmap(m_pConstants, 0);
+			if (!GpuPass::WriteConstants(pContext, m_pConstants, &c, sizeof(c))) {
+				return false;
+			}
 			pContext->CSSetShader(m_pCS, nullptr, 0);
 			pContext->CSSetConstantBuffers(0, 1, &m_pConstants.p);
 			pContext->CSSetShaderResources(0, 1, &pictures[p]);
-			pContext->CSSetUnorderedAccessViews(13, 1, &v.pUav.p, nullptr);
+			pContext->CSSetUnorderedAccessViews(13, 1, &v.tex.pUav.p, nullptr);
 			if (CEchoSynth11::s_passHook) {
 				CEchoSynth11::s_passHook(pContext, CEchoSynth11::MakeView, false);
 			}
@@ -157,7 +137,7 @@ bool CEchoViews::Get(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* co
 			pContext->CSSetUnorderedAccessViews(13, 1, &noUav, nullptr);
 			v.id = ids[p];
 		}
-		views[p] = m_view[at[p]].pSrv;
+		views[p] = m_view[at[p]].tex.pSrv;
 	}
 	return true;
 }
@@ -178,30 +158,16 @@ bool CEchoSynth11::Init(ID3D11Device* pDevice)
 	};
 	HRESULT hr = S_OK;
 	for (int e = 0; e < EntryCount && SUCCEEDED(hr); e++) {
-		LPVOID data = nullptr;
-		DWORD size = 0;
-		hr = GetDataFromResource(data, size, ids[e]);
-		if (SUCCEEDED(hr)) {
-			hr = pDevice->CreateComputeShader(data, size, nullptr, &m_pCS[e]);
-		}
+		hr = GpuPass::LoadShader(pDevice, ids[e], &m_pCS[e]);
 	}
 	if (SUCCEEDED(hr)) {
-		D3D11_BUFFER_DESC desc = {};
-		desc.ByteWidth = 64;
-		desc.Usage = D3D11_USAGE_DYNAMIC;
-		desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-		desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-		hr = pDevice->CreateBuffer(&desc, nullptr, &m_pConstants);
+		hr = GpuPass::CreateConstants(pDevice, 64, &m_pConstants);
 	}
 	if (SUCCEEDED(hr) && !m_views.Init(pDevice)) {
 		hr = E_FAIL;
 	}
 	if (SUCCEEDED(hr)) {
-		D3D11_SAMPLER_DESC desc = {};
-		desc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-		desc.AddressU = desc.AddressV = desc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-		desc.MaxLOD = D3D11_FLOAT32_MAX;
-		hr = pDevice->CreateSamplerState(&desc, &m_pLinear);
+		hr = GpuPass::CreateLinearClamp(pDevice, &m_pLinear);
 	}
 	if (FAILED(hr)) {
 		Release();
@@ -334,12 +300,9 @@ bool CEchoSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView*
 	auto pass = [&](Entry e, uint32_t mode, uint32_t phase, float k, bool bFull = false) {
 		const Constants c = { m_aw, m_ah, m_w, m_h, mode, phase, now, k, encoding, white, m_scale,
 			std::clamp(soften, 0.0f, 1.0f), cellVectors, bGrain ? std::clamp(grain, 0.0f, 1.0f) : 0.0f, m_seed };
-		D3D11_MAPPED_SUBRESOURCE mapped = {};
-		if (FAILED(pContext->Map(m_pConstants, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+		if (!GpuPass::WriteConstants(pContext, m_pConstants, &c, sizeof(c))) {
 			return false;
 		}
-		memcpy(mapped.pData, &c, sizeof(c));
-		pContext->Unmap(m_pConstants, 0);
 		pContext->CSSetShader(m_pCS[e], nullptr, 0);
 		if (s_passHook) {
 			s_passHook(pContext, e, false);

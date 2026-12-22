@@ -51,28 +51,6 @@ UINT FlowFactor(UINT height)
 	return height >= 1440 ? 4 : (height >= 720 ? 2 : 1);
 }
 
-HRESULT LoadPixelShader(ID3D11Device* pDevice, UINT id, ID3D11PixelShader** ppShader)
-{
-	LPVOID data = nullptr;
-	DWORD size = 0;
-	HRESULT hr = GetDataFromResource(data, size, id);
-	if (SUCCEEDED(hr)) {
-		hr = pDevice->CreatePixelShader(data, size, nullptr, ppShader);
-	}
-	return hr;
-}
-
-HRESULT LoadComputeShader(ID3D11Device* pDevice, UINT id, ID3D11ComputeShader** ppShader)
-{
-	LPVOID data = nullptr;
-	DWORD size = 0;
-	HRESULT hr = GetDataFromResource(data, size, id);
-	if (SUCCEEDED(hr)) {
-		hr = pDevice->CreateComputeShader(data, size, nullptr, ppShader);
-	}
-	return hr;
-}
-
 } // namespace
 
 CMotionStage::Place CMotionStage::Place::Of(const UINT stageW, const UINT stageH, const RECT& dst, const RECT& clip,
@@ -133,7 +111,7 @@ HRESULT CMotionStage::CreateResources(ID3D11Device* pDevice, const FlowSettings&
 		{ IDF_PS_11_DLSS_STAB_FLOWMOTION, &m_pPSFlowMotion },
 	};
 	for (const auto& s : shaders) {
-		hr = LoadPixelShader(pDevice, s.resid, s.ppShader);
+		hr = GpuPass::LoadShader(pDevice, s.resid, s.ppShader);
 		if (FAILED(hr)) {
 			DLog(L"CMotionStage::Create() : shader {} failed with error {}", s.resid, HR2Str(hr));
 			return hr;
@@ -144,46 +122,31 @@ HRESULT CMotionStage::CreateResources(ID3D11Device* pDevice, const FlowSettings&
 
 	if (SUCCEEDED(hr) && flow.snap) {
 		// The global motion, measured on the GPU and read there: nothing waits for it.
-		hr = LoadComputeShader(pDevice, IDF_CS_11_DLSS_GLOBAL_MOTION, &m_pCSGlobalMotion);
+		hr = GpuPass::LoadShader(pDevice, IDF_CS_11_DLSS_GLOBAL_MOTION, &m_pCSGlobalMotion);
 		if (SUCCEEDED(hr)) {
-			hr = LoadPixelShader(pDevice, IDF_PS_11_DLSS_STAB_SNAPMOTION, &m_pPSSnapMotion);
+			hr = GpuPass::LoadShader(pDevice, IDF_PS_11_DLSS_STAB_SNAPMOTION, &m_pPSSnapMotion);
 		}
 		if (SUCCEEDED(hr)) {
-			hr = LoadPixelShader(pDevice, IDF_PS_11_DLSS_STAB_BLOCKMOTION, &m_pPSBlockMotion);
+			hr = GpuPass::LoadShader(pDevice, IDF_PS_11_DLSS_STAB_BLOCKMOTION, &m_pPSBlockMotion);
 		}
 		if (SUCCEEDED(hr)) {
-			D3D11_TEXTURE2D_DESC desc = {};
-			desc.Width            = 2;
-			desc.Height           = 1;
-			desc.MipLevels        = 1;
-			desc.ArraySize        = 1;
-			desc.Format           = DXGI_FORMAT_R32G32B32A32_FLOAT;
-			desc.SampleDesc.Count = 1;
-			desc.Usage            = D3D11_USAGE_DEFAULT;
-			desc.BindFlags        = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 			const float zero[8] = {};
 			const D3D11_SUBRESOURCE_DATA data = { zero, sizeof(zero), 0 };
-			hr = pDevice->CreateTexture2D(&desc, &data, &m_pGlobalMotion);
-		}
-		if (SUCCEEDED(hr)) {
-			hr = pDevice->CreateShaderResourceView(m_pGlobalMotion, nullptr, &m_pGlobalMotionView);
-		}
-		if (SUCCEEDED(hr)) {
-			hr = pDevice->CreateUnorderedAccessView(m_pGlobalMotion, nullptr, &m_pGlobalMotionTarget);
+			hr = m_GlobalMotion.Create(pDevice, 2, 1, DXGI_FORMAT_R32G32B32A32_FLOAT, &data);
 		}
 		if (SUCCEEDED(hr) && flow.globalRefine > 0) {
-			hr = LoadComputeShader(pDevice, IDF_CS_11_DLSS_GLOBAL_STEP, &m_pCSRefineStep);
+			hr = GpuPass::LoadShader(pDevice, IDF_CS_11_DLSS_GLOBAL_STEP, &m_pCSRefineStep);
 			if (SUCCEEDED(hr)) {
-				hr = LoadComputeShader(pDevice, IDF_CS_11_DLSS_GLOBAL_SOLVE, &m_pCSRefineSolve);
+				hr = GpuPass::LoadShader(pDevice, IDF_CS_11_DLSS_GLOBAL_SOLVE, &m_pCSRefineSolve);
 			}
 			if (SUCCEEDED(hr) && flow.globalBlur > 0) {
-				hr = LoadComputeShader(pDevice, IDF_CS_11_DLSS_GLOBAL_BLUR, &m_pCSRefineBlur);
+				hr = GpuPass::LoadShader(pDevice, IDF_CS_11_DLSS_GLOBAL_BLUR, &m_pCSRefineBlur);
 			}
 		}
 		if (SUCCEEDED(hr) && flow.cutDetect) {
-			hr = LoadComputeShader(pDevice, IDF_CS_11_DLSS_SCENE_SUMS, &m_pCSSceneSums);
+			hr = GpuPass::LoadShader(pDevice, IDF_CS_11_DLSS_SCENE_SUMS, &m_pCSSceneSums);
 			if (SUCCEEDED(hr)) {
-				hr = LoadComputeShader(pDevice, IDF_CS_11_DLSS_SCENE_CUT, &m_pCSSceneCut);
+				hr = GpuPass::LoadShader(pDevice, IDF_CS_11_DLSS_SCENE_CUT, &m_pCSSceneCut);
 			}
 			if (SUCCEEDED(hr)) {
 				D3D11_BUFFER_DESC desc = {};
@@ -270,49 +233,15 @@ HRESULT CMotionStage::Create(ID3D11Device* pDevice, ID3D11DeviceContext* pContex
 		// detection's after them.
 		const int partials = flow.globalModel > 0 ? 4 : 2;
 		for (int i = 0; i < partials && SUCCEEDED(hr) && (m_pCSRefineStep || m_pCSSceneSums); i++) {
-			D3D11_TEXTURE2D_DESC desc = {};
-			desc.Width            = (m_Flow.Width() + 15) / 16;
-			desc.Height           = (m_Flow.Height() + 15) / 16;
-			desc.MipLevels        = 1;
-			desc.ArraySize        = 1;
-			desc.Format           = DXGI_FORMAT_R32G32B32A32_FLOAT;
-			desc.SampleDesc.Count = 1;
-			desc.Usage            = D3D11_USAGE_DEFAULT;
-			desc.BindFlags        = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-			hr = pDevice->CreateTexture2D(&desc, nullptr, &m_pRefinePartial[i]);
-			if (SUCCEEDED(hr)) {
-				hr = pDevice->CreateShaderResourceView(m_pRefinePartial[i], nullptr, &m_pRefinePartialView[i]);
-			}
-			if (SUCCEEDED(hr)) {
-				hr = pDevice->CreateUnorderedAccessView(m_pRefinePartial[i], nullptr, &m_pRefinePartialTarget[i]);
-			}
+			hr = m_RefinePartial[i].Create(pDevice, (m_Flow.Width() + 15) / 16, (m_Flow.Height() + 15) / 16, DXGI_FORMAT_R32G32B32A32_FLOAT);
 		}
 		// The refinement's frames, blurred (FlowSettings::globalBlur).
 		for (int i = 0; i < 3 && SUCCEEDED(hr) && m_pCSRefineBlur; i++) {
-			D3D11_TEXTURE2D_DESC desc = {};
-			desc.Width            = m_Flow.Width();
-			desc.Height           = m_Flow.Height();
-			desc.MipLevels        = 1;
-			desc.ArraySize        = 1;
-			desc.Format           = DXGI_FORMAT_R32_FLOAT;
-			desc.SampleDesc.Count = 1;
-			desc.Usage            = D3D11_USAGE_DEFAULT;
-			desc.BindFlags        = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-			hr = pDevice->CreateTexture2D(&desc, nullptr, &m_pRefineFrame[i]);
-			if (SUCCEEDED(hr)) {
-				hr = pDevice->CreateShaderResourceView(m_pRefineFrame[i], nullptr, &m_pRefineFrameView[i]);
-			}
-			if (SUCCEEDED(hr)) {
-				hr = pDevice->CreateUnorderedAccessView(m_pRefineFrame[i], nullptr, &m_pRefineFrameTarget[i]);
-			}
+			hr = m_RefineFrame[i].Create(pDevice, m_Flow.Width(), m_Flow.Height(), DXGI_FORMAT_R32_FLOAT);
 		}
 		// The cut test's answers, for a reader on the CPU (ReadCut).
-		for (int i = 0; i < kCutSlots && SUCCEEDED(hr) && m_pCutState; i++) {
-			D3D11_BUFFER_DESC desc = {};
-			desc.ByteWidth      = 16 * sizeof(float);
-			desc.Usage          = D3D11_USAGE_STAGING;
-			desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-			hr = pDevice->CreateBuffer(&desc, nullptr, &m_cutSlots[i].pStaging);
+		if (SUCCEEDED(hr) && m_pCutState) {
+			hr = m_CutRead.Create(pDevice);
 		}
 		if (FAILED(hr)) {
 			Release();
@@ -351,10 +280,8 @@ void CMotionStage::Release()
 	m_pCSRefineBlur.Release();
 	m_iBlurred = 0;
 	m_blurredFor = 0;
-	for (int i = 0; i < 3; i++) {
-		m_pRefineFrameTarget[i].Release();
-		m_pRefineFrameView[i].Release();
-		m_pRefineFrame[i].Release();
+	for (CComputeTex& t : m_RefineFrame) {
+		t.Release();
 	}
 	m_pCSSceneSums.Release();
 	m_pCSSceneCut.Release();
@@ -364,19 +291,11 @@ void CMotionStage::Release()
 	m_bCutStateStale = true;
 	m_bCutMeasured = false;
 	m_bCleaned = false;
-	for (CutSlot& slot : m_cutSlots) {
-		slot.pStaging.Release();
-		slot.bPending = false;
+	m_CutRead.Release();
+	for (CComputeTex& t : m_RefinePartial) {
+		t.Release();
 	}
-	m_nextCutSlot = 0;
-	for (int i = 0; i < 4; i++) {
-		m_pRefinePartialTarget[i].Release();
-		m_pRefinePartialView[i].Release();
-		m_pRefinePartial[i].Release();
-	}
-	m_pGlobalMotionTarget.Release();
-	m_pGlobalMotionView.Release();
-	m_pGlobalMotion.Release();
+	m_GlobalMotion.Release();
 	m_bGlobalStale = true;
 	m_Pass.Release();
 	for (int i = 0; i < kSlots; i++) {
@@ -450,127 +369,80 @@ void CMotionStage::MeasureGlobalMotion(ID3D11DeviceContext* pContext, const bool
 		};
 		m_Pass.SetConstants(pContext, constants, std::size(constants));
 	}
-	ID3D11ShaderResourceView* views[3] = { m_Flow.ForwardFlow(), m_Flow.BackwardFlow(), m_Flow.ForwardCost() };
-	ID3D11UnorderedAccessView* pTarget = m_pGlobalMotionTarget;
 	if (m_bGlobalStale) {
 		const FLOAT zero[4] = { 0, 0, 0, 0 };
-		pContext->ClearUnorderedAccessViewFloat(pTarget, zero);
+		pContext->ClearUnorderedAccessViewFloat(m_GlobalMotion.pUav, zero);
 		m_bGlobalStale = false;
 	}
+	// One buffer for every pass below, written again before those that read other constants.
 	ID3D11Buffer* pConstants = m_Pass.Constants();
-	pContext->CSSetShader(m_pCSGlobalMotion, nullptr, 0);
-	pContext->CSSetShaderResources(0, (UINT)std::size(views), views);
 	pContext->CSSetConstantBuffers(0, 1, &pConstants);
-	pContext->CSSetUnorderedAccessViews(0, 1, &pTarget, nullptr);
-	pContext->Dispatch(1, 1, 1);
-
-	// Unbound, so the next pass can read what this one wrote.
-	ID3D11ShaderResourceView* noViews[4] = {};
-	ID3D11UnorderedAccessView* noTargets[4] = {};
-	ID3D11Buffer* noConstants = nullptr;
-	pContext->CSSetShaderResources(0, (UINT)std::size(noViews), noViews);
-	pContext->CSSetUnorderedAccessViews(0, (UINT)std::size(noTargets), noTargets, nullptr);
+	pContext->CSSetSamplers(0, 1, &m_pSamplerPoint);   // for the texels gathered: it clamps
+	GpuPass::Dispatch(pContext, m_pCSGlobalMotion, { m_Flow.ForwardFlow(), m_Flow.BackwardFlow(), m_Flow.ForwardCost() },
+		{ m_GlobalMotion.pUav }, 1, 1);
 
 	// Then refined on the flow frames themselves (cs_dlss_global_refine.hlsl).
-	if (m_pCSRefineStep && m_pCSRefineSolve && m_pRefinePartial[1]) {
-		const UINT groupsX = (m_Flow.Width() + 15) / 16, groupsY = (m_Flow.Height() + 15) / 16;
-		const bool bModel = m_FlowSettings.globalModel > 0 && m_pRefinePartial[3];
+	const UINT groupsX = (m_Flow.Width() + 15) / 16, groupsY = (m_Flow.Height() + 15) / 16;
+	if (m_pCSRefineStep && m_pCSRefineSolve && m_RefinePartial[1].pTex) {
+		const bool bModel = m_FlowSettings.globalModel > 0 && m_RefinePartial[3].pTex;
 		// Both frames blurred first, a direction at a time: what an interpolation cannot move
 		// by a fraction of a pixel taken out (cs_dlss_global_refine.hlsl). The last frame
 		// was blurred when it was the picture's own, and is again only where that picture was
 		// not refined: a seek, a flow that failed, a picture measured for less.
 		ID3D11ShaderResourceView* pNow = m_Flow.CurrentFrame();
 		ID3D11ShaderResourceView* pLast = m_Flow.PreviousFrame();
-		if (m_pCSRefineBlur && m_pRefineFrame[2]) {
+		if (m_pCSRefineBlur && m_RefineFrame[2].pTex) {
 			const int now = 1 - m_iBlurred, last = m_iBlurred;
 			ID3D11ShaderResourceView* sources[2] = {};
 			sources[now] = pNow;
 			sources[last] = m_blurredFor == m_pictures - 1 ? nullptr : pLast;
-			pContext->CSSetShader(m_pCSRefineBlur, nullptr, 0);
 			for (int f = 0; f < 2; f++) {
 				for (int d = 0; d < 2 && sources[f]; d++) {
 					const float constants[] = { d ? 0.0f : 1.0f, d ? 1.0f : 0.0f, m_FlowSettings.globalBlur, 0.0f };
 					m_Pass.SetConstants(pContext, constants, std::size(constants));
-					ID3D11Buffer* pBlurConstants = m_Pass.Constants();
-					ID3D11ShaderResourceView* pSource = d ? m_pRefineFrameView[2].p : sources[f];
-					ID3D11UnorderedAccessView* pBlurTarget = d ? m_pRefineFrameTarget[f].p : m_pRefineFrameTarget[2].p;
-					pContext->CSSetConstantBuffers(0, 1, &pBlurConstants);
-					pContext->CSSetShaderResources(0, 1, &pSource);
-					pContext->CSSetUnorderedAccessViews(0, 1, &pBlurTarget, nullptr);
-					pContext->Dispatch(groupsX, groupsY, 1);
-					pContext->CSSetShaderResources(0, (UINT)std::size(noViews), noViews);
-					pContext->CSSetUnorderedAccessViews(0, (UINT)std::size(noTargets), noTargets, nullptr);
+					GpuPass::Dispatch(pContext, m_pCSRefineBlur, { d ? m_RefineFrame[2].pSrv.p : sources[f] },
+						{ m_RefineFrame[d ? f : 2].pUav }, groupsX, groupsY);
 				}
 			}
-			pNow = m_pRefineFrameView[now];
-			pLast = m_pRefineFrameView[last];
+			pNow = m_RefineFrame[now].pSrv;
+			pLast = m_RefineFrame[last].pSrv;
 			m_iBlurred = now;
 			m_blurredFor = m_pictures;
 		}
-		pContext->CSSetSamplers(0, 1, &m_pSamplerPoint);   // for the texels gathered: it clamps
 		{
 			const float constants[] = { (float)m_Flow.GridSize(), m_FlowSettings.globalNear, 2000.0f, 0.5f, m_FlowSettings.globalRobust,
 				bModel ? 1.0f : 0.0f, 0.0f, 0.0f };
 			m_Pass.SetConstants(pContext, constants, std::size(constants));
-			ID3D11Buffer* pRefineConstants = m_Pass.Constants();
-			pContext->CSSetConstantBuffers(0, 1, &pRefineConstants);
 		}
+		const auto& partial = m_RefinePartial;   // the last two made and used with the model alone, null without
 		for (int step = 0; step < m_FlowSettings.globalRefine; step++) {
-			ID3D11ShaderResourceView* stepViews[4] = { pNow, pLast, m_pGlobalMotionView, m_Flow.ForwardFlow() };
-			ID3D11UnorderedAccessView* stepTargets[4] = { m_pRefinePartialTarget[0], m_pRefinePartialTarget[1],
-				bModel ? m_pRefinePartialTarget[2].p : nullptr, bModel ? m_pRefinePartialTarget[3].p : nullptr };
-			pContext->CSSetShader(m_pCSRefineStep, nullptr, 0);
-			pContext->CSSetShaderResources(0, (UINT)std::size(stepViews), stepViews);
-			pContext->CSSetUnorderedAccessViews(0, (UINT)std::size(stepTargets), stepTargets, nullptr);
-			pContext->Dispatch(groupsX, groupsY, 1);
-			pContext->CSSetShaderResources(0, (UINT)std::size(noViews), noViews);
-			pContext->CSSetUnorderedAccessViews(0, (UINT)std::size(noTargets), noTargets, nullptr);
-
-			ID3D11ShaderResourceView* solveViews[4] = { m_pRefinePartialView[0], m_pRefinePartialView[1],
-				bModel ? m_pRefinePartialView[2].p : nullptr, bModel ? m_pRefinePartialView[3].p : nullptr };
-			pContext->CSSetShader(m_pCSRefineSolve, nullptr, 0);
-			pContext->CSSetShaderResources(0, (UINT)std::size(solveViews), solveViews);
-			pContext->CSSetUnorderedAccessViews(0, 1, &pTarget, nullptr);
-			pContext->Dispatch(1, 1, 1);
-			pContext->CSSetShaderResources(0, (UINT)std::size(noViews), noViews);
-			pContext->CSSetUnorderedAccessViews(0, (UINT)std::size(noTargets), noTargets, nullptr);
+			GpuPass::Dispatch(pContext, m_pCSRefineStep, { pNow, pLast, m_GlobalMotion.pSrv, m_Flow.ForwardFlow() },
+				{ partial[0].pUav, partial[1].pUav, partial[2].pUav, partial[3].pUav }, groupsX, groupsY);
+			GpuPass::Dispatch(pContext, m_pCSRefineSolve, { partial[0].pSrv, partial[1].pSrv, partial[2].pSrv, partial[3].pSrv },
+				{ m_GlobalMotion.pUav }, 1, 1);
 		}
 	}
 	// Then whether this picture is a cut (cs_dlss_scene_cut.hlsl), from the two flow
 	// frames, the last moved by the final global motion: its sums over every pixel, the
 	// refinement's having left out those whose block vector strays from it, which on a
 	// cut is nearly all of them; then the decision.
-	if (bCut && m_pCSSceneCut && m_pCSSceneSums && m_pCutStateTarget && m_pRefinePartial[1]) {
+	if (bCut && m_pCSSceneCut && m_pCSSceneSums && m_pCutStateTarget && m_RefinePartial[1].pTex) {
 		if (m_bCutStateStale) {
 			const FLOAT zero[4] = { 0, 0, 0, 0 };
 			pContext->ClearUnorderedAccessViewFloat(m_pCutStateTarget, zero);
 			m_bCutStateStale = false;
 		}
-		ID3D11ShaderResourceView* sumViews[3] = { m_Flow.CurrentFrame(), m_Flow.PreviousFrame(), m_pGlobalMotionView };
-		ID3D11UnorderedAccessView* sumTargets[2] = { m_pRefinePartialTarget[0], m_pRefinePartialTarget[1] };
-		pContext->CSSetShader(m_pCSSceneSums, nullptr, 0);
-		pContext->CSSetSamplers(0, 1, &m_pSamplerPoint);
-		pContext->CSSetShaderResources(0, (UINT)std::size(sumViews), sumViews);
-		pContext->CSSetUnorderedAccessViews(0, (UINT)std::size(sumTargets), sumTargets, nullptr);
-		pContext->Dispatch((m_Flow.Width() + 15) / 16, (m_Flow.Height() + 15) / 16, 1);
-		pContext->CSSetShaderResources(0, (UINT)std::size(noViews), noViews);
-		pContext->CSSetUnorderedAccessViews(0, (UINT)std::size(noTargets), noTargets, nullptr);
-
+		GpuPass::Dispatch(pContext, m_pCSSceneSums, { m_Flow.CurrentFrame(), m_Flow.PreviousFrame(), m_GlobalMotion.pSrv },
+			{ m_RefinePartial[0].pUav, m_RefinePartial[1].pUav }, groupsX, groupsY);
 		{
 			const float constants[] = { kCutHistogram, kCutRatio, kCutResidual, kCutCorrelation, kCutLightHist, kCutLightRatio };
 			m_Pass.SetConstants(pContext, constants, std::size(constants));
 		}
-		ID3D11ShaderResourceView* cutViews[4] = { m_Flow.CurrentFrame(), m_Flow.PreviousFrame(), m_pRefinePartialView[0], m_pRefinePartialView[1] };
-		ID3D11UnorderedAccessView* cutTarget = m_pCutStateTarget;
-		pContext->CSSetShader(m_pCSSceneCut, nullptr, 0);
-		pContext->CSSetConstantBuffers(0, 1, &pConstants);
-		pContext->CSSetShaderResources(0, (UINT)std::size(cutViews), cutViews);
-		pContext->CSSetUnorderedAccessViews(0, 1, &cutTarget, nullptr);
-		pContext->Dispatch(1, 1, 1);
-		pContext->CSSetShaderResources(0, (UINT)std::size(noViews), noViews);
-		pContext->CSSetUnorderedAccessViews(0, (UINT)std::size(noTargets), noTargets, nullptr);
+		GpuPass::Dispatch(pContext, m_pCSSceneCut, { m_Flow.CurrentFrame(), m_Flow.PreviousFrame(), m_RefinePartial[0].pSrv, m_RefinePartial[1].pSrv },
+			{ m_pCutStateTarget }, 1, 1);
 		m_bCutMeasured = true;
 	}
+	ID3D11Buffer* noConstants = nullptr;
 	pContext->CSSetConstantBuffers(0, 1, &noConstants);
 	pContext->CSSetShader(nullptr, nullptr, 0);
 }
@@ -617,7 +489,7 @@ void CMotionStage::Measure(ID3D11DeviceContext* pContext, ID3D11ShaderResourceVi
 			m_FlowSettings.vectorEvidence, m_FlowSettings.vectorProof, 0, 0
 		};
 		Draw(pContext, m_pPSBlockMotion, { m_BlockField[write].pRenderTarget }, m_Flow.OutputWidth(), m_Flow.OutputHeight(),
-			{ m_Flow.ForwardFlow(), m_Flow.BackwardFlow(), m_Flow.ForwardCost(), m_pGlobalMotionView, m_BlockField[m_iBlockField].pShaderResource,
+			{ m_Flow.ForwardFlow(), m_Flow.BackwardFlow(), m_Flow.ForwardCost(), m_GlobalMotion.pSrv.p, m_BlockField[m_iBlockField].pShaderResource,
 			  m_Flow.CurrentFrame(), m_Flow.PreviousFrame(), bCut ? m_pCutStateView.p : nullptr },
 			blockConstants, std::size(blockConstants));
 		m_iBlockField = write;
@@ -637,7 +509,7 @@ void CMotionStage::Measure(ID3D11DeviceContext* pContext, ID3D11ShaderResourceVi
 				blockConstants[17] = m_bStrictHistory ? 1.0f : 0.0f;
 				blockConstants[25] = work.strictProof;
 				Draw(pContext, m_pPSBlockMotion, { m_StrictField[writeStrict].pRenderTarget }, m_Flow.OutputWidth(), m_Flow.OutputHeight(),
-					{ m_Flow.ForwardFlow(), m_Flow.BackwardFlow(), m_Flow.ForwardCost(), m_pGlobalMotionView,
+					{ m_Flow.ForwardFlow(), m_Flow.BackwardFlow(), m_Flow.ForwardCost(), m_GlobalMotion.pSrv.p,
 					  m_StrictField[m_iStrictField].pShaderResource, m_Flow.CurrentFrame(), m_Flow.PreviousFrame(),
 					  bCut ? m_pCutStateView.p : nullptr },
 					blockConstants, std::size(blockConstants));
@@ -652,13 +524,7 @@ void CMotionStage::Measure(ID3D11DeviceContext* pContext, ID3D11ShaderResourceVi
 	// Strict blocks not drawn for this picture are no history for the next.
 	m_bStrictHistory = m_bStrictDrawn;
 	if (m_bCutMeasured && id) {
-		CutSlot& slot = m_cutSlots[m_nextCutSlot];
-		m_nextCutSlot = (m_nextCutSlot + 1) % kCutSlots;
-		if (slot.pStaging) {
-			pContext->CopyResource(slot.pStaging, m_pCutState);
-			slot.id = id;
-			slot.bPending = true;
-		}
+		m_CutRead.Copy(pContext, m_pCutState, id);
 	}
 	if (!m_bHaveMotion) {
 		// No flow for this picture: no motion for anybody, no trust in a history.
@@ -677,22 +543,8 @@ bool CMotionStage::MeasureCutOnly(ID3D11Device* pDevice, ID3D11DeviceContext* pC
 
 int CMotionStage::ReadCut(ID3D11DeviceContext* pContext, const uint64_t id, float* state)
 {
-	for (CutSlot& slot : m_cutSlots) {
-		if (!slot.bPending || slot.id != id) {
-			continue;
-		}
-		D3D11_MAPPED_SUBRESOURCE mr = {};
-		if (pContext->Map(slot.pStaging, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mr) != S_OK) {
-			return -1;
-		}
-		float values[16];
-		memcpy(values, mr.pData, sizeof(values));
-		pContext->Unmap(slot.pStaging, 0);
-		slot.bPending = false;
-		if (state) {
-			memcpy(state, values, sizeof(values));
-		}
-		return values[0] > 0.5f ? 1 : 0;
+	if (m_CutRead.Holds(id)) {
+		return m_CutRead.Read(pContext, id, state);
 	}
 	return m_CutOnly.IsReady() ? m_CutOnly.Read(pContext, id, state) : -1;
 }
@@ -762,7 +614,7 @@ HRESULT CMotionStage::EnsureBase(const Kind kind, const bool bCut)
 		hr = CPassTarget::Create(m_pDevice, m_width, m_height, DXGI_FORMAT_R16G16_FLOAT, m_BaseCleaned[bCut ? 1 : 0]);
 	}
 	if (SUCCEEDED(hr) && !m_pPSView) {
-		hr = LoadPixelShader(m_pDevice, IDF_PS_11_MOTION_VIEW, &m_pPSView);
+		hr = GpuPass::LoadShader(m_pDevice, IDF_PS_11_MOTION_VIEW, &m_pPSView);
 	}
 	return hr;
 }
@@ -800,7 +652,7 @@ void CMotionStage::DrawCleaned(ID3D11DeviceContext* pContext, ID3D11RenderTarget
 	const float snapConstants[8] = { scaleX, scaleY, (float)m_Flow.GridSize(), m_FlowSettings.snapDeadZone,
 		2.0f * w, 2.0f * h, (float)m_Flow.Width(), (float)m_Flow.Height() };
 	Draw(pContext, m_pPSSnapMotion, { pMotion }, w, h,
-		{ bStrict ? StrictBlocks() : m_BlockField[m_iBlockField].pShaderResource.p, m_pGlobalMotionView, bCut ? m_pCutStateView.p : nullptr },
+		{ bStrict ? StrictBlocks() : m_BlockField[m_iBlockField].pShaderResource.p, m_GlobalMotion.pSrv.p, bCut ? m_pCutStateView.p : nullptr },
 		snapConstants, std::size(snapConstants));
 }
 

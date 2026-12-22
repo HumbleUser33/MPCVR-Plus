@@ -24,6 +24,7 @@
 #include <d3d11.h>
 #include <initializer_list>
 #include <string>
+#include "../GpuPass.h"
 
 // CEdgeAegis: Veyra's Edge Aegis, its FlowRefine and FlowFill (Shaders/d3d11/cs_motion_edge.hlsl
 // says what they do), on the vectors EchoFG is given: refined along the edges by matching the two
@@ -71,13 +72,7 @@ public:
 	const std::wstring& Status() const { return m_status; }
 
 private:
-	struct Tex {
-		CComPtr<ID3D11Texture2D> pTex;
-		CComPtr<ID3D11ShaderResourceView> pSrv;
-		CComPtr<ID3D11UnorderedAccessView> pUav;
-		HRESULT Create(ID3D11Device* pDevice, UINT width, UINT height, DXGI_FORMAT format);
-		void Release() { pUav.Release(); pSrv.Release(); pTex.Release(); }
-	};
+	using Tex = CComputeTex;
 
 	void ReleaseTextures();
 	bool EnsureHalf(UINT width, UINT height);
