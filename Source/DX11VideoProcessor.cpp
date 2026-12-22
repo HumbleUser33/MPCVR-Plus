@@ -5396,6 +5396,12 @@ HRESULT CDX11VideoProcessor::GetCurentImage(long *pDIBImage)
 			EXECUTE_ASSERT(S_OK == CreateHDR10ToneMappingShader());
 			DLogIf(m_pPSHDR10ToneMapping, L"CDX11VideoProcessor::InitMediaType() m_pPSHDR10ToneMapping(type: '{}') created", m_iHdrLocalToneMappingType);
 		}
+
+		// The steps after the resize counted again, now that what decides them is back: the
+		// count above was made with HDR output still off and no tone mapping. A Dolby Vision
+		// film with a tone map method chosen was left one texture short by it, and black, until
+		// the window was resized; with the HDR curve on, the curve was gone just as long.
+		UpdatePostScaleTexures();
 	}
 
 	if (FAILED(hr)) {
