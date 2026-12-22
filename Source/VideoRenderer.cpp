@@ -29,6 +29,7 @@
 #include "VideoRendererInputPin.h"
 #include "Version.h"
 #include "VideoRenderer.h"
+#include "Threads.h"
 #include "SubPic/XySubPicProvider.h"
 #include "SubPic/XySubPicQueueImpl.h"
 
@@ -427,24 +428,6 @@ HRESULT CMpcVideoRenderer::DoRenderSample(IMediaSample* pSample)
 	return hr;
 }
 
-// A note on the thread itself, for whoever looks at a frozen player from outside.
-//
-// Windows keeps a description per thread and hands it out across processes, so a tool
-// that walks the stacks of a hung player can read it with no cooperation and no file
-// to leave behind. It is the only way to tell two waits apart that look identical in
-// a stack. Resolved at the first call because Windows 7 does not have it.
-static void SayWhatThisThreadWaitsFor(const std::wstring& what)
-{
-	using PFN_SetThreadDescription = HRESULT(WINAPI*)(HANDLE, PCWSTR);
-	static PFN_SetThreadDescription pfn = []() -> PFN_SetThreadDescription {
-		const HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
-		return kernel ? (PFN_SetThreadDescription)GetProcAddress(kernel, "SetThreadDescription") : nullptr;
-	}();
-	if (pfn) {
-		pfn(GetCurrentThread(), what.c_str());
-	}
-}
-
 // Who gives the graph its clock. The renderer schedules every picture against it, so
 // when it stops the first thing worth knowing is whose it is -- and a reference clock
 // that comes from the sound card stops when the sound does.
@@ -507,7 +490,7 @@ HRESULT CMpcVideoRenderer::WaitForRenderTime()
 	// from a wait that has already ended points at the wrong thing entirely.
 	const auto Leave = [&bSaidSo](HRESULT hr) {
 		if (bSaidSo) {
-			SayWhatThisThreadWaitsFor(L"MPCVR streaming");
+			NameThisThread(L"MPCVR streaming");
 		}
 		return hr;
 	};
@@ -566,9 +549,9 @@ HRESULT CMpcVideoRenderer::WaitForRenderTime()
 			// Half a second of waiting never happens while a film plays, so this
 			// costs nothing in the ordinary case.
 			bSaidSo = true;
-			SayWhatThisThreadWaitsFor(std::format(
+			NameThisThread(std::format(
 				L"MPCVR waiting for a picture's turn: advise {}, streaming {}, state {}",
-				m_dwAdvise ? L"live" : L"gone", m_bStreaming ? 1 : 0, (int)m_State));
+				m_dwAdvise ? L"live" : L"gone", m_bStreaming ? 1 : 0, (int)m_State).c_str());
 		}
 
 		if (!m_dwAdvise) {

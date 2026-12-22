@@ -248,6 +248,9 @@
     <ClInclude Include="SettingsField.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Threads.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="HdrCurveTuneProbe.h">
       <Filter>Header Files</Filter>
     </ClInclude>

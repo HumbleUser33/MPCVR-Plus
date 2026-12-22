@@ -21,6 +21,7 @@ interface __declspec(uuid("EB2CD9E6-BA08-4acb-AA0F-3D8D0DD521CA")) IOsdBitRateIn
 };
 
 #include "AudioInfo.h"
+#include "../Threads.h"
 
 class COsdTelemetry {
     std::thread m_worker;
@@ -107,6 +108,7 @@ class COsdTelemetry {
     static std::wstring Rate(DWORD x) { return x ? std::format(L"{:.2f} Mb/s", x / 1000000.0) : L"N/A"; }
 
     void Run(LUID luid, CComPtr<IPin>& sourcePin, unsigned generation) {
+        NameThisThread(L"MPCVR statistics");
         ComScope com;
         CComPtr<IOsdBitRateInfo> bitrate;
         std::wstring codec = L"N/A";

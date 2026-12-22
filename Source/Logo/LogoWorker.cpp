@@ -24,6 +24,7 @@
 #include "LogoWorker.h"
 #include "LogoLibrary.h"
 #include "LogoParams.h"
+#include "../Threads.h"
 
 namespace Logo {
 
@@ -221,6 +222,7 @@ std::wstring CWorker::Status() const
 
 void CWorker::RunRecognise()
 {
+	NameThisThread(L"MPCVR logo recognition");
 	const RemoveOptions ro;
 	struct Try { const Stored* kept; int dx, dy; double sum = 0; int sure = 0; };
 	std::vector<Try> tries;
@@ -291,6 +293,7 @@ void CWorker::RunRecognise()
 
 void CWorker::Run()
 {
+	NameThisThread(L"MPCVR logo analysis");
 	const CLocator::Options lo;
 	const CDeblender::Options fo;
 	CLocator loc;
