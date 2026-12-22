@@ -176,6 +176,8 @@ void CDX11VideoProcessor::CadenceRelease()
 	m_FrameMaker.Release();
 	m_bMadeGeneratorSet = false;
 	m_TexCadenceKeep.Release();
+	m_TexFgDraw.Release();
+	m_TexFgHeld.Release();
 	m_pCadenceDrawnQuery.Release();
 	for (auto& t : m_TexCadenceDump) {
 		t.Release();

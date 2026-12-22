@@ -953,6 +953,10 @@ void CDX11VideoProcessor::ReleaseDevice()
 	m_pResizeShaderConstantBuffer.Release();
 	m_pHalfOUtoInterlaceConstantBuffer.Release();
 	m_pFinalPassConstantBuffer.Release();
+	// Each made only where there is none (SetStereo3dTransform, ConvertTo444Pass): kept, they
+	// would be the old device's, used with the new one.
+	m_pPSHalfOUtoInterlace.Release();
+	m_pCSConvertTo444.Release();
 
 	if (m_pDeviceContext) {
 		// need ClearState() (see ReleaseVP()) and Flush() for ID3D11DeviceContext when using DXGI_SWAP_EFFECT_DISCARD in Windows 8/8.1

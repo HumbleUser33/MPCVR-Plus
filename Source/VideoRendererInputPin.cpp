@@ -188,6 +188,9 @@ STDMETHODIMP CVideoRendererInputPin::ActivateD3D11Decoding(ID3D11Device *pDevice
 	HRESULT hr = E_FAIL;
 	if (m_pBaseRenderer->m_VideoProcessor->Type() == VP_DX11) {
 		if (auto pDX11VP = dynamic_cast<CDX11VideoProcessor*>(m_pBaseRenderer->m_VideoProcessor.get())) {
+			// As CDX11VideoProcessor::Init has it: a decoder that comes again during a film takes
+			// away the device a redraw or a window being moved is using.
+			CAutoLock cRendererLock(&m_pBaseRenderer->m_RendererLock);
 			hr = pDX11VP->SetDevice(pDevice, pContext);
 		}
 	}
