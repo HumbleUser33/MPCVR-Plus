@@ -141,6 +141,9 @@
     <ClCompile Include="VideoRendererInputPin.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="VideoRendererSettings.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="CustomAllocator.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

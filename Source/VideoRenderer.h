@@ -143,6 +143,9 @@ private:
 	// to -- everything else passes straight through to the player.
 	HHOOK m_hKeyboardHook = nullptr;
 	int  m_presetKeys[PRESET_COUNT] = {};   // the key that recalls each preset and what is held with it, 0 for none
+	// The settings, the presets and these keys: VideoRendererSettings.cpp.
+	void ReadStoredSettings();
+	void ShipPresetsAgain(unsigned slots);
 	void ReadPresetKeys();
 	void RecallPreset(int slot);
 	// One shot, for the notice to be taken down while nothing else redraws the picture.
