@@ -239,10 +239,13 @@ notice its absence.
   upstream's, and the first change upstream makes to the file is a conflict the size of the
   file: 439 lines for `build_mpcvr.cmd`, tried. `-X ignore-cr-at-eol` hides that conflict
   and leaves the file with both kinds of ending.
-- **Two known conflict points**, both already met: the order of `superRes` and `rtxHDR` in
-  `InitializeD3D11VP` (upstream moved it; keep their order, keep our condition), and
-  `SetDirty()` in `PropPage.h` (upstream added a guard; keep it and keep our
-  `OnDeactivate()`).
+- **A known conflict point**, already met: the order of `superRes` and `rtxHDR` in
+  `InitializeD3D11VP` (upstream moved it; keep their order, keep our condition).
+- **Upstream's settings page is upstream's text**: `Source/PropPage.cpp`, `PropPage.h` and the
+  `IDD_MAINPROPPAGE` dialog are theirs to the byte, and nobody can open that page
+  (`dllmain.cpp` makes ours for its CLSID). A change of theirs there merges by itself; what
+  it adds for the user -- a new box, a new entry in a list -- goes in `Source/SettingsPage/`
+  by hand. The information page in the same file is the one in use.
 - **Upstream's Super Resolution test under Windows' automatic colour management** lives in
   `VPSuperResAllowed` (`Source/DX11VideoProcessorDlss.cpp`), not where upstream asks it.
   This fork asks it once for each turn of the processor, with the depth that turn takes:

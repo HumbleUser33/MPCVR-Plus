@@ -29,9 +29,10 @@
 // page, and owns every field of Settings_t between them -- which is why neither
 // the cross-page timer dance nor CopyDlssSettings is needed here.
 //
-// Upstream's page (CVRMainPPage, IDD_MAINPROPPAGE) is left in the tree exactly as
-// it is and offered by nobody: a merge from upstream then costs nothing, which is
-// the whole point of writing a new page rather than reworking theirs. Its CLSID is
+// Upstream's page (CVRMainPPage, IDD_MAINPROPPAGE) is left in the tree in upstream's
+// own text and offered by nobody: a merge from upstream then costs nothing, which is
+// the whole point of writing a new page rather than reworking theirs. So nothing is
+// added to it, a new method in one of its lists included: nobody sees it. Its CLSID is
 // another matter: GetPages() lists it and dllmain.cpp makes this page for it, since
 // every installation of the original has it registered and a host that makes pages
 // through COM finds nothing under ours unless the filter was registered itself. The
