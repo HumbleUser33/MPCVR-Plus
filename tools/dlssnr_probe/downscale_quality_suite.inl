@@ -35,6 +35,7 @@ struct DownScore {
 	double fold[3];     // amplitude surviving from 0.60, 0.75, 0.90
 	double alias;       // the worst of those
 	double halo;        // overshoot past the source's own range, at a step
+	double moved;       // how far the picture moved to the right, in output pixels
 	double error;       // flatness + alias: everything it got wrong, in one number
 	double ms;
 };
@@ -93,6 +94,23 @@ double AmplitudeAt(const std::vector<float>& rgba, int w, int h, double fOut)
 		rows++;
 	}
 	return rows ? total / rows : 0.0;
+}
+
+// How far a sinusoid moved to the right on its way, in output pixels, from the same two
+// quadratures: a reduction has no business moving the picture, and an amplitude cannot
+// tell. Every method but Box once moved it by a quarter of a pixel at two to one.
+double ShiftAt(const std::vector<float>& rgba, int w, int h, double fOut)
+{
+	const double k = 2.0 * 3.14159265358979323846 * fOut;
+	double re = 0.0, im = 0.0;
+	// Whole periods, or what is left of the mean leaks into the phase.
+	const int skip = 8, periods = (int)((w - 2 * skip) * fOut), n = (int)(periods / fOut);
+	for (int x = skip; x < skip + n; x++) {
+		const double v = rgba[((size_t)(h / 2) * w + x) * 4];
+		re += v * cos(k * (x + 0.5));
+		im += v * sin(k * (x + 0.5));
+	}
+	return atan2(im, re) / k;
 }
 
 double OvershootAt(const std::vector<float>& rgba, int w, int h, double lo, double hi)
@@ -265,6 +283,9 @@ static int RunDownscaleQuality(ID3D11Device* dev, ID3D11DeviceContext* ctx, cons
 			// 0.4 was the amplitude written in.
 			s.keep[f] = ok ? AmplitudeAt(out, dw, dh, kKeep[f]) / 0.4 : 0.0;
 			s.flatness = std::max(s.flatness, fabs(s.keep[f] - 1.0));
+			if (f == 0 && ok) {
+				s.moved = ShiftAt(out, dw, dh, kKeep[f]);
+			}
 		}
 		for (int f = 0; f < 3 && ok; f++) {
 			SineSource(src, sw, sh, kFold[f], ratio);
@@ -308,13 +329,16 @@ static int RunDownscaleQuality(ID3D11Device* dev, ID3D11DeviceContext* ctx, cons
 	std::sort(scores.begin(), scores.end(),
 		[](const DownScore& a, const DownScore& b) { return a.error < b.error; });
 
-	printf("  %-14s %6s %6s %6s %8s | %6s %6s %6s %7s | %6s %7s\n",
-		"", "0.125", "0.250", "0.375", "flatness", "0.60", "0.75", "0.90", "alias", "halo", "error");
+	int failures = 0;
+	printf("  %-14s %6s %6s %6s %8s | %6s %6s %6s %7s | %6s %7s | %7s\n",
+		"", "0.125", "0.250", "0.375", "flatness", "0.60", "0.75", "0.90", "alias", "halo", "error", "moved");
 	for (const auto& s : scores) {
-		printf("  %-14s %6.3f %6.3f %6.3f %8.3f | %6.3f %6.3f %6.3f %7.3f | %6.3f %7.3f\n",
+		printf("  %-14s %6.3f %6.3f %6.3f %8.3f | %6.3f %6.3f %6.3f %7.3f | %6.3f %7.3f | %+7.3f\n",
 			s.name, s.keep[0], s.keep[1], s.keep[2], s.flatness,
-			s.fold[0], s.fold[1], s.fold[2], s.alias, s.halo, s.error);
+			s.fold[0], s.fold[1], s.fold[2], s.alias, s.halo, s.error, s.moved);
+		failures += fabs(s.moved) > 0.005 ? 1 : 0;
 	}
+	printf("  [%s] none moves the picture\n", failures ? "FAIL" : "ok  ");
 
 	printf("\n  best first, by the root mean square of all six errors -- what the picture\n"
 	       "  should still have and does not, and what it should not have and does:\n");
@@ -328,8 +352,8 @@ static int RunDownscaleQuality(ID3D11Device* dev, ID3D11DeviceContext* ctx, cons
 	for (const auto& s : scores) {
 		printf("%s %.2f ms  ", s.name, s.ms);
 	}
-	printf("\n\n=== Result ===\n  0 check(s) failed\n");
-	return 0;
+	printf("\n\n=== Result ===\n  %d check(s) failed\n", failures);
+	return failures ? 1 : 0;
 }
 
 } // namespace temporal

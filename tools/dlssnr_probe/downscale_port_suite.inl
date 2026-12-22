@@ -34,7 +34,7 @@ constexpr double kPi = 3.14159265358979323846;
 
 double PortSinc(double x)
 {
-	if (x == 0.0) {
+	if (fabs(x) < 1e-3) {   // as the shader has it, whose sin() is not good enough there
 		return 1.0;
 	}
 	x *= kPi;
@@ -47,7 +47,7 @@ double PortBilinear(double x) { x = fabs(x); return x < 1.0 ? 1.0 - x : 0.0; }
 double PortHamming(double x)
 {
 	x = fabs(x);
-	if (x == 0.0) {
+	if (x < 1e-3) {
 		return 1.0;
 	}
 	if (x >= 1.0) {
@@ -145,14 +145,14 @@ void PortConvolve(const std::vector<float>& src, int sw, int sh,
 		for (int x = 0; x < outW; x++) {
 			const int at = axis == 0 ? x : y;
 			const float tex = (at + 0.5f) / outAlong;
-			const float pos = tex * inAlong + 0.5f;
+			const float pos = tex * inAlong;   // texel n has its centre at n + 0.5
 			const int low = (int)floorf(pos - support);
 			const int high = (int)ceilf(pos + support);
 
 			double ww = 0.0, absw = 0.0, acc[4] = { 0, 0, 0, 0 };
 			bool onEdge = false;
 			for (int n = low; n < high; n++) {
-				const float arg = (n - pos + 0.5f) * ss;
+				const float arg = (n + 0.5f - pos) * ss;
 				// near is a macro in windef.h, of all things.
 				const double tieWindow = std::max(1e-5, (double)pos * 1e-6);
 				for (const double e : kern.edges) {
@@ -353,13 +353,13 @@ static int RunDownscalePort(ID3D11Device* dev, ID3D11DeviceContext* ctx)
 					const int px = (int)((p / 4) % c.dw), py = (int)((p / 4) / c.dw);
 					const float scaleY = (float)c.sh / c.dh;
 					const float supportY = (float)kern->support * scaleY;
-					const float posY = ((py + 0.5f) / c.dh) * c.sh + 0.5f;
+					const float posY = ((py + 0.5f) / c.dh) * c.sh;
 					printf("      at %d,%d ch %d: gpu %.6f cpu %.6f | y pos %.7f support %.7f"
 					       " taps [%d,%d) args",
 						px, py, (int)(p % 4), gpu[p], cpu[p], posY, supportY,
 						(int)floorf(posY - supportY), (int)ceilf(posY + supportY));
 					for (int n = (int)floorf(posY - supportY); n < (int)ceilf(posY + supportY); n++) {
-						printf(" %.6f", (n - posY + 0.5f) * (1.0f / scaleY));
+						printf(" %.6f", (n + 0.5f - posY) * (1.0f / scaleY));
 					}
 					printf("\n");
 					shown++;

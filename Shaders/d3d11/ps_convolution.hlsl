@@ -27,7 +27,9 @@ static const float ss = 1.0 / scale[AXIS];
 
 float4 main(PS_INPUT input) : SV_Target
 {
-    float pos = input.Tex[AXIS] * wh[AXIS] + 0.5;
+    // In texels, where texel n has its centre at n + 0.5. Half a texel more is what Direct3D 9
+    // wants, and here it moved the picture by half a pixel of the source, up and to the left.
+    float pos = input.Tex[AXIS] * wh[AXIS];
 
     int low = (int)floor(pos - support);
     int high = (int)ceil(pos + support);
@@ -36,7 +38,7 @@ float4 main(PS_INPUT input) : SV_Target
     float4 avg = 0;
 
     [loop] for (int n = low; n < high; n++) {
-        float w = filter((n - pos + 0.5) * ss);
+        float w = filter((n + 0.5 - pos) * ss);
         ww += w;
 #if (AXIS == 0)
         avg += w * tex.Sample(samp, float2((n + 0.5) * dxdy.x, input.Tex.y));

@@ -36,7 +36,8 @@ inline float filter(float x)
 {
     if (x < 0.0)
         x = -x;
-    if (x == 0.0)
+    // sin() is good to a thousandth, not to a thousandth of itself: next to 0 the quotient is not 1
+    if (x < 1e-3)
         return 1.0;
     if (x >= 1.0)
         return 0.0;
@@ -70,7 +71,7 @@ inline float filter(float x)
 #define filter_support (3.0)
 inline float sinc_filter(float x)
 {
-    if (x == 0.0)
+    if (abs(x) < 1e-3) // see hamming
         return 1.0;
     x *= PI;
     return sin(x) / x;
