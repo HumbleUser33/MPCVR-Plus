@@ -37,7 +37,7 @@ float4 main(PS_INPUT input) : SV_Target
     if (t) {
         // original pixels
         float4 Q0 = tex.Sample(samp, float2((pos - 1.5) * dxdy.x, input.Tex.y));
-        float4 Q1 = tex.Sample(samp, float2((pos - 1.5) * dxdy.x, input.Tex.y));
+        float4 Q1 = tex.Sample(samp, float2((pos - 0.5) * dxdy.x, input.Tex.y));
         float4 Q3 = tex.Sample(samp, float2((pos + 1.5) * dxdy.x, input.Tex.y));
         float4 Q4 = tex.Sample(samp, float2((pos + 2.5) * dxdy.x, input.Tex.y));
         float4 Q5 = tex.Sample(samp, float2((pos + 3.5) * dxdy.x, input.Tex.y));
@@ -46,7 +46,7 @@ float4 main(PS_INPUT input) : SV_Target
     if (t) {
         // original pixels
         float4 Q0 = tex.Sample(samp, float2(input.Tex.x, (pos - 1.5) * dxdy.y));
-        float4 Q1 = tex.Sample(samp, float2(input.Tex.x, (pos - 1.5) * dxdy.y));
+        float4 Q1 = tex.Sample(samp, float2(input.Tex.x, (pos - 0.5) * dxdy.y));
         float4 Q3 = tex.Sample(samp, float2(input.Tex.x, (pos + 1.5) * dxdy.y));
         float4 Q4 = tex.Sample(samp, float2(input.Tex.x, (pos + 2.5) * dxdy.y));
         float4 Q5 = tex.Sample(samp, float2(input.Tex.x, (pos + 3.5) * dxdy.y));
@@ -55,8 +55,8 @@ float4 main(PS_INPUT input) : SV_Target
 #endif
         float3 wset0 = float3(2., 1., 0.) * PI + t * PI;
         float3 wset1 = float3(1., 2., 3.) * PI - t * PI;
-        float3 wset0s = wset0 * .5;
-        float3 wset1s = wset1 * .5;
+        float3 wset0s = wset0 / 3.; // the window is a sinc as wide as the three lobes
+        float3 wset1s = wset1 / 3.;
         float3 w0 = sin(wset0) * sin(wset0s) / (wset0 * wset0s);
         float3 w1 = sin(wset1) * sin(wset1s) / (wset1 * wset1s);
 
