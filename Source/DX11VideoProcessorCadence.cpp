@@ -161,7 +161,7 @@ void CDX11VideoProcessor::CadenceReset()
 	m_fgRifeJudgedFrames = m_fgRifeJudgedTaken = 0;
 	m_fgRifeJudgedShort = 0;
 	m_bFgHeld = false;
-	m_cadenceVfgShort = 0;
+	m_cadenceShort = 0;
 	m_bCadenceRetimeEcho = false;
 }
 
@@ -669,6 +669,15 @@ void CDX11VideoProcessor::FgJudge()
 		}
 	}
 	if (!m_FrameMaker.MakesVfg()) {
+		// EchoFG by the count alone: its time is that of a GPU its driver leaves at the clock the film
+		// needs, and says little of what it would do faster.
+		if (m_fgPlanned >= 240) {
+			if (m_fgShort * 8 > m_fgPlanned && !m_FrameMaker.MakesRife()) {
+				EchoDown(std::format(L"frame generation: {} of {} pictures with no time", m_fgShort, m_fgPlanned));
+				m_fgWarm = 0;
+			}
+			m_fgPlanned = m_fgShort = 0;
+		}
 		return;
 	}
 	const int every = FgEvery();
@@ -912,11 +921,25 @@ void CDX11VideoProcessor::CadenceJudgeVfg()
 	}
 }
 
-// A hiccup VFG had no time for: two in a row, its model one step cheaper.
-void CDX11VideoProcessor::CadenceVfgShort(const bool bVfg)
+// A hiccup there was no time for: two in a row, VFG's model one step cheaper, or EchoFG without its
+// own passes where it makes them.
+void CDX11VideoProcessor::CadenceShort(const bool bVfg)
 {
-	if (bVfg && ++m_cadenceVfgShort >= 2) {
-		CadenceVfgDown(L"had no time for two hiccups in a row");
+	if (++m_cadenceShort >= 2) {
+		if (bVfg) {
+			CadenceVfgDown(L"had no time for two hiccups in a row");
+		} else {
+			EchoDown(L"cadence slips: no time for two hiccups in a row");
+		}
+	}
+}
+
+void CDX11VideoProcessor::EchoDown(const std::wstring& why)
+{
+	m_cadenceShort = 0;
+	const double ms = m_FrameMaker.EchoMs();
+	if (m_FrameMaker.StepDownEcho() && m_PacingTrace.Enabled()) {
+		m_PacingTrace.Note(std::format(L"{}, EchoFG taking {:.1f} ms each: without its own passes from here", why, ms));
 	}
 }
 
@@ -925,7 +948,7 @@ void CDX11VideoProcessor::CadenceVfgShort(const bool bVfg)
 void CDX11VideoProcessor::CadenceVfgDown(const std::wstring& why)
 {
 	const unsigned mode = m_FrameMaker.VfgMode();
-	m_cadenceVfgShort = 0;
+	m_cadenceShort = 0;
 	if (!m_FrameMaker.StepDown()) {
 		return;
 	}
@@ -973,7 +996,7 @@ bool CDX11VideoProcessor::CadencePresentMade(const CPresentSchedule::Plan& plan,
 			m_PacingTrace.Note(std::format(L"cadence slips: no interpolated frame, no time left for {}", Who(bEchoQuicker)));
 		}
 		m_bCadenceRetimeEcho = m_bCadenceRetimeEcho || bEchoQuicker;
-		CadenceVfgShort(bVfg);
+		CadenceShort(bVfg);
 		return false;
 	}
 	bool bEchoFG = !bVfg;   // EchoFG makes it
@@ -989,7 +1012,7 @@ bool CDX11VideoProcessor::CadencePresentMade(const CPresentSchedule::Plan& plan,
 				m_PacingTrace.Note(std::format(L"cadence slips: no interpolated frame, the picture after it drawn too late for {}",
 					Who(bEchoQuicker)));
 			}
-			CadenceVfgShort(bVfg);
+			CadenceShort(bVfg);
 			return false;
 		}
 		// From now: the made picture's time against its refresh, as MadePlan reckons it; VFG's
@@ -998,15 +1021,13 @@ bool CDX11VideoProcessor::CadencePresentMade(const CPresentSchedule::Plan& plan,
 		double tNow = 0.5;
 		if (bVfg) {
 			made = m_PresentSchedule.MadePlan(tickNow + TicksFor(vfgMs), plan, tNow);
-			if (made.bValid) {
-				m_cadenceVfgShort = 0;
-			} else {
+			if (!made.bValid) {
 				bEchoFG = true;
 				tNow = 0.5;
 				if (m_PacingTrace.Enabled()) {
 					m_PacingTrace.Note(std::format(L"cadence slips: no time left for {}, {} instead", Who(false), Who(true)));
 				}
-				CadenceVfgShort(true);
+				CadenceShort(true);
 			}
 		}
 		if (bEchoFG) {
@@ -1017,6 +1038,9 @@ bool CDX11VideoProcessor::CadencePresentMade(const CPresentSchedule::Plan& plan,
 			m_bCadenceRetimeEcho = true;
 			if (m_PacingTrace.Enabled()) {
 				m_PacingTrace.Note(std::format(L"cadence slips: no interpolated frame, no time left for {}", Who(true)));
+			}
+			if (!bVfg) {
+				CadenceShort(false);
 			}
 			return false;
 		}
@@ -1086,8 +1110,13 @@ bool CDX11VideoProcessor::CadencePresentMade(const CPresentSchedule::Plan& plan,
 			m_PacingTrace.Note(std::format(L"cadence slips: interpolated frame left out, not done by its refresh ({} expected)",
 				Who(bEchoFG)));
 		}
-		CadenceVfgShort(!bEchoFG);
+		if (!bVfg || !bEchoFG) {
+			CadenceShort(!bEchoFG);
+		}
 		return false;
+	}
+	if (!bVfg || !bEchoFG) {
+		m_cadenceShort = 0;
 	}
 	// DXGI is next read after the drawn picture's Present, and may then name this one already: that
 	// the one before was never named says nothing.

@@ -109,6 +109,10 @@ public:
 	// to medium to low, then EchoFG. False when nothing is cheaper. Not while a picture made is
 	// yet to be composed: EchoFG's turn lets go of VFG's.
 	bool StepDown();
+	// EchoFG without its own passes (CEchoSynth11::SetJudged), EchoStorm's synthesis alone, which
+	// takes half the time and less: where the GPU has no time for them, until the pictures' size
+	// changes (Take). False where it is so already.
+	bool StepDownEcho();
 	unsigned VfgMode() const { return m_vfgMode; }
 	// EchoFG makes the pictures because VFG's low model had no time either.
 	bool SteppedOffVfg() const { return m_bSteppedOffVfg; }
@@ -190,8 +194,9 @@ public:
 	// bTime: the GPU time of it measured, when no measurement is waiting to be read.
 	// With Source::Merged, pMotion is the camera field and pRaw the raw one, made one here once
 	// a pair, pBackward (Last's pixels from Before's) checking it where given; without pRaw,
-	// pMotion is taken as it is. EchoFG begins the picture before's own vectors from pBackward too. bEchoFG: EchoFG's even where VFG makes the pictures, for a
-	// hiccup VFG has no time for (EchoMs). motionName: the caller's name for what pMotion holds,
+	// pMotion is taken as it is. EchoFG begins the picture before's own vectors from pBackward too.
+	// bEchoFG: EchoFG's even where VFG makes the pictures, for a hiccup VFG has no time for
+	// (EchoMs). motionName: the caller's name for what pMotion holds,
 	// the same while it holds the same vectors and never again after: EchoFG then keeps the
 	// pair's passes from one picture of the pair to the next (CEchoSynth11::Make's pairKey),
 	// as it does on the motion measured or made one here. 0: pMotion is analysed every picture.
@@ -265,6 +270,7 @@ private:
 	unsigned m_vfgAsked = CVfgGenerator::Medium;   // the model the settings ask for
 	unsigned m_vfgMode = CVfgGenerator::Medium;    // the one loaded, lower after a step down
 	bool m_bSteppedOffVfg = false;
+	bool m_bJudged = true;               // EchoFG's own passes (StepDownEcho)
 	UINT m_vfgFlow = 0;
 	CVfgGenerator m_Vfg;
 	std::thread m_vfgThread;

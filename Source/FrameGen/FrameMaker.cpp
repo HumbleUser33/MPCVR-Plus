@@ -70,6 +70,14 @@ HRESULT ReadTiming(ID3D11DeviceContext* pContext, CComPtr<ID3D11Query> (&q)[3], 
 void CFrameMaker::SetGenerator(const Generator generator, const unsigned vfgMode)
 {
 	const unsigned mode = std::min(vfgMode, (unsigned)CVfgGenerator::High);
+	if (!m_bJudged) {
+		m_bJudged = true;   // asked for again: EchoFG has its own passes back
+		m_echoTimes.Clear();
+		m_pairTimes.Clear();
+		if (m_bReady) {
+			EnsureSynth();
+		}
+	}
 	if (generator == m_wanted && mode == m_vfgAsked && mode == m_vfgMode) {
 		return;
 	}
@@ -206,6 +214,17 @@ bool CFrameMaker::StepDown()
 	SetGenerator(Generator::EchoFG, m_vfgAsked);
 	m_bSteppedOffVfg = true;
 	return true;
+}
+
+bool CFrameMaker::StepDownEcho()
+{
+	if (!m_bJudged || !m_bReady) {
+		return false;
+	}
+	m_bJudged = false;
+	m_echoTimes.Clear();   // what it takes now is timed again
+	m_pairTimes.Clear();
+	return EnsureSynth();
 }
 
 std::wstring CFrameMaker::VfgStatus() const
@@ -410,6 +429,7 @@ void CFrameMaker::Release(const bool bWait)
 	StopRife(bWait);
 	ReapRife(bWait);
 	m_bRifeFailed = false;
+	m_bJudged = true;
 	Reset();
 	m_Synth.Release();
 	m_PairFlow.Release();
@@ -479,6 +499,7 @@ bool CFrameMaker::Take(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, ID3
 		StopVfg();
 		StopRife(false);
 		m_bRifeFailed = false;
+		m_bJudged = true;
 		m_rect = rect;
 		m_format = bb.Format;
 		Reset();
@@ -574,7 +595,7 @@ std::wstring CFrameMaker::Status() const
 bool CFrameMaker::EnsureSynth()
 {
 	m_bMotionSet = false;
-	m_Synth.SetJudged(true);
+	m_Synth.SetJudged(m_bJudged);
 	m_Synth.SetAnalysisScale(Width() > 2560 || (m_source != Source::EchoStorm && m_PairFlow.HasFlow()) ? 4 : 2);
 	return m_Synth.Ensure(m_pDevice, Width(), Height());
 }

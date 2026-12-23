@@ -3415,16 +3415,19 @@ no time left to be made before its refresh shows the drawn picture nearer it too
 
 **A generator that cannot keep up** is left for the next one down, VFG's model below the one asked
 for, to the low one, then EchoFG: when an interval's pictures take longer than nine tenths of it --
-the high model above, known as soon as it is loaded -- or when one picture in eight had no time over
-some five seconds at 60Hz. The statistics name the model that was too slow. One in twenty was enough
+the high model above, known as soon as it is loaded -- or when one picture in eight had no time
+over some five seconds at 60Hz. The statistics name the model that was too slow. EchoFG has a step
+of its own, by the count alone: where one picture in eight has no time, or two hiccups in a row, it
+goes on without the passes it adds to EchoStorm's synthesis, for half the time and less, until the
+picture's size or the setting changes; the pacing trace says so. One in twenty was enough for VFG
 until then, and the first picture of an interval had too little of it at 60Hz (below): VFG's medium
 model with its motion on 800 lines, under FSRCNNX 16 AR and RTX Video HDR full screen at 4K, was
 given up after 8 s for the low one, 63 pictures of 241 short by 0.1 to 0.5 ms, and the high one
-took 15 s to go through the medium to the low with hardly a picture made meanwhile. Since, the medium
-makes every one it is asked for, 1506 refreshes of 1506 with a frame of their own, and the high one
-is the medium after 0.9 s. Each picture is asked for a frame, some two refreshes, the frames waiting
-in the swap chain and a picture's making earlier, so that it is there before the first refresh after
-the one before it.
+took 15 s to go through the medium to the low with hardly a picture made meanwhile. Since, the
+medium makes every one it is asked for, 1506 refreshes of 1506 with a frame of their own, and the
+high one is the medium after 0.9 s. Each picture is asked for a frame, some two refreshes, the
+frames waiting in the swap chain and a picture's making earlier, so that it is there before the
+first refresh after the one before it.
 
 **A change of the screen's mode is not the GPU's fault.** The target changed while a film plays,
 the player's own mode or HDR switched on hold the presentation for a moment, and the schedule then

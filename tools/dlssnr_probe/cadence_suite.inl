@@ -1274,6 +1274,28 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 				const char* how = maker.LastMotion() == CFrameMaker::Motion::OpticalFlow ? "Optical Flow on the pair"
 					: maker.LastMotion() == CFrameMaker::Motion::EchoStorm ? "EchoStorm on the pair" : "no motion";
 				Out("  the frame maker on its own, %s: PSNR against the picture truly there %.2f dB\n", how, PsnrBgra(truth, own, W, H, true, margin));
+
+				// Where the GPU has no time for EchoFG's own passes (CFrameMaker::StepDownEcho): EchoStorm's
+				// synthesis alone, until the generator is asked for again. Each expected from a synthesis that
+				// has made as many pictures, which the grain's seed counts.
+				std::vector<uint8_t> light, back, plain, judged;
+				const bool bDown = maker.StepDownEcho() && !maker.StepDownEcho()
+					&& maker.Make(ctx, t, 0, flow.MotionView(), 0, false) && ReadTexture(dev, ctx, maker.Made(0).pTexture, 4, light);
+				const uint32_t lightCells = maker.SynthCells();
+				maker.SetGenerator(CFrameMaker::Generator::EchoFG, maker.VfgMode());
+				const bool bUp = bDown && maker.Make(ctx, t, 0, flow.MotionView(), 0, false) && ReadTexture(dev, ctx, maker.Made(0).pTexture, 4, back);
+				CEchoSynth11 made3, made4;
+				made3.SetAnalysisScale(lightCells);
+				made4.SetJudged(true);
+				bool bLight = bUp && made3.Init(dev) && made3.Ensure(dev, W, H) && made4.Init(dev) && made4.Ensure(dev, W, H);
+				for (int i = 0; i < 4 && bLight; i++) {
+					bLight = (i == 3 || made3.Make(ctx, texA.pShaderResource, texC.pShaderResource, flow.MotionView(), outUav, t, 0, 203.0f, 0.6f, 1.0f))
+						&& (i != 2 || ReadTexture(dev, ctx, texOut.pTexture, 4, plain))
+						&& made4.Make(ctx, texA.pShaderResource, texC.pShaderResource, flow.MotionView(), outUav, t, 0, 203.0f, 0.6f, 1.0f)
+						&& (i != 3 || ReadTexture(dev, ctx, texOut.pTexture, 4, judged));
+				}
+				Check(bLight && light == plain && back == judged && light != back,
+					std::format("EchoFG stepped down makes EchoStorm's picture, and its own again once asked for, at {}x{}", W, H).c_str());
 			}
 		}
 

@@ -760,9 +760,10 @@ private:
 	// cheaper where it has no room (CFrameMaker::StepDown): decided on what it takes against a
 	// refresh before a hiccup needs it, and on two hiccups in a row it had no time for.
 	void CadenceJudgeVfg();
-	void CadenceVfgShort(bool bVfg);
+	void CadenceShort(bool bVfg);
 	void CadenceVfgDown(const std::wstring& why);
-	unsigned m_cadenceVfgShort = 0;            // hiccups in a row VFG had no time for
+	void EchoDown(const std::wstring& why);
+	unsigned m_cadenceShort = 0;               // hiccups in a row there was no time for
 	bool m_bCadenceRetimeEcho = false;         // a hiccup refused on EchoFG's time: timed again
 	// MPCVR_CADENCE_DUMP: the first made pictures kept with the two they were made between
 	Tex2D_t m_TexCadenceDump[3];
