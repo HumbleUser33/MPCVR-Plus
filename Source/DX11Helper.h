@@ -190,66 +190,68 @@ struct Tex11Video_t : Tex2D_t
 	}
 };
 
+// The textures the steps after the resize draw into, two in turn. A texture is made when a step
+// first draws into it, not when the steps are counted: the first step mostly reads the picture
+// where it already lies, and the last one draws into the back buffer, so that a chain of one
+// step needs none and a chain of two needs one -- 66 MB each at 4K in half floats.
 class CTex2DRing
 {
 	Tex2D_t Texs[2];
-	int index = 0;
+	CComPtr<ID3D11Device> pDevice;
+	DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+	UINT width = 0;
+	UINT height = 0;
+	int index = 1;
 	UINT size = 0;
 
 public:
-	HRESULT CheckCreate(ID3D11Device* pDevice, const DXGI_FORMAT format, const UINT width, const UINT height, const UINT num) {
-		HRESULT hr = S_FALSE;
+	HRESULT CheckCreate(ID3D11Device* _pDevice, const DXGI_FORMAT _format, const UINT _width, const UINT _height, const UINT num) {
 		if (num == 0) {
 			Release();
-			return hr;
+			return S_FALSE;
 		}
-
-		index = 0;
-		size = 0;
-		hr = Texs[0].CheckCreate(pDevice, format, width, height, Tex2D_DefaultShaderRTarget);
-		size++;
-		if (S_OK == hr && num >= 2) {
-			hr = Texs[1].CheckCreate(pDevice, format, width, height, Tex2D_DefaultShaderRTarget);
-			size++;
+		if (pDevice != _pDevice || format != _format || width != _width || height != _height) {
+			Release();
+			pDevice = _pDevice;
+			format = _format;
+			width = _width;
+			height = _height;
 		}
-		else {
+		size = std::min(num, 2u);
+		if (size < 2) {
 			Texs[1].Release();
 		}
-		return hr;
-	}
-
-	HRESULT Create(ID3D11Device* pDevice, const DXGI_FORMAT format, const UINT width, const UINT height, const UINT num) {
-		Release();
-		HRESULT hr = S_FALSE;
-		if (num >= 1) {
-			hr = Texs[0].Create(pDevice, format, width, height, Tex2D_DefaultShaderRTarget);
-			size++;
-			if (S_OK == hr && num >= 2) {
-				hr = Texs[1].Create(pDevice, format, width, height, Tex2D_DefaultShaderRTarget);
-				size++;
-			}
-		}
-		return hr;
+		index = 1;
+		return S_OK;
 	}
 
 	UINT Size() {
 		return size;
 	}
 
+	UINT Width() const { return width; }
+	UINT Height() const { return height; }
+
 	void Release() {
 		Texs[0].Release();
 		Texs[1].Release();
-		index = 0;
+		pDevice.Release();
+		format = DXGI_FORMAT_UNKNOWN;
+		width = 0;
+		height = 0;
+		index = 1;
 		size = 0;
 	}
 
-	Tex2D_t* GetFirstTex() {
-		index = 0;
-		return &Texs[0];
+	// Another picture: the next texture is the first.
+	void Start() {
+		index = 1;
 	}
 
+	// The texture the next step draws into; without one (no memory) its pTexture is null.
 	Tex2D_t* GetNextTex() {
 		index = (index + 1) & 1;
+		Texs[index].CheckCreate(pDevice, format, width, height, Tex2D_DefaultShaderRTarget);
 		return &Texs[index];
 	}
 };

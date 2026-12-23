@@ -4962,8 +4962,9 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 
 	if (numSteps) {
 		UINT step = 0;
-		Tex2D_t* pTex = m_TexsPostScale.GetFirstTex();
-		ID3D11Texture2D* pRT = pTex->pTexture;
+		m_TexsPostScale.Start();
+		Tex2D_t* pTex = nullptr;          // what the step before drew into
+		ID3D11Texture2D* pRT = nullptr;
 
 		auto StepSetting = [&]() {
 			step++;
@@ -4977,7 +4978,7 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 		};
 
 		CRect rect;
-		rect.IntersectRect(dstRect, CRect(0, 0, pTex->desc.Width, pTex->desc.Height));
+		rect.IntersectRect(dstRect, CRect(0, 0, m_TexsPostScale.Width(), m_TexsPostScale.Height()));
 
 		if (m_D3D11VP.IsReady()) {
 			m_bVPScalingUseShaders = rSrc.Width() != dstRect.Width() || rSrc.Height() != dstRect.Height();
@@ -5007,7 +5008,8 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 			rRead = rSrc;
 		} else if (rSrc != dstRect || rotation != 0) {
 			m_DlssStageTimes.Begin(m_pDeviceContext, CGpuStageTimes::Resize);
-			hr = ResizeShaderPass(*pInputTexture, pRT, rSrc, dstRect, rotation);
+			pTex = m_TexsPostScale.GetNextTex();
+			hr = ResizeShaderPass(*pInputTexture, pTex->pTexture, rSrc, dstRect, rotation);
 			m_DlssStageTimes.End(m_pDeviceContext, CGpuStageTimes::Resize);
 		} else {
 			pTex = pInputTexture; // Hmm
