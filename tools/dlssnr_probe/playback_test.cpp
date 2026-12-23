@@ -4971,7 +4971,8 @@ int wmain(int argc, wchar_t* argv[])
 	// --clean: each path gains with the cleaning, and alike, since the same planes reach
 	// all three; and Super Resolution chosen leaves the picture as it was without it.
 	// The other deblockings, on the shaders' path and the processor's: they gain there too, and
-	// SPP and the network leave fewer blocks than PP7 at the same level.
+	// SPP leaves fewer blocks than PP7 at the same level. The two that keep the picture sharp do not
+	// set out to: they are measured on what else they leave (dlssnr_harness --tclean).
 	if (g_bClean && only < 0) {
 		const struct { int off, on; const wchar_t* where; } pairs[] = {
 			{ 1, 2, L"on the planes" }, { 4, 5, L"back into the processor's planes" }, { 6, 7, L"on the planes" },
@@ -4979,7 +4980,7 @@ int wmain(int argc, wchar_t* argv[])
 		const struct { int off, on, pp7; const wchar_t* where; bool bFewer; } otherPairs[] = {
 			{ 1, 10, 2, L"SPP 3, on the planes", true }, { 4, 11, 5, L"SPP 3, back into the processor's planes", true },
 			{ 1, 12, 2, L"on the grid 3, on the planes", false }, { 4, 13, 5, L"on the grid 3, back into the processor's planes", false },
-			{ 1, 14, 2, L"network 3, on the planes", true }, { 4, 15, 5, L"network 3, back into the processor's planes", true },
+			{ 1, 14, 2, L"network 3, on the planes", false }, { 4, 15, 5, L"network 3, back into the processor's planes", false },
 		};
 		printf("the artifact removal, path by path\n");
 		double lo = 1e9, hi = -1e9;
