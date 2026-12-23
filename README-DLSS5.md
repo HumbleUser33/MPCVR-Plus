@@ -1111,10 +1111,12 @@ frequencies in cycles per output pixel:
 back more contrast than it was given is as wrong as one that loses some, and says so here
 instead of being rewarded for looking sharper. The list is in that order.
 
-The figures are of December 2026, after a fault of all of them but Box was put right: on
-Direct3D 11 they were centred half a pixel of the source beside the place they were making, up and
-to the left. The picture moved by as much, the taps fell unevenly about it, and the edges rang two
-to four times harder than they do here (Lanczos 0.045, Bicubic sharp 0.075).
+The figures are of December 2026, after a fault of all of them was put right: on Direct3D 11 they
+were centred half a pixel of the source beside the place they were making, up and to the left (Box
+too, but where the picture is reduced by two exactly, as here). The picture moved by as much, the
+taps fell unevenly about it, and the edges rang two to four times harder than they do here (Lanczos
+0.045, Bicubic sharp 0.075). Set against an exact reduction at 1.6 and 2.7 to 1, no method moves the
+picture by 0.02 pixel now, where 3.5 moved it by 0.15 to 0.49 (`playback_test --parity`).
 
 **Lanczos and Spline36 are within ten per cent of each other and differ in taste rather than in
 worth.** Spline36 is the flattest in band -- 0.999 and 0.995, neither softening nor inventing --
