@@ -1099,28 +1099,33 @@ frequencies in cycles per output pixel:
 | | 0.125 | 0.250 | 0.375 | 0.60 | 0.75 | 0.90 | halo | error |
 |---|---|---|---|---|---|---|---|---|
 | | *kept* | *kept* | *kept* | *folded* | *folded* | *folded* | | |
-| **Lanczos** | 1.003 | 1.010 | 0.881 | 0.178 | 0.010 | 0.004 | 0.045 | **0.087** |
-| **Bicubic sharp** | 1.063 | 1.118 | 0.936 | 0.136 | 0.118 | 0.044 | 0.075 | **0.097** |
-| **Spline36** | 1.000 | 0.993 | 0.856 | 0.200 | 0.007 | 0.004 | 0.040 | **0.101** |
-| Bicubic | 0.995 | 0.941 | 0.772 | 0.276 | 0.058 | 0.004 | 0.025 | 0.150 |
-| Bilinear | 0.962 | 0.853 | 0.691 | 0.346 | 0.146 | 0.024 | 0.000 | 0.208 |
-| Hamming *(default)* | 0.968 | 0.880 | 0.748 | 0.467 | 0.303 | 0.204 | 0.000 | 0.268 |
+| **Lanczos** | 1.003 | 1.011 | 0.881 | 0.181 | 0.010 | 0.001 | 0.012 | **0.089** |
+| **Spline36** | 0.999 | 0.995 | 0.846 | 0.184 | 0.009 | 0.005 | 0.014 | **0.098** |
+| **Bicubic sharp** | 1.070 | 1.130 | 0.934 | 0.122 | 0.156 | 0.114 | 0.028 | **0.114** |
+| Bicubic | 0.995 | 0.936 | 0.758 | 0.273 | 0.067 | 0.000 | 0.009 | 0.154 |
+| Bilinear | 0.943 | 0.788 | 0.574 | 0.204 | 0.056 | 0.000 | 0.000 | 0.214 |
+| Hamming *(default)* | 0.969 | 0.882 | 0.752 | 0.471 | 0.283 | 0.106 | 0.000 | 0.255 |
 | Box | 0.981 | 0.924 | 0.831 | 0.588 | 0.382 | 0.153 | 0.000 | 0.303 |
 
 `error` is the root mean square of all six, which weighs nothing by hand: a kernel that hands
 back more contrast than it was given is as wrong as one that loses some, and says so here
 instead of being rewarded for looking sharper. The list is in that order.
 
-**The top three are within fifteen per cent of each other and differ in taste rather than in
-worth.** Spline36 is the flattest in band -- 1.000 and 0.993, neither softening nor inventing
--- and rings least of the three, and pays for it with the most folded. Bicubic sharp folds
-least and buys that with 1.118 at a quarter of Nyquist, which is contrast the source did not
-have, and with the worst halo of all seven. Lanczos sits between them and wins the arithmetic
-by a nose. Any of the three is a good answer; the four below are not close.
+The figures are of December 2026, after a fault of all of them but Box was put right: on
+Direct3D 11 they were centred half a pixel of the source beside the place they were making, up and
+to the left. The picture moved by as much, the taps fell unevenly about it, and the edges rang two
+to four times harder than they do here (Lanczos 0.045, Bicubic sharp 0.075).
+
+**Lanczos and Spline36 are within ten per cent of each other and differ in taste rather than in
+worth.** Spline36 is the flattest in band -- 0.999 and 0.995, neither softening nor inventing --
+and Lanczos keeps a little more of the finest detail. Bicubic sharp folds least near the limit and
+buys that with 1.130 at a quarter of Nyquist, which is contrast the source did not have, with more
+folded further out and the worst halo of all seven. Any of the three is a good answer; the four
+below are not close.
 
 **Hamming, which is the default, is sixth of seven**, and it is upstream's default rather than
-a measured choice. It lets through 0.467 of a signal at 0.60 and 0.204 at 0.90 -- four and
-fifty times what Lanczos does -- and that is the aliasing that crawls. The default is left
+a measured choice. It lets through 0.471 of a signal at 0.60 and 0.283 at 0.75 -- more than twice
+and close to thirty times what Lanczos does -- and that is the aliasing that crawls. The default is left
 where upstream put it; changing it is a decision for whoever ships the build.
 
 Nothing in the table is free of the shaders themselves, and that the shipped shaders really
@@ -1140,11 +1145,11 @@ why the ratios tested are beside it and not on it. And what a weighted sum is kn
 on how much it cancels, so the tolerance scales with sum|w| over |sum w| -- Lanczos and the two
 bicubics give their taps both signs.
 
-One thing it found and nobody has explained: at 1.11x, 262 of 112,896 of Lanczos's values sit
-further out than rounding accounts for here, by up to 1.3 % of scale, where the taps are
-nowhere near a branch point and the sum barely cancels. It is two orders below anything a
-mistyped coefficient would do, so the check does not call it a failure -- it prints it, which
-is the honest state of it.
+It found one thing that took until December 2026 to explain: at 1.11x, 262 of 112,896 of Lanczos's
+values sat further out than rounding accounts for, by up to 1.3 % of scale. The GPU's sine is good
+to about a thousandth, and not to a thousandth of itself: next to the centre tap the quotient
+`sin(x) / x` was not 1. The kernels now answer 1 there without asking, and not one value of the
+seven is out.
 
 Two of mpv's downscalers were measured the same way and are **not** offered: igv's
 **SSimDownscaler**, which works on what a downscaler made with the source beside it, and
@@ -1152,9 +1157,9 @@ Two of mpv's downscalers were measured the same way and are **not** offered: igv
 translated by `mpv_shaders.py` beside the shipped ones). Both keep what is in band -- 0.976 and
 0.999 at 0.375 cycles, where Lanczos keeps 0.881 -- by letting through almost everything that
 is not: 0.955 to 0.963 of a signal at 0.60 for SSimDownscaler (on Bicubic and on Hamming) and
-0.908 for DPID, against 0.178 for Lanczos and 0.467 for Hamming, the default. SSimDownscaler
+0.908 for DPID, against 0.181 for Lanczos and 0.471 for Hamming, the default. SSimDownscaler
 also rings, 0.10 to 0.16 past the edge. By the root mean square of the six errors they come last,
-0.455 to 0.568 against Lanczos's 0.087: sharpness bought with exactly the crawling the table is
+0.455 to 0.568 against Lanczos's 0.089: sharpness bought with exactly the crawling the table is
 there to catch.
 
 ### Anti-ringing
@@ -1219,30 +1224,37 @@ through an mpv prescaler, each plane on its own and placed where the video's chr
 it (MPEG-2, co-sited or centred). All three want Direct3D 11 and 4:2:0 in planes; elsewhere —
 4:2:2, the hardware video processor without the box below, Direct3D 9 — Catmull-Rom does it.
 
-Measured through the filter itself, on six 1080p film frames played as 4:2:0 with the chroma
-sited where video puts it and compared with the same frame in 4:4:4 (`playback_test --chroma`),
-plus the doom9 line-art test. PSNR of Cb and Cr over the picture, then along the luma's edges,
-where bleeding shows and where the eye looks:
+Measured through the filter itself, on six 4K film frames played as 4:2:0 with the chroma sited
+where video puts it and compared with the same frame in 4:4:4 (`playback_test --chroma`, the middle
+800x450 of each), plus the doom9 line-art test at its own 640x480. PSNR of Cb and Cr over the
+picture, then along the luma's edges, where bleeding shows and where the eye looks, against
+Catmull-Rom:
 
 | Method | Cb/Cr | at luma edges | whole picture | line art, at edges | what it costs |
 |---|---|---|---|---|---|
-| **Jinc (EWA)** | **+0.22 dB** | **+0.61 dB** | **+0.20 dB** | +0.25 dB | about 32 texels a pixel, in the conversion shader |
-| **RAVU-zoom** | −0.05 dB | +0.47 dB | −0.08 dB | +1.89 dB | a pass of its own, 2.4 ms at 1080p |
+| **EWA Lanczos Sharp** *(default)* | −0.02 dB | **+0.24 dB** | −0.07 dB | +0.47 dB | 29 texels a pixel, in the conversion shader |
+| **EWA Ginseng** | −0.03 dB | **+0.22 dB** | −0.08 dB | +0.40 dB | the same |
+| **Jinc (EWA)** | −0.02 dB | **+0.21 dB** | −0.07 dB | +0.35 dB | the same |
+| **RAVU-zoom** | −0.41 dB | +0.01 dB | −0.42 dB | **+1.71 dB** | a pass of its own, 2.4 ms at 1080p |
+| **EWA Lanczos4 Sharpest** | **+0.09 dB** | −0.01 dB | **+0.09 dB** | +0.92 dB | four lobes, in the conversion shader |
 | Catmull-Rom | 0 | 0 | 0 | 0 | 16 texels a pixel |
-| **FSRCNNX 8 AR** | −0.32 dB | −0.21 dB | −0.35 dB | **+2.28 dB** | a pass of its own, 4.0 ms at 1080p |
-| Bilinear | −0.29 dB | −0.73 dB | −0.26 dB | −1.55 dB | one bilinear fetch |
-| Nearest-neighbor | −1.75 dB | −2.94 dB | −1.68 dB | −3.30 dB | one fetch |
+| **FSRCNNX 8 AR** | −0.55 dB | −0.53 dB | −0.56 dB | +0.33 dB | a pass of its own, 4.0 ms at 1080p |
+| Bilinear | −0.12 dB | −0.65 dB | −0.04 dB | −1.28 dB | one bilinear fetch |
+| Nearest-neighbor | −1.63 dB | −3.02 dB | −1.21 dB | −2.20 dB | one fetch |
 
 Film and drawn lines want opposite things here, and the list is ordered for film, as asked.
-**Jinc** is the one to take: it is the only method above Catmull-Rom on both the colour itself
-and the colour along edges, it shifts nothing, and it stays inside the conversion shader, which
-reads about thirty-two texels a pixel for it instead of Catmull-Rom's sixteen — it never cost a frame
-in any of the tests here. **RAVU-zoom**
-gains almost as much on edges but half a tenth of a decibel of overall colour, and leaves the
-one-tenth-of-a-level offset every luma-trained network leaves on a chroma plane. **FSRCNNX 8
-AR** is below Catmull-Rom on film — a network trained on luma has no business guessing colour
-from a photograph — and the best of all of them on drawn lines by a wide margin, which is why
-it is in the list at all: it is the entry for animation.
+**EWA Lanczos Sharp** is the one to take: it and its two neighbours are the only methods clearly
+above Catmull-Rom on the colour along edges, they shift nothing, and they stay inside the conversion
+shader. **RAVU-zoom** gives up four tenths of a decibel of overall colour on film, leaves the
+one-tenth-of-a-level offset every luma-trained network leaves on a chroma plane, and is the best of
+them all on drawn lines, which is why it is in the list: it is the entry for animation. **FSRCNNX 8
+AR** is below Catmull-Rom on film -- a network trained on luma has no business guessing colour from
+a photograph.
+
+These are the figures of December 2026. Before then Catmull-Rom drew every other line of ordinary
+(left-sited) chroma with the wrong segment of its curve, past the curve's end: put right, it gained
+0.3 to 0.8 dB, and every method's lead over it in the tables that follow, measured before, is that
+much too long.
 
 Two methods the study measured and the filter does **not** offer: **KrigBilateral** collapses
 on line art (−6.7 dB) and is under Catmull-Rom on film; **CfL Prediction** wins only the
@@ -1526,6 +1538,9 @@ the luma's edges where bleeding shows, and the constant shift of Cb and Cr in 8-
 | | **RAVU-zoom before it** | **55.96** | **52.75** | **0.08 level** |
 | | **Jinc before it** | **56.61** | **53.51** | **0.06 level** |
 | | Catmull-Rom, shaders alone | 55.71 | 51.85 | 0.01 level |
+
+The rows of Catmull-Rom are from before its curve was put right (*What each one is worth:
+chroma*): 0.4 to 0.6 dB more since over the picture, 0.5 to 0.8 along the edges.
 
 The processor's own chroma comes out between Nearest and Bilinear: 5.6 to 7.0 dB under the
 shaders on a 10-bit film, 3.9 to 5.8 dB along its edges. On a 10-bit source it also
@@ -3831,7 +3846,7 @@ One thing resizes the picture: DLSS Super Resolution if it is ticked, the video 
 | Video Super Resolution | Off | The driver's Super Resolution (NVIDIA RTX, or Intel UHD 610 and later) while the video processor enlarges, for sources up to the size chosen. Needs the processor resizing, every format ticked on the Source tab, Windows 10, Direct3D 11 and the 64-bit filter. Greyed while DLSS SR or the chroma replacement is on. With DLSS 5 NR it runs after the network on a 4:2:0 picture, halving the colour resolution again. Deblocking and Debanding (Detail tab) step aside on the films it takes |
 | Upscaling | Jinc2m | Enlarges when the shaders resize. ArtCNN C4F16 DS, Anime4K CNN x2 M AR, RAVU-zoom and the four FSRCNNX entries enlarge the luma with a network; AR holds what it invented to the range the source covers. Ordered best first, each entry keeping its own number. The networks need Direct3D 11; Catmull-Rom stands in elsewhere and while DLSS SR is enlarging |
 | Use a lighter filter for small enlargements | off, Jinc2m | Under 5 % on both sides, a slightly cropped 4K film on a 4K screen for instance, the method in the list beside it is used instead: a network costs as much there as for a large enlargement, for nothing visible. The statistics name the method really in use |
-| Downscaling | Hamming | Reduces when the shaders resize. Ordered best first (`--tdownscale`, see *Spline36, and what a downscaler is for*): Lanczos, Bicubic sharp and Spline36 are close |
+| Downscaling | Hamming | Reduces when the shaders resize. Ordered best first (`--tdownscale`, see *Spline36, and what a downscaler is for*): Lanczos and Spline36 are close, Bicubic sharp behind them |
 | Use DLSS Super Resolution for upscaling | off | Enlarges with DLSS Super Resolution, in place of the video processor and of the Upscaling method, which greys; it cleans grain and compression noise too. Up to 4 times; the Upscaling method finishes a larger enlargement. Works with or without DLSS 5 NR. Experimental (see *DLSS Super Resolution*): moving subjects can still shimmer on grainy film. Greyed while the Picture cleaner (Detail tab) is on, and in the 32-bit filter, which has no DLSS |
 | Also run when no enlarging is needed (DLAA) | off | DLSS runs on a picture already at the screen's size, rebuilding it without enlarging it, and on a larger one once the *Downscaling* method has brought it to the screen's size. A whole pass at the output size: 70 ms a frame at 4K on an RTX 3050, 14 ms at 1080p; 7.7 ms at 2560x1440 after the downscaler on an RTX 4060. Needs *Use DLSS Super Resolution* |
 | Preset | Automatic | DLSS Super Resolution's model: J and K are DLSS 4's, L and M DLSS 4.5's; Automatic lets DLSS choose for the ratio. Applies on the next picture. The Picture cleaner on the Detail tab has its own |

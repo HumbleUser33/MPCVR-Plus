@@ -421,8 +421,8 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"Jinc2m) is enough at that size." },
 	{ IDC_COMBO3,
 		L"Reduces the picture where the shaders resize it.\n"
-		"Listed by measured quality, best first. The first three are close: Spline36 shows the least "
-		"ringing, Bicubic sharp the most contrast, Lanczos is in between." },
+		"Listed by measured quality, best first. Lanczos and Spline36 are close; Bicubic sharp gives "
+		"more contrast than the film has, and rings the most." },
 	{ IDC_CHECK25,
 		L"NVIDIA DLSS Super Resolution enlarges the picture in place of the video processor and the "
 		"Upscaling method, and cleans grain and compression noise as it does. Up to 4 times; the "
@@ -995,8 +995,8 @@ void CVRSettingsPPage::FillCombos()
 	// item data so that order is free to change: it used to save the position it sat
 	// on, which is why it could not be sorted before.
 	Combo_AddData(Item(IDC_COMBO3), L"Lanczos",       DOWNSCALE_Lanczos);
-	Combo_AddData(Item(IDC_COMBO3), L"Bicubic sharp", DOWNSCALE_BicubicSharp);
 	Combo_AddData(Item(IDC_COMBO3), L"Spline36",      DOWNSCALE_Spline36);
+	Combo_AddData(Item(IDC_COMBO3), L"Bicubic sharp", DOWNSCALE_BicubicSharp);
 	Combo_AddData(Item(IDC_COMBO3), L"Bicubic",       DOWNSCALE_Bicubic);
 	Combo_AddData(Item(IDC_COMBO3), L"Bilinear",      DOWNSCALE_Bilinear);
 	Combo_AddData(Item(IDC_COMBO3), L"Hamming",       DOWNSCALE_Hamming);
