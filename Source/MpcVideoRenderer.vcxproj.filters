@@ -96,6 +96,9 @@
     <ClCompile Include="DX11VideoProcessorMpv.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="DX11VideoProcessorSharpen.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="DX11VideoProcessorPresent.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

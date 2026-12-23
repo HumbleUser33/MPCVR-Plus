@@ -41,8 +41,6 @@
 #include "DX11VideoProcessor.h"
 #include "FrameGen/ScreenRate.h"
 
-extern bool g_bPresent;
-
 namespace {
 
 constexpr float kWhiteNits = CFrameMaker::kWhiteNits;   // the SDR white an HDR picture is compared and made under
@@ -550,31 +548,11 @@ bool CDX11VideoProcessor::FgPresent(const CPresentSchedule::Plan& f, CComPtr<ID3
 			row.rtClockAtCall = rtClock;   // what pacing_report puts the frame on the screen by
 		}
 	}
-	m_tickPresentCall = GetPreciseTick();
-	g_bPresent = true;
-	const HRESULT hr = m_pDXGISwapChain1->Present((UINT)f.interval, 0);
-	g_bPresent = false;
-	const uint64_t tickReturn = GetPreciseTick();
-	DLogIf(FAILED(hr), L"CDX11VideoProcessor::FgPresent() : Present() failed with error {}", HR2Str(hr));
-	if (bTrace) {
-		CRefTime rtClock;
-		if (SUCCEEDED(m_pFilter->StreamTime(rtClock))) {
-			row.rtClockAtReturn = rtClock;
-		}
-	}
-	if (SUCCEEDED(hr)) {
-		UINT presentId = 0;
-		if (SUCCEEDED(m_pDXGISwapChain1->GetLastPresentCount(&presentId))) {
-			m_PresentSchedule.Presented(presentId, f, (long long)m_tickPresentCall,
-				(double)(tickReturn - m_tickPresentCall) / ticksPerMs, m_tickPictureDone != 0);
-		}
-	}
+	uint64_t tickReturn = 0;
+	const HRESULT hr = PresentFor(f, (UINT)f.interval, m_tickPictureDone != 0, tickReturn);
 	MeasurePresentQueue();
 	if (bTrace) {
-		row.tickPresentCall = (long long)m_tickPresentCall;
-		row.tickPresentReturn = (long long)tickReturn;
-		ReadShownForTrace(row.after);
-		m_PacingTrace.Add(row);
+		TracePresented(row, tickReturn, true);
 	}
 	m_bScheduled = true;
 	m_bCadenceMadeQueued = true;
@@ -1123,26 +1101,13 @@ bool CDX11VideoProcessor::CadencePresentMade(const CPresentSchedule::Plan& plan,
 		ReadShownForTrace(row.before);
 	}
 
-	m_tickPresentCall = GetPreciseTick();
-	g_bPresent = true;
-	const HRESULT hr = m_pDXGISwapChain1->Present(PresentInterval(made), 0);
-	g_bPresent = false;
-	const uint64_t tickReturn = GetPreciseTick();
-	DLogIf(FAILED(hr), L"CDX11VideoProcessor::CadencePresentMade() : Present() failed with error {}", HR2Str(hr));
-	if (SUCCEEDED(hr)) {
-		UINT presentId = 0;
-		if (SUCCEEDED(m_pDXGISwapChain1->GetLastPresentCount(&presentId))) {
-			m_PresentSchedule.Presented(presentId, made, (long long)m_tickPresentCall,
-				(double)(tickReturn - m_tickPresentCall) / ticksPerMs, tickDone != 0);
-		}
-	} else {
+	uint64_t tickReturn = 0;
+	const HRESULT hr = PresentFor(made, PresentInterval(made), tickDone != 0, tickReturn);
+	if (FAILED(hr)) {
 		m_cadenceMadeFailed++;
 	}
 	if (bTrace) {
-		row.tickPresentCall = (long long)m_tickPresentCall;
-		row.tickPresentReturn = (long long)tickReturn;
-		ReadShownForTrace(row.after);
-		m_PacingTrace.Add(row);
+		TracePresented(row, tickReturn, false);
 	}
 
 	// The pair and what was made from it, copied out for MPCVR_CADENCE_DUMP and written a
@@ -1223,4 +1188,132 @@ void CDX11VideoProcessor::WaitUntilTick(const long long tick)
 		m_PreciseSleep.Sleep(std::min(remainingMs, 10.0));
 	}
 	m_rtHeld += (REFERENCE_TIME)((GetPreciseTick() - tickStart) * 10000000.0 / GetPreciseTicksPerSecond());
+}
+
+// Render ahead, the cadence slips and the frame generation. True when the swap chain wants another
+// number of buffers for them (InitSwapChain).
+bool CDX11VideoProcessor::ConfigureFrames(const Settings_t& config)
+{
+	bool bScreenWanted = false;   // what the frame generation wants of the screen may have changed
+	bool bFgStopped = false;
+	bool changeBuffers = false;
+	if (config.bDlssRenderAhead != m_bDlssRenderAhead) {
+		m_bDlssRenderAhead = config.bDlssRenderAhead;
+		// So does the step the pictures were keeping, and the line that says how they are timed.
+		m_PresentSchedule.Flush();
+		m_bScheduled = false;
+		UpdateStatsPresent();
+		bScreenWanted = true;
+	}
+	if (config.iCadenceSlips != m_iCadenceSlips) {
+		// The pictures keep the cadence they have; only where its next slip goes changes.
+		m_iCadenceSlips = config.iCadenceSlips;
+		m_PresentSchedule.SetCadenceSlips(CadenceSlips());
+		CadenceReset();
+		UpdateStatsPresent();
+	}
+	if (config.iFrameGen != m_iFrameGen || config.iFrameGenTarget != m_iFrameGenTarget
+			|| config.iFrameGenVfgQuality != m_iFrameGenVfgQuality) {
+		// Another generator, or VFG's model, is told the frame maker at the next picture, and the
+		// schedule takes the new rate from the picture shown next.
+		if (config.iFrameGen != m_iFrameGen || config.iFrameGenVfgQuality != m_iFrameGenVfgQuality) {
+			m_bMadeGeneratorSet = false;
+		}
+		changeBuffers = (m_iFrameGen == FRAMEGEN_Off) != (config.iFrameGen == FRAMEGEN_Off);
+		bFgStopped = config.iFrameGen == FRAMEGEN_Off;
+		m_iFrameGen = config.iFrameGen;
+		m_iFrameGenTarget = config.iFrameGenTarget;
+		m_iFrameGenVfgQuality = config.iFrameGenVfgQuality;
+		m_PresentSchedule.SetCadenceSlips(CadenceSlips());
+		CadenceReset();
+		UpdateStatsPresent();
+		bScreenWanted = true;
+	}
+	if (bFgStopped && CadenceSlips() != CADENCE_SLIPS_OnCutOrMade) {
+		// Its generator and its pictures, hundreds of megabytes at 2160p, go with it; the hiccups'
+		// interpolated ones would ask for them again.
+		CadenceRelease(false);
+	}
+	if (bScreenWanted) {
+		// The screen follows at once while a film is open, on a thread of its own: this one holds
+		// the renderer's lock.
+		FgWantScreen();
+		if (m_pFilter->m_filterState != State_Stopped) {
+			ScreenRate::SettleSoon(0);
+		}
+	}
+	return changeBuffers;
+}
+
+// The frame generation draws the picture beside the back buffer, which holds the frame held
+// back from the picture before (FgPresentFrames): put there first, before this picture's work
+// on the GPU, it is ready by its refresh whatever this one costs. A redraw drops it.
+ID3D11Texture2D* CDX11VideoProcessor::FgDrawTarget(ID3D11Texture2D* pBackBuffer, const bool bNewPicture)
+{
+	if (m_bFgHeld && !bNewPicture) {
+		m_bFgHeld = false;
+	}
+	ID3D11Texture2D* pDrawTarget = pBackBuffer;
+	if (m_bFgHeld || (bNewPicture && FgEvery() > 0)) {
+		D3D11_TEXTURE2D_DESC bb = {};
+		pBackBuffer->GetDesc(&bb);
+		if (SUCCEEDED(m_TexFgDraw.CheckCreate(m_pDevice, bb.Format, bb.Width, bb.Height, Tex2D_DefaultShaderRTarget))) {
+			pDrawTarget = m_TexFgDraw.pTexture;
+		}
+		if (m_bFgHeld) {
+			if (pDrawTarget != pBackBuffer && m_TexFgHeld.desc.Width == bb.Width && m_TexFgHeld.desc.Height == bb.Height
+					&& m_TexFgHeld.desc.Format == bb.Format) {
+				if (!FgHeldByRife(pBackBuffer)) {
+					m_pDeviceContext->CopyResource(pBackBuffer, m_TexFgHeld.pTexture);
+				}
+			} else {
+				m_bFgHeld = false;   // another size, or nowhere to draw beside it
+			}
+		}
+	}
+	return pDrawTarget;
+}
+
+// The picture as drawn, before anything goes over it, for the cadence slips: whether
+// it opens a shot, and what a picture made before it would be made from. Timed with
+// the steps before it, while the statistics show.
+void CDX11VideoProcessor::CadenceAfterDraw(ID3D11Texture2D* pDrawn, const bool bNewPicture)
+{
+	m_bCadenceMeasured = false;
+	const bool bCadence = bNewPicture && (CadenceActive() || FgEvery() > 0) && !m_renderRect.IsRectEmpty();
+	if (bCadence && !m_bCadenceWasActive) {
+		CadenceReset();   // the last picture it kept may be from long before
+	}
+	m_bCadenceWasActive = bCadence;
+	if (bCadence) {
+		m_DlssStageTimes.Begin(m_pDeviceContext, CGpuStageTimes::Cadence);
+		CadenceTakePicture(pDrawn);
+		m_DlssStageTimes.End(m_pDeviceContext, CGpuStageTimes::Cadence);
+	}
+}
+
+// The frame generation: the frame held from the picture before on its refresh, the GPU drawing
+// this one meanwhile, then this picture's own frames, the last of them held in turn
+// (FgPresentFrames).
+bool CDX11VideoProcessor::FgPresentPicture(const int nFrames, CComPtr<ID3D11Texture2D>& pBackBuffer, ID3D11Texture2D* pDrawn,
+	const long long tickDue, const bool bTrace, const CPacingTrace::Picture& traced)
+{
+	m_bCadenceMadeQueued = false;
+		if (pDrawn == pBackBuffer.p) {
+		// Nowhere to draw beside the back buffer: a copy of it, which the frames are taken from.
+		D3D11_TEXTURE2D_DESC bb = {};
+		pBackBuffer->GetDesc(&bb);
+		if (FAILED(m_TexCadenceKeep.CheckCreate(m_pDevice, bb.Format, bb.Width, bb.Height, Tex2D_Default))) {
+			return false;
+		}
+		m_pDeviceContext->CopyResource(m_TexCadenceKeep.pTexture, pBackBuffer);
+		pDrawn = m_TexCadenceKeep.pTexture;
+	}
+	FgAhead(nFrames);
+	FgJudge();
+	if ((m_bFgHeld && !FgPresentHeld(pBackBuffer, bTrace)) || !pBackBuffer
+			|| !FgPresentFrames(nFrames, pBackBuffer, pDrawn, tickDue, bTrace, traced)) {
+		return false;
+	}
+	return true;
 }

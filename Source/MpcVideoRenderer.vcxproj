@@ -89,6 +89,7 @@
     <ClCompile Include="Logo\LogoWorker.cpp" />
     <ClCompile Include="DX11VideoProcessorDlss.cpp" />
     <ClCompile Include="DX11VideoProcessorMpv.cpp" />
+    <ClCompile Include="DX11VideoProcessorSharpen.cpp" />
     <ClCompile Include="DX11VideoProcessorPresent.cpp" />
     <ClCompile Include="Cadence\SceneCut.cpp" />
     <ClCompile Include="Motion\MotionStage.cpp" />

@@ -435,25 +435,10 @@ HRESULT CDX11VideoProcessor::TextureResizeShader(
 
 // CDX11VideoProcessor
 
-static CDlssNR::Params DlssParamsFromSettings(const Settings_t& config)
-{
-	CDlssNR::Params p;
-	p.iStyle          = config.iDlssNRStyle;
-	p.iPreset         = config.iDlssNRPreset;
-	p.fIntensity      = (float)config.iDlssNRIntensity      / DLSSNR_STR_SCALE;
-	p.fLocalTone      = (float)config.iDlssNRLocalTone      / DLSSNR_STR_SCALE;
-	p.fLocalStructure = (float)config.iDlssNRLocalStructure / DLSSNR_STR_SCALE;
-	p.fSkinStructure  = (float)config.iDlssNRSkinStructure  / DLSSNR_STR_SCALE;
-	p.bUseAutoMask    = config.bDlssNRAutoMask;
-	// The network keeps its own history: forcing DLSSNR.Reset on every picture
-	// measured the same (--temporal), and the box that asked for it is gone.
-	p.bNoHistory      = false;
-	return p;
-}
-
 CDX11VideoProcessor::CDX11VideoProcessor(CMpcVideoRenderer* pFilter, const Settings_t& config, HRESULT& hr)
 	: CVideoProcessor(pFilter)
 {
+	TakePlainSettings(config);
 	m_bShowStats           = config.bShowStats;
 	m_iResizeStats         = config.iResizeStats;
 	m_iTexFormat           = config.iTexFormat;
@@ -465,7 +450,6 @@ CDX11VideoProcessor::CDX11VideoProcessor(CMpcVideoRenderer* pFilter, const Setti
 	m_bVPRTXVideoHDR       = config.bVPRTXVideoHDR;
 	m_bVPReplaceChroma     = config.bVPReplaceChroma;
 	m_iSharpen             = config.iSharpen;
-	m_iSharpenLevel        = config.iSharpenLevel;
 	m_iDeblock             = config.iDeblock;
 	m_iDeblockLevel        = config.iDeblockLevel;
 	m_bDeband              = config.bDeband;
@@ -479,7 +463,6 @@ CDX11VideoProcessor::CDX11VideoProcessor(CMpcVideoRenderer* pFilter, const Setti
 	m_iUpscalingInUse      = config.iUpscaling;
 	m_iDownscaling         = config.iDownscaling;
 	m_bUseDither           = config.bUseDither;
-	m_bDitherMoving        = config.bDitherMoving;
 	m_bDeintBlend          = config.bDeintBlend;
 	m_iSwapEffect          = config.iSwapEffect;
 	m_bVBlankBeforePresent = config.bVBlankBeforePresent;
@@ -505,22 +488,12 @@ CDX11VideoProcessor::CDX11VideoProcessor(CMpcVideoRenderer* pFilter, const Setti
 	m_DlssParams           = DlssParamsFromSettings(config);
 	m_strDlssNRDllPath     = config.szDlssNRDllPath;
 	m_bDlssNRAfterUpscale  = config.bDlssNRAfterUpscale;
-	m_iDlssNRStabilizer    = config.iDlssNRStabilizer;
-	m_iDlssNRFlowDivider   = config.iDlssNRFlowDivider;
-	m_iMotionSR            = config.iMotionSR;
-	m_iMotionNR            = config.iMotionNR;
-	m_iMotionDlaa          = config.iMotionDlaa;
-	m_iMotionMade          = config.iMotionMade;
-	m_bMotionEdgeAegisHalf = config.bMotionEdgeAegisHalf;
 	m_iDlssNRWorkingScale  = config.iDlssNRWorkingScale;
 	m_bDlssSR              = config.bDlssSR;
 	m_bDlssSRDlaa          = config.bDlssSRDlaa;
-	m_iDlssSRPreset        = config.iDlssSRPreset;
 	m_strDlssSRDllPath     = config.szDlssSRDllPath;
 	m_bDlaaAfterScaling    = config.bDlaaAfterScaling;
-	m_bDlaaAfterNR         = config.bDlaaAfterNR;
 	m_iDlaaPlace           = config.iDlaaPlace;
-	m_iDlaaPreset          = config.iDlaaPreset;
 	m_bHdrCurve            = config.bHdrCurve;
 	m_iHdrCurvePreset      = config.iHdrCurvePreset;
 	m_iHdrCurveStrength    = config.iHdrCurveStrength;
@@ -531,7 +504,6 @@ CDX11VideoProcessor::CDX11VideoProcessor(CMpcVideoRenderer* pFilter, const Setti
 	// whatever the setting said: unticked, it stayed off until the next file.
 	m_bDlssRenderAhead     = config.bDlssRenderAhead;
 	m_iCadenceSlips        = config.iCadenceSlips;
-	m_bSwapChainRenew      = config.bSwapChainRenew;
 	m_iFrameGen            = config.iFrameGen;
 	m_iFrameGenTarget      = config.iFrameGenTarget;
 	m_iFrameGenVfgQuality  = config.iFrameGenVfgQuality;
@@ -1027,39 +999,6 @@ UINT CDX11VideoProcessor::GetPostScaleSteps()
 	return nSteps;
 }
 
-// What level 1 to 5 is worth to each method. The three are not on the same scale,
-// and none of them is on the scale the bench measured them on: a picture the
-// bench had blurred by halving it and enlarging it again is far softer than
-// anything this renderer produces, and adaptive-sharpen -- which holds back where
-// the edges are already steep -- then does almost nothing. So the levels are
-// calibrated here instead, on a 1080p film enlarged to 3200x1334 through the
-// filter itself, as the gain in mean gradient each strength really buys: Adaptive-Sharpen's
-// +4, +8, +13, +20 and +28 per cent in 1.6. Level 3 is the +13 the bench's own quality
-// measurements settle on (tools/dlssnr_probe --tsharpen). The other two are set on it: each
-// of their levels gives, on the same chain, the gain Adaptive-Sharpen's gives, read off the
-// curves through the filter (playback_test --sharpencal) under Catmull-Rom, Jinc2 and
-// FSRCNNX 16 AR and averaged. CAS follows Adaptive-Sharpen closely, the three agreeing to 0.05
-// of a strength; Unsharp + Clamp answers the enlarger's own sharpness more, to 0.23. Until
-// 2.8 its row was 0.45 to 1.49, which gave about two thirds of Adaptive-Sharpen's gain.
-static const float s_SharpenStrength[SHARPEN_COUNT][SHARPEN_LEVEL_MAX] = {
-	{ 0.00f, 0.00f, 0.00f, 0.00f, 0.00f },   // SHARPEN_Disabled
-	{ 0.22f, 0.33f, 0.46f, 0.68f, 0.99f },   // SHARPEN_Adaptive
-	{ 0.64f, 0.90f, 1.18f, 1.60f, 2.13f },   // SHARPEN_UnsharpClamp
-	{ 0.30f, 0.43f, 0.57f, 0.78f, 1.05f },   // SHARPEN_CAS
-};
-
-// Each method's pass, and the same ending on the dither in 8 and in 10 bits.
-static const UINT s_SharpenPass[SHARPEN_COUNT][3] = {
-	{ 0, 0, 0 },   // SHARPEN_Disabled
-	{ IDF_PS_11_SHARPEN_ADAPTIVE, IDF_PS_11_SHARPEN_ADAPTIVE_DITHER, IDF_PS_11_SHARPEN_ADAPTIVE_DITHER10 },
-	{ IDF_PS_11_SHARPEN_UNSHARP, IDF_PS_11_SHARPEN_UNSHARP_DITHER, IDF_PS_11_SHARPEN_UNSHARP_DITHER10 },
-	{ IDF_PS_11_SHARPEN_CAS, IDF_PS_11_SHARPEN_CAS_DITHER, IDF_PS_11_SHARPEN_CAS_DITHER10 },
-};
-
-// How far the unsharp mask may be pulled back into the range its neighbours
-// cover: libplacebo's own figure, the one the prescalers' anti-ringing uses.
-static const float s_SharpenClamp = 0.8f;
-
 HRESULT CDX11VideoProcessor::CreatePShaderFromResource(ID3D11PixelShader** ppPixelShader, UINT resid)
 {
 	if (!m_pDevice || !ppPixelShader) {
@@ -1150,90 +1089,6 @@ void CDX11VideoProcessor::SetShaderConvertColorParams()
 		D3D11_SUBRESOURCE_DATA InitData = { &cbuffer, 0, 0 };
 		EXECUTE_ASSERT(S_OK == m_pDevice->CreateBuffer(&BufferDesc, &InitData, &m_PSConvColorData.pConstants));
 	}
-}
-
-// The sharpening pass, loaded to match the setting. Answers whether the number of
-// post-scale steps changed, because the textures they run in are made for that
-// number and the last step is the one that reaches the screen.
-bool CDX11VideoProcessor::UpdateSharpenShader()
-{
-	const bool bWanted = (m_iSharpen != SHARPEN_Disabled) && m_pDevice;
-	const bool bChanged = (bWanted != (m_pPSSharpen != nullptr));
-	// Whether the dither is a step of its own changes the count as well.
-	const bool bTookDither = SharpenTakesDither();
-
-	m_pPSSharpen.Release();
-	if (!bWanted) {
-		m_pSharpenConstants.Release();
-		UpdateSharpenDitherShader();
-		return bChanged || bTookDither != SharpenTakesDither();
-	}
-
-	const UINT resid = s_SharpenPass[std::clamp(m_iSharpen, 0, SHARPEN_COUNT - 1)][0];
-	if (FAILED(CreatePShaderFromResource(&m_pPSSharpen, resid))) {
-		DLog(L"CDX11VideoProcessor::UpdateSharpenShader() : the sharpening shader would not load");
-		m_pSharpenConstants.Release();
-		UpdateSharpenDitherShader();
-		return bChanged || bTookDither != SharpenTakesDither();
-	}
-
-	if (!m_pSharpenConstants) {
-		const D3D11_BUFFER_DESC desc = {
-			.ByteWidth = sizeof(FLOAT) * 16,   // the dither's scale after the method's own
-			.Usage = D3D11_USAGE_DYNAMIC,
-			.BindFlags = D3D11_BIND_CONSTANT_BUFFER,
-			.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE,
-		};
-		EXECUTE_ASSERT(S_OK == m_pDevice->CreateBuffer(&desc, nullptr, &m_pSharpenConstants));
-	}
-	UpdateSharpenDitherShader();
-	return bChanged || bTookDither != SharpenTakesDither();
-}
-
-// The sharpening pass that ends on the dither, for the method and the swap chain at
-// hand, while there is a dither to take: the picture is no longer written as half
-// floats by the one and read back by the other. Adaptive-Sharpen 4 and the dither to a
-// 10-bit swap chain at 4K, on an RTX 4060: 1.116 and 0.148 ms in two passes, 1.118 in
-// one (RenderDoc). Without the half floats between them, 13.5 % of the 10-bit values
-// come out a level apart, none by more.
-void CDX11VideoProcessor::UpdateSharpenDitherShader()
-{
-	m_pPSSharpenDither.Release();
-	if (!m_pPSSharpen || !m_bFinalPass) {
-		return;
-	}
-	const bool b10 = (m_SwapChainFmt == DXGI_FORMAT_R10G10B10A2_UNORM);
-	const UINT resid = s_SharpenPass[std::clamp(m_iSharpen, 0, SHARPEN_COUNT - 1)][b10 ? 2 : 1];
-	if (FAILED(CreatePShaderFromResource(&m_pPSSharpenDither, resid))) {
-		DLog(L"CDX11VideoProcessor::UpdateSharpenDitherShader() : no sharpening with the dither, the dither stays a step");
-		m_pPSSharpenDither.Release();
-	}
-}
-
-// The dither's pattern moved by whole cells, 11 across and 19 down more each picture, so
-// that every pixel meets another threshold of the matrix from one picture to the next.
-// A still gradient is then seen as the average of several, which is nearer the value
-// the picture had than any one of them: over eight pictures, 0.40 of a step off with
-// the pattern held still and 0.16 with it moving (dlssnr_harness --tdither, which runs
-// this same sequence through the shipped shader). Asked by the step that dithers each time
-// a picture is finished, and moved on with each new picture of the film (m_rtStart), not
-// with each drawing of one: a paused picture drawn again, or rendered for a snapshot, keeps
-// its pattern, and the screen stays as it was (playback_test --aftergrab).
-void CDX11VideoProcessor::NextDitherOffset(float& x, float& y)
-{
-	if (!m_bDitherMoving) {
-		x = y = 0.0f;
-		return;
-	}
-	if (m_rtStart != m_rtDitherPicture) {
-		if (m_bDitherPictureKnown) {
-			m_nDitherPicture++;
-		}
-		m_rtDitherPicture = m_rtStart;
-		m_bDitherPictureKnown = true;
-	}
-	x = (float)((m_nDitherPicture * 11) % dither_size) / dither_size;
-	y = (float)((m_nDitherPicture * 19) % dither_size) / dither_size;
 }
 
 // The peak that the HDR to SDR conversion maps onto the display's white: what the file claims,
@@ -3681,30 +3536,7 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 
 	uint64_t tick1 = GetPreciseTick();
 
-	// The frame generation draws the picture beside the back buffer, which holds the frame held
-	// back from the picture before (FgPresentFrames): put there first, before this picture's work
-	// on the GPU, it is ready by its refresh whatever this one costs. A redraw drops it.
-	if (m_bFgHeld && (!field || frameStartTime == INVALID_TIME)) {
-		m_bFgHeld = false;
-	}
-	ID3D11Texture2D* pDrawTarget = pBackBuffer;
-	if (m_bFgHeld || (field && frameStartTime != INVALID_TIME && FgEvery() > 0)) {
-		D3D11_TEXTURE2D_DESC bb = {};
-		pBackBuffer->GetDesc(&bb);
-		if (SUCCEEDED(m_TexFgDraw.CheckCreate(m_pDevice, bb.Format, bb.Width, bb.Height, Tex2D_DefaultShaderRTarget))) {
-			pDrawTarget = m_TexFgDraw.pTexture;
-		}
-		if (m_bFgHeld) {
-			if (pDrawTarget != pBackBuffer.p && m_TexFgHeld.desc.Width == bb.Width && m_TexFgHeld.desc.Height == bb.Height
-					&& m_TexFgHeld.desc.Format == bb.Format) {
-				if (!FgHeldByRife(pBackBuffer)) {
-					m_pDeviceContext->CopyResource(pBackBuffer, m_TexFgHeld.pTexture);
-				}
-			} else {
-				m_bFgHeld = false;   // another size, or nowhere to draw beside it
-			}
-		}
-	}
+	ID3D11Texture2D* const pDrawTarget = FgDrawTarget(pBackBuffer, field && frameStartTime != INVALID_TIME);
 
 	if (!m_windowRect.IsRectEmpty()) {
 		// fill the BackBuffer with black
@@ -3856,20 +3688,7 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 	}
 	m_bHdrTunePicture = false;
 
-	// The picture as drawn, before anything goes over it, for the cadence slips: whether
-	// it opens a shot, and what a picture made before it would be made from. Timed with
-	// the steps before it, while the statistics show.
-	m_bCadenceMeasured = false;
-	const bool bCadence = field && frameStartTime != INVALID_TIME && (CadenceActive() || FgEvery() > 0) && !m_renderRect.IsRectEmpty();
-	if (bCadence && !m_bCadenceWasActive) {
-		CadenceReset();   // the last picture it kept may be from long before
-	}
-	m_bCadenceWasActive = bCadence;
-	if (bCadence) {
-		m_DlssStageTimes.Begin(m_pDeviceContext, CGpuStageTimes::Cadence);
-		CadenceTakePicture(pDrawTarget);
-		m_DlssStageTimes.End(m_pDeviceContext, CGpuStageTimes::Cadence);
-	}
+	CadenceAfterDraw(pDrawTarget, field && frameStartTime != INVALID_TIME);
 
 	m_DlssStageTimes.EndFrame(m_pDeviceContext);   // nothing to do when no set is open
 
@@ -3910,38 +3729,8 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 	uint64_t tick3 = GetPreciseTick();
 	m_RenderStats.paintticks = tick3 - tick1;
 
-	// The trace of this picture, when one is asked for (CPacingTrace), and what the
-	// GPU has finished measuring of those before it.
-	if (m_PacingTrace.Enabled()) {
-		m_SRCutReadback.Collect(m_pDeviceContext, [this](long long rtStart, const float* state) {
-			m_PacingTrace.SetCut(rtStart, state);
-		});
-		m_DlssStageTimes.Take([this](const CGpuStageTimes::Measured& measured) {
-			m_PacingTrace.SetGpu(measured.tag, measured.vpMs, measured.allMs);
-		});
-		m_HdrTraceReadback.Collect(m_pDeviceContext, [this](long long rtStart, const float* state) {
-			m_PacingTrace.SetHdr(rtStart, state);
-		});
-	}
-	const bool bTrace = m_PacingTrace.Enabled() && field && frameStartTime != INVALID_TIME;
 	CPacingTrace::Picture traced;
-	if (bTrace) {
-		NoteSwapChainForTrace();
-		NoteDlssForTrace();
-		traced.rtStart = frameStartTime;
-		traced.tickSample = (long long)m_tickSampleStart;
-		traced.tickDrawn = (long long)tick3;
-		traced.renderAhead = GetRenderAhead();
-		traced.flags = (field == 2 ? CPacingTrace::SecondField : 0)
-			| (m_D3D11VP.IsReady() ? CPacingTrace::HardwareVP : 0)
-			| (m_bVPUseRTXVideoHDR ? CPacingTrace::RtxVideoHDR : 0)
-			| (m_currentSwapChainColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 ? CPacingTrace::HdrOutput : 0)
-			| (m_pFilter->m_bIsD3DFullscreen ? CPacingTrace::Exclusive : 0)
-			| m_tracePasses;
-		traced.nrWaitUs   = (int)(m_traceNRTiming.inputWaitMs * 1000.0);
-		traced.nrRecordUs = (int)(m_traceNRTiming.recordMs * 1000.0);
-		traced.nrGpuUs    = (int)(std::max(m_traceNRTiming.gpuMs, 0.0) * 1000.0);
-	}
+	const bool bTrace = TraceBegin(traced, field, frameStartTime, tick3);
 
 	// A picture that has a time, and a clock running to be on time by. A redraw, a
 	// paused film and a stopped clock have neither, and are presented as they come:
@@ -3952,43 +3741,11 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 	// itself stays what the trace and the subtitles go by.
 	const REFERENCE_TIME frameDueTime = (frameStartTime != INVALID_TIME) ? frameStartTime + m_rtVideoDelay : INVALID_TIME;
 
-	// The refresh this picture is for, and the moment to call Present to get it
-	// (CPresentSchedule). It is what "render ahead" has become: every picture asked for
-	// early and presented for a refresh chosen in advance, whatever drew it.
 	CPresentSchedule::Plan plan;
 	int nFrames = 0;                  // the frame generation's for this picture (ChooseFrames)
 	long long tickPictureDue = 0;
 	if (bTimed && m_bDlssRenderAhead) {
-		ReadPresentSchedule();
-		CRefTime rtNow;
-		if (SUCCEEDED(m_pFilter->StreamTime(rtNow))) {
-			const long long tickNow = (long long)GetPreciseTick();
-			const long long tickDue = tickNow
-				+ (long long)((double)(frameDueTime - rtNow) * GetPreciseTicksPerSecond() / 10000000.0);
-			const double frameMs = m_pFilter->m_FrameStats.GetAverageFrameDuration() / 10000.0 / (m_bDoubleFrames ? 2 : 1);
-			// What a picture costs before it can be presented: this one's drawing, or the
-			// longest the GPU has lately taken to be done with one, which the render
-			// thread does not wait for.
-			const double drawMs = std::max((double)(tickNow - (long long)tick1) * 1000.0 / GetPreciseTicksPerSecond(),
-				m_RenderAhead.MaxLatencyMs());
-			// What a made picture would take now, with the margin CadencePresentMade allows it.
-			m_PresentSchedule.SetMadeMs(CadenceSlips() == CADENCE_SLIPS_OnCutOrMade && m_FrameMaker.Ready() ? m_FrameMaker.MadeMs() + 1.0 : 0.0);
-			// The frame generation's frames once the film has settled; Choose's plan until then,
-			// and wherever it has nothing to make, which the screen's rate says.
-			m_PresentSchedule.SetFrameGeneration(FgEvery());
-			m_PresentSchedule.SetFrameQueueMost((int)m_flipBuffers - 3);   // one shown, one drawn into, one waiting anyhow
-			m_PresentSchedule.SetCadenceSlips(CadenceSlips());
-			nFrames = field ? m_PresentSchedule.ChooseFrames(tickNow, tickDue, frameMs, m_fgFrames, kMaxFrames) : 0;
-			tickPictureDue = tickDue;
-			plan = nFrames > 0 ? m_fgFrames[nFrames - 1] : m_PresentSchedule.Choose(tickNow, tickDue, frameMs, drawMs);
-			// One picture waits at a time; two where the second may take the first's place.
-			SetFrameLatency(nFrames > 0 ? 1 + m_PresentSchedule.FrameQueue() : 2 - PresentInterval(plan));
-			CadenceUpdateAhead();
-			// A second field belongs to its sample, and the sample is all that can be left out.
-			if (plan.bSkipNext && !m_bDoubleFrames) {
-				m_bSkipNextSample = true;
-			}
-		}
+		PlanPicture(plan, nFrames, tickPictureDue, field, frameDueTime, tick1);
 	}
 	if (field) {
 		m_bScheduled = plan.bValid;
@@ -4001,26 +3758,9 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 		traced.tickDue = plan.tickDue;
 	}
 
-	// The frame generation: the frame held from the picture before on its refresh, the GPU drawing
-	// this one meanwhile, then this picture's own frames, the last of them held in turn
-	// (FgPresentFrames). Render presents nothing more.
 	if (nFrames > 0) {
-		m_bCadenceMadeQueued = false;
-		ID3D11Texture2D* pDrawn = pDrawTarget;
-		if (pDrawn == pBackBuffer.p) {
-			// Nowhere to draw beside the back buffer: a copy of it, which the frames are taken from.
-			D3D11_TEXTURE2D_DESC bb = {};
-			pBackBuffer->GetDesc(&bb);
-			if (FAILED(m_TexCadenceKeep.CheckCreate(m_pDevice, bb.Format, bb.Width, bb.Height, Tex2D_Default))) {
-				return E_FAIL;
-			}
-			m_pDeviceContext->CopyResource(m_TexCadenceKeep.pTexture, pBackBuffer);
-			pDrawn = m_TexCadenceKeep.pTexture;
-		}
-		FgAhead(nFrames);
-		FgJudge();
-		if ((m_bFgHeld && !FgPresentHeld(pBackBuffer, bTrace)) || !pBackBuffer
-				|| !FgPresentFrames(nFrames, pBackBuffer, pDrawn, tickPictureDue, bTrace, traced)) {
+		// The frame generation's: Render presents nothing more.
+		if (!FgPresentPicture(nFrames, pBackBuffer, pDrawTarget, tickPictureDue, bTrace, traced)) {
 			return E_FAIL;
 		}
 		m_RenderStats.presentticks = GetPreciseTick() - tick3;
@@ -4137,24 +3877,15 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 		}
 	}
 
-	m_tickPresentCall = GetPreciseTick();
-	g_bPresent = true;
-	hr = m_pDXGISwapChain1->Present(PresentInterval(plan), 0);
-	g_bPresent = false;
-	DLogIf(FAILED(hr), L"CDX11VideoProcessor::Render() : Present() failed with error {}", HR2Str(hr));
+	uint64_t tickReturn = 0;
+	hr = PresentFor(plan, PresentInterval(plan), m_tickPictureDone != 0, tickReturn);
 
-	m_RenderStats.presentticks = GetPreciseTick() - tick3;
+	m_RenderStats.presentticks = tickReturn - tick3;
 	// Most of that is the wait for the moment to call Present -- a refresh chosen, a
 	// vertical blank, the picture's time -- which the statistics show apart.
 	m_presentWaitTicks = m_tickPresentCall - tick3;
 	MeasurePresentQueue();
 	if (plan.bValid) {
-		UINT presentId = 0;
-		if (SUCCEEDED(m_pDXGISwapChain1->GetLastPresentCount(&presentId))) {
-			m_PresentSchedule.Presented(presentId, plan, (long long)m_tickPresentCall,
-				(double)(tick3 + m_RenderStats.presentticks - m_tickPresentCall) * 1000.0 / GetPreciseTicksPerSecond(),
-				m_tickPictureDone != 0);
-		}
 		ReadPresentSchedule();
 		// Where it will be on the screen against where its time is: the offset that
 		// matters, known before it happens.
@@ -4162,22 +3893,7 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 	}
 
 	if (bTrace) {
-		traced.tickPresentCall = (long long)m_tickPresentCall;
-		traced.tickPresentReturn = (long long)(tick3 + m_RenderStats.presentticks);
-		CRefTime rtClock;
-		if (SUCCEEDED(m_pFilter->StreamTime(rtClock))) {
-			traced.rtClockAtReturn = rtClock;
-		}
-		ReadShownForTrace(traced.after);
-		if (CComQIPtr<IDXGISwapChainMedia> pMedia = m_pDXGISwapChain1.p) {
-			DXGI_FRAME_STATISTICS_MEDIA media = {};
-			if (SUCCEEDED(pMedia->GetFrameStatisticsMedia(&media))) {
-				traced.flags |= media.CompositionMode == DXGI_FRAME_PRESENTATION_MODE_COMPOSED ? CPacingTrace::Composed
-					: media.CompositionMode == DXGI_FRAME_PRESENTATION_MODE_OVERLAY ? CPacingTrace::Overlay
-					: media.CompositionMode == DXGI_FRAME_PRESENTATION_MODE_NONE ? CPacingTrace::DirectFlip : 0;
-			}
-		}
-		m_PacingTrace.Add(traced);
+		TracePresented(traced, tickReturn, true);
 	}
 
 	if (hr == DXGI_ERROR_INVALID_CALL && m_pFilter->m_bIsD3DFullscreen) {
@@ -4287,86 +4003,8 @@ void CDX11VideoProcessor::UpdateTexures()
 		}
 	}
 
-	if (m_bDlssNRActive && m_TexConvertOutput.pTexture) {
-		// After upscaling the network works on the displayed image, so the
-		// textures follow the window; before it, they follow the cropped source.
-		//
-		// Taken from m_srcRect rather than m_TexConvertOutput: depending on when
-		// this runs relative to the feature coming up, that texture can still be
-		// sized to m_videoRect, and the pass would then rescale the picture on
-		// its way through -- which is what clipped rows off AV1 frames and bent
-		// the aspect ratio.
-		// After upscaling the pass is a post-scale step, and those work on
-		// dstRect clipped to the window -- m_renderRect, not the whole window.
-		// Sizing from the window made the guard below reject every frame
-		// whenever the video did not fill it exactly, which read as "ticking
-		// the box turns DLSS off".
-		const UINT w = m_bDlssNRAfterUpscale ? (UINT)m_renderRect.Width()  : (UINT)m_srcRectWidth;
-		const UINT h = m_bDlssNRAfterUpscale ? (UINT)m_renderRect.Height() : (UINT)m_srcRectHeight;
-		if (!w || !h) {
-			ReleaseDlssNRTextures(true);
-			return;
-		}
-
-		// The network may work smaller than the picture: it costs in proportion to
-		// the pixels it is given.
-		UINT ww = w, wh = h;
-		CDlssCompose::WorkingSize(w, h, m_iDlssNRWorkingScale, ww, wh);
-		const bool bReduce = (ww != w || wh != h);
-
-		// The stabilizer follows the working size, and motion vectors of another
-		// size must not sit in the parameter block when the feature is created.
-		// DlssNRPass makes a new one.
-		if (m_DlssStabilizer.IsCreated() && !m_DlssStabilizer.MatchesSteadying(ww, wh)) {
-			ReleaseDlssNRTextures(false);
-		}
-
-		// Both textures are shared with the private D3D12 device, so the input
-		// copy is always needed -- m_TexConvertOutput carries no share handle
-		// even when its format already matches.
-		hr = m_TexDlssIn.CheckCreate(m_pDevice, DXGI_FORMAT_R16G16B16A16_FLOAT, ww, wh, Tex2D_DefaultShaderRTargetUAVShared);
-		if (SUCCEEDED(hr)) {
-			hr = m_TexDlssOut.CheckCreate(m_pDevice, DXGI_FORMAT_R16G16B16A16_FLOAT, ww, wh, Tex2D_DefaultShaderRTargetUAVShared);
-		}
-		m_pDlssInTarget.Release();
-		if (SUCCEEDED(hr) && bReduce) {
-			hr = m_DlssCompose.Create(m_pDevice, w, h, ww, wh, CDlssCompose::Method::Difference,
-				m_pVSimpleInputLayout, m_pVS_Simple);
-			if (SUCCEEDED(hr)) {
-				hr = m_pDevice->CreateRenderTargetView(m_TexDlssIn.pTexture, nullptr, &m_pDlssInTarget);
-			}
-		} else {
-			m_DlssCompose.Release();
-			m_TexDlssPicture.Release();
-		}
-		m_DlssNRPictureSize.SetSize(w, h);
-
-		if (FAILED(hr) || !m_TexDlssIn.pTexture || !m_TexDlssOut.pTexture) {
-			DLog(L"CDX11VideoProcessor::UpdateTexures() : failed to create DLSS textures");
-			m_bDlssNRActive = false;
-		} else if (!m_DlssNR.CreateFeature(m_TexDlssIn.pTexture, m_TexDlssOut.pTexture, ww, wh, m_DlssParams)) {
-			m_bDlssNRActive = false;
-		} else {
-			// Until the first Evaluate lands these hold whatever was in memory;
-			// sampling that is what turned the paused frame green.
-			for (ID3D11Texture2D* pTex : { m_TexDlssIn.pTexture.p, m_TexDlssOut.pTexture.p }) {
-				CComPtr<ID3D11RenderTargetView> pRTV;
-				if (S_OK == m_pDevice->CreateRenderTargetView(pTex, nullptr, &pRTV)) {
-					const FLOAT black[4] = { 0, 0, 0, 1 };
-					m_pDeviceContext->ClearRenderTargetView(pRTV, black);
-				}
-			}
-		}
-
-		if (!m_bDlssNRActive) {
-			ReleaseDlssNRTextures(true);
-			// The network was counted on to take the picture at the source's size, and
-			// it is not there: the processor's first turn has the resizing back.
-			UpdateTexures();
-			return;
-		}
-	} else {
-		ReleaseDlssNRTextures(true);
+	if (!UpdateDlssNRTextures()) {
+		return;
 	}
 
 	// Whichever of the processor's turns resizes is the one with Super Resolution.
@@ -4869,81 +4507,9 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 		pInputTexture = &m_TexSrcVideo;
 	}
 
-	// The motion of this picture, once, for everything after that wants it, on the first
-	// picture of the chain in RGB (CMotionStage). A snapshot for the player is not the film.
-	if (bAllowDlss && pInputTexture) {
-		MeasureMotion(pInputTexture, rSrc, rotation, dstRect);
-	}
-
-	// The DLAA Picture cleaner before the resizing, on the film at its own size, so that
-	// whatever enlarges it enlarges a clean picture. Before DLSS 5 NR when that runs here too,
-	// unless it is asked to come after the network. A picture it cannot run on goes on as it
-	// is, and the processor's second turn below resizes it all the same.
-	const bool bDlssHere = m_bDlssNRActive && bAllowDlss && !m_bDlssNRAfterUpscale;
-	const bool bDlaaHere = DlaaBeforeCounted() && bAllowDlss;
-	const auto DlaaHere = [&]() {
-		m_motionPlaceSR = CMotionStage::Place{};   // the stage's own picture
-		Tex2D_t* pDlaa = nullptr;
-		if (m_bDlaaAfterActive && S_OK == DlaaCleanerPass(pInputTexture, rSrc, &pDlaa) && pDlaa) {
-			pInputTexture = pDlaa;
-			rSrc.SetRect(0, 0, pDlaa->desc.Width, pDlaa->desc.Height);
-			m_bDlaaAfterRan = true;
-		} else {
-			m_bDlaaAfterRan = false;
-		}
-	};
-	if (bDlaaHere && pInputTexture && !(m_bDlaaAfterNR && bDlssHere)) {
-		DlaaHere();
-	}
-	if (bDlssHere && pInputTexture) {
-		m_motionPlaceNR = CMotionStage::Place{};   // the stage's own picture
-		Tex2D_t* pDlssResult = nullptr;
-		if (S_OK == DlssNRPass(pInputTexture, rSrc, &pDlssResult) && pDlssResult) {
-			pInputTexture = pDlssResult;
-			rSrc.SetRect(0, 0, pDlssResult->desc.Width, pDlssResult->desc.Height);
-		}
-	}
-	if (bDlaaHere && pInputTexture && m_bDlaaAfterNR && bDlssHere) {
-		DlaaHere();
-	}
-
-	// "Use the video processor for resizing" with DLSS 5 NR before the resizing: the
-	// processor's second turn, on what the network left. It is made while the network is
-	// counted on (UpdateVPScale) and resizes for as long as it is there: a picture the
-	// network gave up, and the two seconds a session takes to come back, go through it
-	// all the same, so that who resizes does not change from one picture to the next.
 	bool bEnlarged = false;
-	bool bVPScaled = false;
-	if (bAllowDlss && pInputTexture && m_D3D11VPScale.IsReady() && !m_bVPScaleFailed) {
-		Tex2D_t* pScaled = nullptr;
-		BeginVPForTiming(CGpuStageTimes::VPScale);
-		const HRESULT hrScale = VPScalePass(pInputTexture, rSrc, &pScaled);
-		if (S_OK == hrScale && pScaled) {
-			WaitForVPForTiming(pScaled->pTexture);
-		}
-		m_DlssStageTimes.End(m_pDeviceContext, CGpuStageTimes::VPScale);
-		if (S_OK == hrScale && pScaled) {
-			pInputTexture = pScaled;
-			rSrc.SetRect(0, 0, pScaled->desc.Width, pScaled->desc.Height);
-			bEnlarged = true;
-			bVPScaled = true;
-			m_tracePasses |= CPacingTrace::VPAfterNR;
-		}
-	}
-	if (bAllowDlss) {
-		m_bVPScaled = bVPScaled;   // a snapshot for the player is not the film
-	}
-
-	// DLSS Super Resolution in place of the resize shaders. ResizeShaderPass below
-	// is then left with rotating, flipping and placing the picture, and with any
-	// scale DLSS does not cover.
-	if (m_bDlssSRActive && bAllowDlss && pInputTexture) {
-		Tex2D_t* pSRResult = nullptr;
-		if (S_OK == DlssSRPass(pInputTexture, rSrc, dstRect, rotation, &pSRResult) && pSRResult) {
-			pInputTexture = pSRResult;
-			rSrc.SetRect(0, 0, pSRResult->desc.Width, pSRResult->desc.Height);
-			bEnlarged = true;
-		}
+	if (bAllowDlss && pInputTexture) {
+		ProcessBeforeResize(pInputTexture, rSrc, dstRect, rotation, bEnlarged);
 	}
 
 	// An mpv prescaler chosen as the Upscaling method, where DLSS SR has not
@@ -5129,45 +4695,8 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 		}
 
 		if (m_pPSSharpen) {
-			// The picture is the size it will be shown at and already carries the
-			// values the display is given: that is where a sharpener belongs, and
-			// it is also the only place a film already at the screen's resolution
-			// can be reached at all. The block is the resize shaders' own, so the
-			// neighbouring texels can be worked out from the texel size -- the
-			// sampler on this path is a point one and samples nothing by itself.
-			const int method = std::clamp(m_iSharpen, 0, SHARPEN_COUNT - 1);
-			const int level = std::clamp(m_iSharpenLevel, SHARPEN_LEVEL_MIN, SHARPEN_LEVEL_MAX);
-			// Taking the dither on, it reads the dither where FinalPass would: the scale
-			// FinalPass is given, for the picture it reads, at the same coordinates.
-			const bool bDither = SharpenTakesDither();
-			const float w = (float)pTex->desc.Width, h = (float)pTex->desc.Height;
-			FLOAT constants[16] = {
-				w, h, 1.0f / w, 1.0f / h,
-				1.0f, 1.0f,
-				m_fSharpenTestStrength > 0 ? m_fSharpenTestStrength : s_SharpenStrength[method][level - 1], s_SharpenClamp,
-				(rRead.left + 0.5f) / w, (rRead.top + 0.5f) / h, (rRead.right - 0.5f) / w, (rRead.bottom - 0.5f) / h,
-				w / dither_size, h / dither_size, 0, 0
-			};
-			if (bDither) {
-				NextDitherOffset(constants[14], constants[15]);
-			}
-			D3D11_MAPPED_SUBRESOURCE mr = {};
-			if (SUCCEEDED(m_pDeviceContext->Map(m_pSharpenConstants, 0, D3D11_MAP_WRITE_DISCARD, 0, &mr))) {
-				memcpy(mr.pData, constants, sizeof(constants));
-				m_pDeviceContext->Unmap(m_pSharpenConstants, 0);
-			}
-
 			StepSetting();
-			if (bDither) {
-				m_pDeviceContext->PSSetShaderResources(1, 1, &m_TexDither.pShaderResource.p);
-				m_pDeviceContext->PSSetSamplers(1, 1, &m_pSamplerDither.p);
-				hr = TextureCopyRect(*pInputTexture, pRT, rRead, rect, m_pPSSharpenDither, m_pSharpenConstants, 0, false);
-				ID3D11ShaderResourceView* views[1] = {};
-				m_pDeviceContext->PSSetShaderResources(1, 1, views);
-				m_bDitherUsed = true;
-			} else {
-				hr = TextureCopyRect(*pInputTexture, pRT, rRead, rect, m_pPSSharpen, m_pSharpenConstants, 0, false);
-			}
+			hr = SharpenPass(*pInputTexture, pRT, rRead, rect);
 			rRead = rect;
 		}
 
@@ -5671,16 +5200,11 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 	bool changeSuperRes          = false;
 	bool changeRTXVideoHDR       = false;
 	bool changeLuminanceParams   = false;
-	bool changeDlssSession       = false;
-	bool changeDlssReload        = false;
-	bool changeDlssFeature       = false;
 
-	const bool bDlssNRActiveBefore = m_bDlssNRActive;
-	const bool bDlssSRActiveBefore = m_bDlssSRActive;
-	const bool bDlaaActiveBefore = m_bDlaaAfterActive;
-	const bool bRenderAheadBefore  = m_bDlssRenderAhead;
 	// Whether Super Resolution has taken the cleaning over: several settings decide it.
 	const bool bCleaningAllowedBefore = CleaningAllowed();
+
+	TakePlainSettings(config);
 
 	// settings that do not require preparation
 	m_bShowStats           = config.bShowStats;
@@ -5700,106 +5224,8 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 
 	// checking what needs to be changed
 
-	{
-		// Style and the four strengths are pushed on every Evaluate, so they
-		// need no rebuild; the snippet resets its own temporal history when the
-		// style changes. The preset is baked into the feature.
-		const CDlssNR::Params newParams = DlssParamsFromSettings(config);
-		if (newParams.iPreset != m_DlssParams.iPreset) {
-			changeDlssFeature = true;
-		}
-		m_DlssParams = newParams;
-		// Nor does the stabilizer: DlssNRPass creates, changes or drops it on
-		// the next picture. Nor the motion: MeasureMotion makes Optical Flow anew at
-		// another size, and every consumer asks its vectors in the shape it is told.
-		m_iDlssNRStabilizer    = config.iDlssNRStabilizer;
-		m_iDlssNRFlowDivider   = config.iDlssNRFlowDivider;
-		m_iMotionSR            = config.iMotionSR;
-		m_iMotionNR            = config.iMotionNR;
-		m_iMotionDlaa          = config.iMotionDlaa;
-		m_iMotionMade          = config.iMotionMade;
-		m_bMotionEdgeAegisHalf = config.bMotionEdgeAegisHalf;
-
-		// Only a different DLL justifies tearing the whole session down.
-		if (m_strDlssNRDllPath != config.szDlssNRDllPath) {
-			m_strDlssNRDllPath = config.szDlssNRDllPath;
-			changeDlssReload = true;
-		}
-		if (config.bDlssNR != m_bDlssNR) {
-			m_bDlssNR = config.bDlssNR;
-			changeDlssSession = true;
-			// The hardware video processor has to be rebuilt: toggling DLSS
-			// changes the size it renders into, and a VP still configured for
-			// the old size leaves the bottom rows of the new texture unwritten
-			// -- which shows up as a band of repeated lines. The picture on
-			// screen is carried across that rebuild in the changeTextures block.
-			changeTextures = true;
-		}
-		if (config.bDlssNRAfterUpscale != m_bDlssNRAfterUpscale) {
-			m_bDlssNRAfterUpscale = config.bDlssNRAfterUpscale;
-			changeDlssFeature = true;   // the working resolution changes
-			changeTextures = true;
-		}
-		if (config.iDlssNRWorkingScale != m_iDlssNRWorkingScale) {
-			m_iDlssNRWorkingScale = config.iDlssNRWorkingScale;
-			changeDlssFeature = true;   // so does this
-			changeTextures = true;
-		}
-	}
-
-	{
-		// DLSS Super Resolution. The preset is baked into the feature, and
-		// DlssSRPass makes a new one on the next picture; only another DLL ends
-		// the session.
-		bool bUpdateSR = false;
-		// The DLAA Picture cleaner after the resizing is a step of its own after it: when it
-		// comes or goes, the post-scale textures are counted again. Before the resizing it
-		// decides who resizes (VPResizesFirst), and the processor's textures follow.
-		const bool bDlaaStepBefore = DlaaAfterStepCounted();
-		const bool bDlaaHereBefore = DlaaBeforeCounted();
-		if (config.bDlaaAfterScaling != m_bDlaaAfterScaling) {
-			m_bDlaaAfterScaling = config.bDlaaAfterScaling;
-			m_DlssSR.ReleaseFeature();   // its size is the picture's as shown, not DLSS SR's
-			bUpdateSR = true;
-		}
-		if (config.iDlaaPlace != m_iDlaaPlace) {
-			m_iDlaaPlace = config.iDlaaPlace;
-			m_DlssSR.ReleaseFeature();   // the film's size one side, the screen's the other
-			bUpdateSR = true;
-		}
-		m_bDlaaAfterNR = config.bDlaaAfterNR;   // read by the next picture
-		m_iDlaaPreset = config.iDlaaPreset;     // DlaaCleanerPass makes a new feature on the next one
-		if (m_strDlssSRDllPath != config.szDlssSRDllPath) {
-			m_strDlssSRDllPath = config.szDlssSRDllPath;
-			m_DlssSR.Shutdown();
-			m_bDlssSRActive = false;
-			bUpdateSR = true;
-		}
-		if (config.bDlssSR != m_bDlssSR) {
-			m_bDlssSR = config.bDlssSR;
-			m_DlssSR.ReleaseFeature();   // the Picture cleaner's, or DLSS SR's own, goes
-			bUpdateSR = true;
-		}
-		if (DlaaAfterStepCounted() != bDlaaStepBefore || DlaaBeforeCounted() != bDlaaHereBefore) {
-			changeTextures = true;
-		}
-		if (config.bDlssSRDlaa != m_bDlssSRDlaa) {
-			// The feature was made for one pair of sizes, and DLAA is another pair.
-			m_bDlssSRDlaa = config.bDlssSRDlaa;
-			m_DlssSR.ReleaseFeature();
-			bUpdateSR = true;
-		}
-		m_iDlssSRPreset = config.iDlssSRPreset;
-		if (bUpdateSR && m_pDevice) {
-			const bool bWasActive = m_bDlssSRActive;
-			UpdateDlssSR();
-			if (m_bDlssSRActive != bWasActive) {
-				// The hardware video processor stops or starts scaling: the same
-				// rebuild as a DLSS 5 NR toggle.
-				changeTextures = true;
-			}
-			UpdateScalingStrings();
-		}
+	if (ConfigureDlss(config)) {
+		changeTextures = true;
 	}
 
 	if (config.iResizeStats != m_iResizeStats) {
@@ -5807,74 +5233,7 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 		changeResizeStats = true;
 	}
 
-	if (changeDlssReload) {
-		m_DlssNR.Shutdown();
-		m_bDlssNRActive = false;
-	}
-	if (changeDlssReload || changeDlssSession) {
-		m_nDlssNRRecoveries = 0;   // asked for again, by hand
-		m_tickDlssNRRecover = 0;
-		UpdateDlssNR();
-	} else if (changeDlssFeature) {
-		m_DlssNR.ReleaseFeature();
-		changeTextures = true;
-	}
-
-	m_bDlssRenderAhead = config.bDlssRenderAhead;
-	if (m_bDlssRenderAhead != bRenderAheadBefore || m_bDlssNRActive != bDlssNRActiveBefore
-			|| m_bDlssSRActive != bDlssSRActiveBefore || m_bDlaaAfterActive != bDlaaActiveBefore || changeDlssFeature) {
-		// What render ahead measures has changed: it starts over.
-		m_RenderAhead.Reset();
-		m_DlssNRTimes.Reset();
-	}
-	bool bScreenWanted = false;   // what the frame generation wants of the screen may have changed
-	bool bFgStopped = false;
-	bool changeBuffers = false;   // and of the swap chain
-	if (m_bDlssRenderAhead != bRenderAheadBefore) {
-		// So does the step the pictures were keeping, and the line that says how they are timed.
-		m_PresentSchedule.Flush();
-		m_bScheduled = false;
-		UpdateStatsPresent();
-		bScreenWanted = true;
-	}
-	m_bSwapChainRenew = config.bSwapChainRenew;   // read at the next stuck flip
-	if (config.iCadenceSlips != m_iCadenceSlips) {
-		// The pictures keep the cadence they have; only where its next slip goes changes.
-		m_iCadenceSlips = config.iCadenceSlips;
-		m_PresentSchedule.SetCadenceSlips(CadenceSlips());
-		CadenceReset();
-		UpdateStatsPresent();
-	}
-	if (config.iFrameGen != m_iFrameGen || config.iFrameGenTarget != m_iFrameGenTarget
-			|| config.iFrameGenVfgQuality != m_iFrameGenVfgQuality) {
-		// Another generator, or VFG's model, is told the frame maker at the next picture, and the
-		// schedule takes the new rate from the picture shown next.
-		if (config.iFrameGen != m_iFrameGen || config.iFrameGenVfgQuality != m_iFrameGenVfgQuality) {
-			m_bMadeGeneratorSet = false;
-		}
-		changeBuffers = (m_iFrameGen == FRAMEGEN_Off) != (config.iFrameGen == FRAMEGEN_Off);
-		bFgStopped = config.iFrameGen == FRAMEGEN_Off;
-		m_iFrameGen = config.iFrameGen;
-		m_iFrameGenTarget = config.iFrameGenTarget;
-		m_iFrameGenVfgQuality = config.iFrameGenVfgQuality;
-		m_PresentSchedule.SetCadenceSlips(CadenceSlips());
-		CadenceReset();
-		UpdateStatsPresent();
-		bScreenWanted = true;
-	}
-	if (bFgStopped && CadenceSlips() != CADENCE_SLIPS_OnCutOrMade) {
-		// Its generator and its pictures, hundreds of megabytes at 2160p, go with it; the hiccups'
-		// interpolated ones would ask for them again.
-		CadenceRelease(false);
-	}
-	if (bScreenWanted) {
-		// The screen follows at once while a film is open, on a thread of its own: this one holds
-		// the renderer's lock.
-		FgWantScreen();
-		if (m_pFilter->m_filterState != State_Stopped) {
-			ScreenRate::SettleSoon(0);
-		}
-	}
+	const bool changeBuffers = ConfigureFrames(config);   // the swap chain's
 
 	if (config.iTexFormat != m_iTexFormat) {
 		m_iTexFormat = config.iTexFormat;
@@ -5914,28 +5273,9 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 		// not, and only swaps the shader.
 		changeNumTextures = UpdateSharpenShader() || changeNumTextures;
 	}
-	m_iSharpenLevel = config.iSharpenLevel;   // read afresh with every picture
-	// MPCVR_SHARPEN_STRENGTH=x in the environment replaces the level's strength, read with
-	// every change of the settings: playback_test --sharpencal reads each method's curve
-	// through the filter with it, to calibrate the levels.
-	wchar_t testStrength[32] = {};
-	const DWORD nTest = GetEnvironmentVariableW(L"MPCVR_SHARPEN_STRENGTH", testStrength, (DWORD)std::size(testStrength));
-	m_fSharpenTestStrength = (nTest && nTest < std::size(testStrength)) ? std::max(0.0f, (float)_wtof(testStrength)) : 0.0f;
+	ReadSharpenTestStrength();
 
-	// The artifact removal: its levels are taken at the next picture, and the picture on
-	// the screen is cleaned again below.
-	bool changeClean = false;
-	if (config.iDeblock != m_iDeblock || config.iDeblockLevel != m_iDeblockLevel
-			|| config.bDeband != m_bDeband || config.iDebandLevel != m_iDebandLevel
-			|| config.bHideLogo != m_bHideLogo || config.iLogoMargin != m_iLogoMargin) {
-		m_iDeblock      = config.iDeblock;
-		m_iDeblockLevel = config.iDeblockLevel;
-		m_bDeband       = config.bDeband;
-		m_iDebandLevel  = config.iDebandLevel;
-		m_bHideLogo     = config.bHideLogo;
-		m_iLogoMargin   = config.iLogoMargin;
-		changeClean = true;
-	}
+	bool changeClean = ConfigureClean(config);
 
 	if (config.bVPReplaceChroma != m_bVPReplaceChroma) {
 		m_bVPReplaceChroma = config.bVPReplaceChroma;
@@ -5982,10 +5322,9 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 
 	if (config.bUseDither != m_bUseDither) {
 		m_bUseDither = config.bUseDither;
-		changeNumTextures = m_InternalTexFmt != DXGI_FORMAT_B8G8R8A8_UNORM;
+		// not assigned: a preset changes the sharpening with it, which has counted them again already
+		changeNumTextures = changeNumTextures || m_InternalTexFmt != DXGI_FORMAT_B8G8R8A8_UNORM;
 	}
-	// read with each picture, nothing to rebuild
-	m_bDitherMoving = config.bDitherMoving;
 
 	if (config.iSwapEffect != m_iSwapEffect) {
 		m_iSwapEffect = config.iSwapEffect;
@@ -6022,19 +5361,8 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 		//changeHDR = true;
 	}
 
-	{
-		// The HDR curve. New values only reach its constants, the display's peak among
-		// them, which scales the presets; a step that comes or goes counts the post-scale
-		// textures again.
-		const bool bCurveBefore = m_bHdrCurve && !HdrCurve::Neutral(m_HdrCurveConstants);
-		m_bHdrCurve         = config.bHdrCurve;
-		m_iHdrCurvePreset   = config.iHdrCurvePreset;
-		m_iHdrCurveStrength = config.iHdrCurveStrength;
-		m_HdrCurveValues    = HdrCurve::ValuesOf(config);
-		UpdateHdrCurve();
-		if ((m_bHdrCurve && !HdrCurve::Neutral(m_HdrCurveConstants)) != bCurveBefore) {
-			changeNumTextures = true;
-		}
+	if (ConfigureHdrCurve(config)) {
+		changeNumTextures = true;
 	}
 
 	if (config.iHdrToggleDisplay != m_iHdrToggleDisplay) {

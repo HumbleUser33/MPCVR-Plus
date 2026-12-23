@@ -608,3 +608,21 @@ void CDX11VideoProcessor::ChooseLogo(int i)
 		m_Logo.Choose(i);
 	}
 }
+
+// The artifact removal's settings: its levels are taken at the next picture, and the picture on the
+// screen is cleaned again (Configure). True when something of it changed.
+bool CDX11VideoProcessor::ConfigureClean(const Settings_t& config)
+{
+	if (config.iDeblock != m_iDeblock || config.iDeblockLevel != m_iDeblockLevel
+			|| config.bDeband != m_bDeband || config.iDebandLevel != m_iDebandLevel
+			|| config.bHideLogo != m_bHideLogo || config.iLogoMargin != m_iLogoMargin) {
+		m_iDeblock      = config.iDeblock;
+		m_iDeblockLevel = config.iDeblockLevel;
+		m_bDeband       = config.bDeband;
+		m_iDebandLevel  = config.iDebandLevel;
+		m_bHideLogo     = config.bHideLogo;
+		m_iLogoMargin   = config.iLogoMargin;
+		return true;
+	}
+	return false;
+}

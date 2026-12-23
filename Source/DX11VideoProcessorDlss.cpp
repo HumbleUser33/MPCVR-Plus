@@ -1141,3 +1141,332 @@ void CDX11VideoProcessor::UpdateVPSuperRes(const int depth)
 	const int superRes = (VPResizesFirst() && VPSuperResAllowed(depth)) ? m_iVPSuperRes : SUPERRES_Disable;
 	m_bVPUseSuperRes = (m_D3D11VP.SetSuperRes(superRes) == S_OK);
 }
+
+// What DLSS 5 NR is told of the settings.
+CDlssNR::Params DlssParamsFromSettings(const Settings_t& config)
+{
+	CDlssNR::Params p;
+	p.iStyle          = config.iDlssNRStyle;
+	p.iPreset         = config.iDlssNRPreset;
+	p.fIntensity      = (float)config.iDlssNRIntensity      / DLSSNR_STR_SCALE;
+	p.fLocalTone      = (float)config.iDlssNRLocalTone      / DLSSNR_STR_SCALE;
+	p.fLocalStructure = (float)config.iDlssNRLocalStructure / DLSSNR_STR_SCALE;
+	p.fSkinStructure  = (float)config.iDlssNRSkinStructure  / DLSSNR_STR_SCALE;
+	p.bUseAutoMask    = config.bDlssNRAutoMask;
+	// The network keeps its own history: forcing DLSSNR.Reset on every picture
+	// measured the same (--temporal), and the box that asked for it is gone.
+	p.bNoHistory      = false;
+	return p;
+}
+
+// The settings read afresh with each picture, which nothing has to be made again for: the renderer
+// made for a film and the one told of a change take them here, so that none is forgotten in one.
+void CDX11VideoProcessor::TakePlainSettings(const Settings_t& config)
+{
+	m_iSharpenLevel        = config.iSharpenLevel;
+	m_bDitherMoving        = config.bDitherMoving;
+	m_bSwapChainRenew      = config.bSwapChainRenew;   // at the next stuck flip
+	// The stabilizer is made, changed or dropped by DlssNRPass on the next picture; MeasureMotion
+	// makes Optical Flow anew at another size, and every consumer asks its vectors in the shape it
+	// is told.
+	m_iDlssNRStabilizer    = config.iDlssNRStabilizer;
+	m_iDlssNRFlowDivider   = config.iDlssNRFlowDivider;
+	m_iMotionSR            = config.iMotionSR;
+	m_iMotionNR            = config.iMotionNR;
+	m_iMotionDlaa          = config.iMotionDlaa;
+	m_iMotionMade          = config.iMotionMade;
+	m_bMotionEdgeAegisHalf = config.bMotionEdgeAegisHalf;
+	m_iDlssSRPreset        = config.iDlssSRPreset;     // a new feature on the next picture, each
+	m_iDlaaPreset          = config.iDlaaPreset;
+	m_bDlaaAfterNR         = config.bDlaaAfterNR;
+}
+
+// The settings of DLSS 5 NR, DLSS Super Resolution and the DLAA Picture cleaner. True when the
+// textures and the processor have to be made again for them.
+bool CDX11VideoProcessor::ConfigureDlss(const Settings_t& config)
+{
+	bool changeTextures = false;
+	bool changeDlssSession = false;
+	bool changeDlssReload = false;
+	bool changeDlssFeature = false;
+	const bool bDlssNRActiveBefore = m_bDlssNRActive;
+	const bool bDlssSRActiveBefore = m_bDlssSRActive;
+	const bool bDlaaActiveBefore = m_bDlaaAfterActive;
+
+	{
+		// Style and the four strengths are pushed on every Evaluate, so they
+		// need no rebuild; the snippet resets its own temporal history when the
+		// style changes. The preset is baked into the feature.
+		const CDlssNR::Params newParams = DlssParamsFromSettings(config);
+		if (newParams.iPreset != m_DlssParams.iPreset) {
+			changeDlssFeature = true;
+		}
+		m_DlssParams = newParams;
+
+		// Only a different DLL justifies tearing the whole session down.
+		if (m_strDlssNRDllPath != config.szDlssNRDllPath) {
+			m_strDlssNRDllPath = config.szDlssNRDllPath;
+			changeDlssReload = true;
+		}
+		if (config.bDlssNR != m_bDlssNR) {
+			m_bDlssNR = config.bDlssNR;
+			changeDlssSession = true;
+			// The hardware video processor has to be rebuilt: toggling DLSS
+			// changes the size it renders into, and a VP still configured for
+			// the old size leaves the bottom rows of the new texture unwritten
+			// -- which shows up as a band of repeated lines. The picture on
+			// screen is carried across that rebuild in the changeTextures block.
+			changeTextures = true;
+		}
+		if (config.bDlssNRAfterUpscale != m_bDlssNRAfterUpscale) {
+			m_bDlssNRAfterUpscale = config.bDlssNRAfterUpscale;
+			changeDlssFeature = true;   // the working resolution changes
+			changeTextures = true;
+		}
+		if (config.iDlssNRWorkingScale != m_iDlssNRWorkingScale) {
+			m_iDlssNRWorkingScale = config.iDlssNRWorkingScale;
+			changeDlssFeature = true;   // so does this
+			changeTextures = true;
+		}
+	}
+
+	{
+		// DLSS Super Resolution. The preset is baked into the feature, and
+		// DlssSRPass makes a new one on the next picture; only another DLL ends
+		// the session.
+		bool bUpdateSR = false;
+		// The DLAA Picture cleaner after the resizing is a step of its own after it: when it
+		// comes or goes, the post-scale textures are counted again. Before the resizing it
+		// decides who resizes (VPResizesFirst), and the processor's textures follow.
+		const bool bDlaaStepBefore = DlaaAfterStepCounted();
+		const bool bDlaaHereBefore = DlaaBeforeCounted();
+		if (config.bDlaaAfterScaling != m_bDlaaAfterScaling) {
+			m_bDlaaAfterScaling = config.bDlaaAfterScaling;
+			m_DlssSR.ReleaseFeature();   // its size is the picture's as shown, not DLSS SR's
+			bUpdateSR = true;
+		}
+		if (config.iDlaaPlace != m_iDlaaPlace) {
+			m_iDlaaPlace = config.iDlaaPlace;
+			m_DlssSR.ReleaseFeature();   // the film's size one side, the screen's the other
+			bUpdateSR = true;
+		}
+		if (m_strDlssSRDllPath != config.szDlssSRDllPath) {
+			m_strDlssSRDllPath = config.szDlssSRDllPath;
+			m_DlssSR.Shutdown();
+			m_bDlssSRActive = false;
+			bUpdateSR = true;
+		}
+		if (config.bDlssSR != m_bDlssSR) {
+			m_bDlssSR = config.bDlssSR;
+			m_DlssSR.ReleaseFeature();   // the Picture cleaner's, or DLSS SR's own, goes
+			bUpdateSR = true;
+		}
+		if (DlaaAfterStepCounted() != bDlaaStepBefore || DlaaBeforeCounted() != bDlaaHereBefore) {
+			changeTextures = true;
+		}
+		if (config.bDlssSRDlaa != m_bDlssSRDlaa) {
+			// The feature was made for one pair of sizes, and DLAA is another pair.
+			m_bDlssSRDlaa = config.bDlssSRDlaa;
+			m_DlssSR.ReleaseFeature();
+			bUpdateSR = true;
+		}
+		if (bUpdateSR && m_pDevice) {
+			const bool bWasActive = m_bDlssSRActive;
+			UpdateDlssSR();
+			if (m_bDlssSRActive != bWasActive) {
+				// The hardware video processor stops or starts scaling: the same
+				// rebuild as a DLSS 5 NR toggle.
+				changeTextures = true;
+			}
+			UpdateScalingStrings();
+		}
+	}
+
+	if (changeDlssReload) {
+		m_DlssNR.Shutdown();
+		m_bDlssNRActive = false;
+	}
+	if (changeDlssReload || changeDlssSession) {
+		m_nDlssNRRecoveries = 0;   // asked for again, by hand
+		m_tickDlssNRRecover = 0;
+		UpdateDlssNR();
+	} else if (changeDlssFeature) {
+		m_DlssNR.ReleaseFeature();
+		changeTextures = true;
+	}
+
+	if (config.bDlssRenderAhead != m_bDlssRenderAhead || m_bDlssNRActive != bDlssNRActiveBefore
+			|| m_bDlssSRActive != bDlssSRActiveBefore || m_bDlaaAfterActive != bDlaaActiveBefore || changeDlssFeature) {
+		// What render ahead measures has changed: it starts over.
+		m_RenderAhead.Reset();
+		m_DlssNRTimes.Reset();
+	}
+	return changeTextures;
+}
+
+// DLSS 5 NR's textures and its feature, at the size it works at, or none of them. False when the
+// textures are already settled otherwise, or cannot be yet: UpdateTexures has nothing to add.
+bool CDX11VideoProcessor::UpdateDlssNRTextures()
+{
+	if (m_bDlssNRActive && m_TexConvertOutput.pTexture) {
+		// After upscaling the network works on the displayed image, so the
+		// textures follow the window; before it, they follow the cropped source.
+		//
+		// Taken from m_srcRect rather than m_TexConvertOutput: depending on when
+		// this runs relative to the feature coming up, that texture can still be
+		// sized to m_videoRect, and the pass would then rescale the picture on
+		// its way through -- which is what clipped rows off AV1 frames and bent
+		// the aspect ratio.
+		// After upscaling the pass is a post-scale step, and those work on
+		// dstRect clipped to the window -- m_renderRect, not the whole window.
+		// Sizing from the window made the guard below reject every frame
+		// whenever the video did not fill it exactly, which read as "ticking
+		// the box turns DLSS off".
+		const UINT w = m_bDlssNRAfterUpscale ? (UINT)m_renderRect.Width()  : (UINT)m_srcRectWidth;
+		const UINT h = m_bDlssNRAfterUpscale ? (UINT)m_renderRect.Height() : (UINT)m_srcRectHeight;
+		if (!w || !h) {
+			ReleaseDlssNRTextures(true);
+			return false;
+		}
+
+		// The network may work smaller than the picture: it costs in proportion to
+		// the pixels it is given.
+		UINT ww = w, wh = h;
+		CDlssCompose::WorkingSize(w, h, m_iDlssNRWorkingScale, ww, wh);
+		const bool bReduce = (ww != w || wh != h);
+
+		// The stabilizer follows the working size, and motion vectors of another
+		// size must not sit in the parameter block when the feature is created.
+		// DlssNRPass makes a new one.
+		if (m_DlssStabilizer.IsCreated() && !m_DlssStabilizer.MatchesSteadying(ww, wh)) {
+			ReleaseDlssNRTextures(false);
+		}
+
+		// Both textures are shared with the private D3D12 device, so the input
+		// copy is always needed -- m_TexConvertOutput carries no share handle
+		// even when its format already matches.
+		HRESULT hr = m_TexDlssIn.CheckCreate(m_pDevice, DXGI_FORMAT_R16G16B16A16_FLOAT, ww, wh, Tex2D_DefaultShaderRTargetUAVShared);
+		if (SUCCEEDED(hr)) {
+			hr = m_TexDlssOut.CheckCreate(m_pDevice, DXGI_FORMAT_R16G16B16A16_FLOAT, ww, wh, Tex2D_DefaultShaderRTargetUAVShared);
+		}
+		m_pDlssInTarget.Release();
+		if (SUCCEEDED(hr) && bReduce) {
+			hr = m_DlssCompose.Create(m_pDevice, w, h, ww, wh, CDlssCompose::Method::Difference,
+				m_pVSimpleInputLayout, m_pVS_Simple);
+			if (SUCCEEDED(hr)) {
+				hr = m_pDevice->CreateRenderTargetView(m_TexDlssIn.pTexture, nullptr, &m_pDlssInTarget);
+			}
+		} else {
+			m_DlssCompose.Release();
+			m_TexDlssPicture.Release();
+		}
+		m_DlssNRPictureSize.SetSize(w, h);
+
+		if (FAILED(hr) || !m_TexDlssIn.pTexture || !m_TexDlssOut.pTexture) {
+			DLog(L"CDX11VideoProcessor::UpdateDlssNRTextures() : failed to create DLSS textures");
+			m_bDlssNRActive = false;
+		} else if (!m_DlssNR.CreateFeature(m_TexDlssIn.pTexture, m_TexDlssOut.pTexture, ww, wh, m_DlssParams)) {
+			m_bDlssNRActive = false;
+		} else {
+			// Until the first Evaluate lands these hold whatever was in memory;
+			// sampling that is what turned the paused frame green.
+			for (ID3D11Texture2D* pTex : { m_TexDlssIn.pTexture.p, m_TexDlssOut.pTexture.p }) {
+				CComPtr<ID3D11RenderTargetView> pRTV;
+				if (S_OK == m_pDevice->CreateRenderTargetView(pTex, nullptr, &pRTV)) {
+					const FLOAT black[4] = { 0, 0, 0, 1 };
+					m_pDeviceContext->ClearRenderTargetView(pRTV, black);
+				}
+			}
+		}
+
+		if (!m_bDlssNRActive) {
+			ReleaseDlssNRTextures(true);
+			// The network was counted on to take the picture at the source's size, and
+			// it is not there: the processor's first turn has the resizing back.
+			UpdateTexures();
+			return false;
+		}
+	} else {
+		ReleaseDlssNRTextures(true);
+	}
+	return true;
+}
+
+// What happens to the film's picture before it is enlarged, and by whom it is: the motion measured,
+// the DLAA cleaner and DLSS 5 NR where they run on it, the processor's second turn, DLSS Super
+// Resolution. Not for a snapshot the player asks for, which is not the film. pInputTexture and rSrc
+// are the picture from one step to the next; bEnlarged, whether one of them resized it.
+void CDX11VideoProcessor::ProcessBeforeResize(Tex2D_t*& pInputTexture, CRect& rSrc, const CRect& dstRect, const int rotation, bool& bEnlarged)
+{
+	// The motion of this picture, once, for everything after that wants it, on the first
+	// picture of the chain in RGB (CMotionStage).
+	MeasureMotion(pInputTexture, rSrc, rotation, dstRect);
+
+	// The DLAA Picture cleaner before the resizing, on the film at its own size, so that
+	// whatever enlarges it enlarges a clean picture. Before DLSS 5 NR when that runs here too,
+	// unless it is asked to come after the network. A picture it cannot run on goes on as it
+	// is, and the processor's second turn below resizes it all the same.
+	const bool bDlssHere = m_bDlssNRActive && !m_bDlssNRAfterUpscale;
+	const bool bDlaaHere = DlaaBeforeCounted();
+	const auto DlaaHere = [&]() {
+		m_motionPlaceSR = CMotionStage::Place{};   // the stage's own picture
+		Tex2D_t* pDlaa = nullptr;
+		if (m_bDlaaAfterActive && S_OK == DlaaCleanerPass(pInputTexture, rSrc, &pDlaa) && pDlaa) {
+			pInputTexture = pDlaa;
+			rSrc.SetRect(0, 0, pDlaa->desc.Width, pDlaa->desc.Height);
+			m_bDlaaAfterRan = true;
+		} else {
+			m_bDlaaAfterRan = false;
+		}
+	};
+	if (bDlaaHere && !(m_bDlaaAfterNR && bDlssHere)) {
+		DlaaHere();
+	}
+	if (bDlssHere) {
+		m_motionPlaceNR = CMotionStage::Place{};   // the stage's own picture
+		Tex2D_t* pDlssResult = nullptr;
+		if (S_OK == DlssNRPass(pInputTexture, rSrc, &pDlssResult) && pDlssResult) {
+			pInputTexture = pDlssResult;
+			rSrc.SetRect(0, 0, pDlssResult->desc.Width, pDlssResult->desc.Height);
+		}
+	}
+	if (bDlaaHere && m_bDlaaAfterNR && bDlssHere) {
+		DlaaHere();
+	}
+
+	// "Use the video processor for resizing" with DLSS 5 NR before the resizing: the
+	// processor's second turn, on what the network left. It is made while the network is
+	// counted on (UpdateVPScale) and resizes for as long as it is there: a picture the
+	// network gave up, and the two seconds a session takes to come back, go through it
+	// all the same, so that who resizes does not change from one picture to the next.
+	bool bVPScaled = false;
+	if (m_D3D11VPScale.IsReady() && !m_bVPScaleFailed) {
+		Tex2D_t* pScaled = nullptr;
+		BeginVPForTiming(CGpuStageTimes::VPScale);
+		const HRESULT hrScale = VPScalePass(pInputTexture, rSrc, &pScaled);
+		if (S_OK == hrScale && pScaled) {
+			WaitForVPForTiming(pScaled->pTexture);
+		}
+		m_DlssStageTimes.End(m_pDeviceContext, CGpuStageTimes::VPScale);
+		if (S_OK == hrScale && pScaled) {
+			pInputTexture = pScaled;
+			rSrc.SetRect(0, 0, pScaled->desc.Width, pScaled->desc.Height);
+			bEnlarged = true;
+			bVPScaled = true;
+			m_tracePasses |= CPacingTrace::VPAfterNR;
+		}
+	}
+	m_bVPScaled = bVPScaled;
+
+	// DLSS Super Resolution in place of the resize shaders. ResizeShaderPass below
+	// is then left with rotating, flipping and placing the picture, and with any
+	// scale DLSS does not cover.
+	if (m_bDlssSRActive) {
+		Tex2D_t* pSRResult = nullptr;
+		if (S_OK == DlssSRPass(pInputTexture, rSrc, dstRect, rotation, &pSRResult) && pSRResult) {
+			pInputTexture = pSRResult;
+			rSrc.SetRect(0, 0, pSRResult->desc.Width, pSRResult->desc.Height);
+			bEnlarged = true;
+		}
+	}
+}

@@ -643,6 +643,26 @@ private:
 	// The picture at t between the last two into the made picture index: on the motion stage's
 	// vectors when it measured this picture for EchoFG, else on the pair's (CFrameMaker::Make).
 	// bEchoFG: EchoFG's even where VFG makes the pictures, a hiccup VFG has no time for.
+	// Configure's parts for what is this fork's, each in its file.
+	void TakePlainSettings(const Settings_t& config);
+	bool ConfigureDlss(const Settings_t& config);
+	bool ConfigureFrames(const Settings_t& config);
+	bool ConfigureClean(const Settings_t& config);
+	bool ConfigureHdrCurve(const Settings_t& config);
+	void ReadSharpenTestStrength();
+	// And of UpdateTexures and Process.
+	bool UpdateDlssNRTextures();
+	void ProcessBeforeResize(Tex2D_t*& pInputTexture, CRect& rSrc, const CRect& dstRect, const int rotation, bool& bEnlarged);
+	HRESULT SharpenPass(Tex2D_t& input, ID3D11Texture2D* pRT, const CRect& rRead, const CRect& rect);
+	// And of Render, in its order.
+	ID3D11Texture2D* FgDrawTarget(ID3D11Texture2D* pBackBuffer, bool bNewPicture);
+	void CadenceAfterDraw(ID3D11Texture2D* pDrawn, bool bNewPicture);
+	bool TraceBegin(CPacingTrace::Picture& traced, int field, REFERENCE_TIME frameStartTime, uint64_t tickDrawn);
+	void PlanPicture(CPresentSchedule::Plan& plan, int& nFrames, long long& tickPictureDue, int field, REFERENCE_TIME frameDueTime, uint64_t tickStart);
+	bool FgPresentPicture(int nFrames, CComPtr<ID3D11Texture2D>& pBackBuffer, ID3D11Texture2D* pDrawn, long long tickDue, bool bTrace,
+		const CPacingTrace::Picture& traced);
+	HRESULT PresentFor(const CPresentSchedule::Plan& plan, UINT interval, bool bDone, uint64_t& tickReturn);
+	void TracePresented(CPacingTrace::Picture& traced, uint64_t tickReturn, bool bClock);
 	bool CadenceMake(float t, int index, bool bTime, bool bEchoFG = false, bool bPairOnly = false);
 	bool m_bMadeGeneratorSet = false;          // the frame maker was told the generator asked for
 

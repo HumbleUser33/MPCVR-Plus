@@ -42,3 +42,8 @@ void TextureBlt11(
 
 // The mpv prescaler an upscaling setting stands for, or nullptr (DX11VideoProcessorMpv.cpp).
 const MpvShaderInfo* MpvLumaShader(const int upscaling);
+// What DLSS 5 NR is told of the settings (DX11VideoProcessorDlss.cpp).
+CDlssNR::Params DlssParamsFromSettings(const Settings_t& config);
+
+// While Present runs: the hooks on the window's functions let through nothing it asks for itself.
+extern bool g_bPresent;

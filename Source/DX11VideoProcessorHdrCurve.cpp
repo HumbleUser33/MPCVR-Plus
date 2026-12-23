@@ -226,3 +226,18 @@ HRESULT CDX11VideoProcessor::MeasureHdrTune(const Tex2D_t& tex, const CRect& rec
 	m_pFilter->m_HdrTune.Deliver(std::move(picture));
 	return S_OK;
 }
+
+// The HDR curve's settings. True when its step comes or goes.
+bool CDX11VideoProcessor::ConfigureHdrCurve(const Settings_t& config)
+{
+	// The HDR curve. New values only reach its constants, the display's peak among
+	// them, which scales the presets; a step that comes or goes counts the post-scale
+	// textures again.
+	const bool bCurveBefore = m_bHdrCurve && !HdrCurve::Neutral(m_HdrCurveConstants);
+	m_bHdrCurve         = config.bHdrCurve;
+	m_iHdrCurvePreset   = config.iHdrCurvePreset;
+	m_iHdrCurveStrength = config.iHdrCurveStrength;
+	m_HdrCurveValues    = HdrCurve::ValuesOf(config);
+	UpdateHdrCurve();
+	return (m_bHdrCurve && !HdrCurve::Neutral(m_HdrCurveConstants)) != bCurveBefore;
+}
