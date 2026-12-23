@@ -279,10 +279,10 @@ void CDX11VideoProcessor::UpdateCleanStatus()
 	}
 	std::wstring what;
 	if (m_iDeblock != DEBLOCK_Off) {
-		static const wchar_t* const names[DEBLOCK_COUNT] = { L"", L"PP7", L"SPP", L"on the grid", L"network" };
+		static const wchar_t* const names[DEBLOCK_COUNT] = { L"", L"PP7", L"SPP", L"Grid Deblock", L"Neural Deblock" };
 		const bool bNotNet = m_iDeblock == DEBLOCK_Net && m_bCleanFilters && !m_bCleanByNet;
-		what = std::format(L"deblock {} {}{}", names[bNotNet ? DEBLOCK_Grid : m_iDeblock], m_iDeblockLevel,
-			bNotNet ? L" (the network takes 4:2:0 only)" : L"");
+		what = std::format(L"{} {}{}", names[bNotNet ? DEBLOCK_Grid : m_iDeblock], m_iDeblockLevel,
+			bNotNet ? L" (Neural Deblock takes 4:2:0 only)" : L"");
 	}
 	if (m_bDeband) {
 		what += std::format(L"{}deband {}", what.empty() ? L"" : L", ", m_iDebandLevel);

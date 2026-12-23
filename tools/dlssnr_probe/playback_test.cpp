@@ -5071,8 +5071,8 @@ int wmain(int argc, wchar_t* argv[])
 		};
 		const struct { int off, on, pp7; const wchar_t* where; bool bFewer; } otherPairs[] = {
 			{ 1, 10, 2, L"SPP 3, on the planes", true }, { 4, 11, 5, L"SPP 3, back into the processor's planes", true },
-			{ 1, 12, 2, L"on the grid 3, on the planes", false }, { 4, 13, 5, L"on the grid 3, back into the processor's planes", false },
-			{ 1, 14, 2, L"network 3, on the planes", false }, { 4, 15, 5, L"network 3, back into the processor's planes", false },
+			{ 1, 12, 2, L"Grid Deblock 3, on the planes", false }, { 4, 13, 5, L"Grid Deblock 3, back into the processor's planes", false },
+			{ 1, 14, 2, L"Neural Deblock 3, on the planes", false }, { 4, 15, 5, L"Neural Deblock 3, back into the processor's planes", false },
 		};
 		printf("the artifact removal, path by path\n");
 		double lo = 1e9, hi = -1e9;

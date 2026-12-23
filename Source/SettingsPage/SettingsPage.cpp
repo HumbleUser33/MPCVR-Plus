@@ -464,9 +464,9 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 	{ IDC_DEBLOCK,
 		L"Removes the 8x8 blocks and the ringing that strong compression leaves (DVDs, "
 		"standard-definition TV, XviD and DivX files).\n"
-		"Neural network: for H.264, HEVC and AV1 short of bits too, which leave large flat patches "
+		"Neural Deblock: for H.264, HEVC and AV1 short of bits too, which leave large flat patches "
 		"instead. Smooths them and keeps detail. Heavier, at 4K above all.\n"
-		"On the codec's grid: looks for the 8x8 blocks first, and only touches their edges. A picture "
+		"Grid Deblock: looks for the 8x8 blocks first, and only touches their edges. A picture "
 		"without any, as most H.264 and HEVC films, is left exactly as it is. Very light.\n"
 		"PP7 and SPP soften the whole picture with the blocks." },
 	{ IDC_DEBLOCK_LEVEL,
@@ -614,8 +614,8 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 	{ IDC_COMBO10,
 		L"How HDR video is output.\n"
 		"Passthrough: unchanged, the display tone maps it. Tone map: the renderer fits it to the "
-		"display's peak (Nits) and outputs HDR; Spline is the SDR conversion's Metadata curve brought "
-		"to that peak. Off: SDR, converted as the box on the right says.\n"
+		"display's peak (Nits) and outputs HDR. Spline and BT.2390 keep the brightness of ordinary "
+		"white; ACES darkens it. Off: SDR, converted as the box on the right says.\n"
 		"Needs an HDR display with Windows HDR on, or switched on below. RTX Video HDR needs "
 		"Passthrough or a tone map." },
 	{ IDC_CHECK20,
@@ -959,16 +959,18 @@ void CVRSettingsPPage::FillCombos()
 	Send(IDC_COMBO7, CB_ADDSTRING, 0, (LPARAM)L"Turn on/off in fullscreen");
 	Send(IDC_COMBO7, CB_ADDSTRING, 0, (LPARAM)L"Turn on/off");
 
-	// Both lists are shown best first, as they measured on ten film references
-	// brought from 1080p to 4K (tools/dlssnr_probe, --tchroma and --tupscale, the
-	// tables in README-DLSS5.md). The number each entry carries is what is saved, so
-	// the order can change without moving anybody's setting.
+	// Both lists are shown best first, as they measured on film (tools/dlssnr_probe,
+	// playback_test --chroma and --tupscale, the tables in README-DLSS5.md): the
+	// colour along the edges, then over the picture where two are a hundredth of a
+	// decibel apart; the finest detail, on film with its grain and its compression.
+	// The number each entry carries is what is saved, so the order can change without
+	// moving anybody's setting.
 	Combo_AddData(Item(IDC_COMBO5), L"EWA Lanczos Sharp",  CHROMA_EwaLanczosSharp);
 	Combo_AddData(Item(IDC_COMBO5), L"EWA Ginseng",        CHROMA_EwaGinseng);
 	Combo_AddData(Item(IDC_COMBO5), L"Jinc (EWA)",         CHROMA_Jinc);
-	Combo_AddData(Item(IDC_COMBO5), L"RAVU-zoom",          CHROMA_RAVU);
 	Combo_AddData(Item(IDC_COMBO5), L"EWA Lanczos4 Sharpest", CHROMA_EwaLanczos4Sharpest);
 	Combo_AddData(Item(IDC_COMBO5), L"Catmull-Rom",        CHROMA_CatmullRom);
+	Combo_AddData(Item(IDC_COMBO5), L"RAVU-zoom",          CHROMA_RAVU);
 	Combo_AddData(Item(IDC_COMBO5), L"FSRCNNX 8 AR",       CHROMA_FSRCNNX8AR);
 	Combo_AddData(Item(IDC_COMBO5), L"Bilinear",           CHROMA_Bilinear);
 	Combo_AddData(Item(IDC_COMBO5), L"Nearest-neighbor",   CHROMA_Nearest);
@@ -980,8 +982,8 @@ void CVRSettingsPPage::FillCombos()
 		Combo_AddData(Item(id), L"Anime4K CNN x2 M AR", UPSCALE_Anime4KAR);
 		Combo_AddData(Item(id), L"RAVU-zoom",          UPSCALE_RAVUZoom);
 		Combo_AddData(Item(id), L"FSRCNNX 16 AR",      UPSCALE_FSRCNNX16AR);
-		Combo_AddData(Item(id), L"FSRCNNX 8 AR",       UPSCALE_FSRCNNX8AR);
 		Combo_AddData(Item(id), L"FSRCNNX 16",         UPSCALE_FSRCNNX16);
+		Combo_AddData(Item(id), L"FSRCNNX 8 AR",       UPSCALE_FSRCNNX8AR);
 		Combo_AddData(Item(id), L"FSRCNNX 8",          UPSCALE_FSRCNNX8);
 		Combo_AddData(Item(id), L"Lanczos3",           UPSCALE_Lanczos3);
 		Combo_AddData(Item(id), L"Catmull-Rom",        UPSCALE_CatmullRom);
@@ -1013,12 +1015,12 @@ void CVRSettingsPPage::FillCombos()
 
 	Combo_AddData(Item(IDC_COMBO10), L"Off (SDR)", -1);
 	Combo_AddData(Item(IDC_COMBO10), L"Passthrough", 0);
+	Combo_AddData(Item(IDC_COMBO10), L"Tone map: Spline", 7);
 	Combo_AddData(Item(IDC_COMBO10), L"Tone map: ACES", 1);
 	Combo_AddData(Item(IDC_COMBO10), L"Tone map: Reinhard", 2);
 	Combo_AddData(Item(IDC_COMBO10), L"Tone map: Hable", 3);
 	Combo_AddData(Item(IDC_COMBO10), L"Tone map: Mobius", 4);
 	Combo_AddData(Item(IDC_COMBO10), L"Tone map: BT.2390", 5);
-	Combo_AddData(Item(IDC_COMBO10), L"Tone map: Spline", 7);
 
 	// Upstream 0.11's: 6 is ST 2094-10, 0 the method of the list above.
 	Combo_AddData(Item(IDC_COMBO_DVTM), L"ST 2094-10", 6);
@@ -1066,8 +1068,8 @@ void CVRSettingsPPage::FillCombos()
 	FillTuneKeyCombos();
 
 	Combo_AddData(Item(IDC_DEBLOCK), L"Off",                     DEBLOCK_Off);
-	Combo_AddData(Item(IDC_DEBLOCK), L"On the codec's grid (sharp)", DEBLOCK_Grid);
-	Combo_AddData(Item(IDC_DEBLOCK), L"Neural network (sharp)",  DEBLOCK_Net);
+	Combo_AddData(Item(IDC_DEBLOCK), L"Neural Deblock",          DEBLOCK_Net);
+	Combo_AddData(Item(IDC_DEBLOCK), L"Grid Deblock (DVD, XviD, DivX)", DEBLOCK_Grid);
 	Combo_AddData(Item(IDC_DEBLOCK), L"PP7 (soft)",              DEBLOCK_PP7);
 	Combo_AddData(Item(IDC_DEBLOCK), L"SPP (soft)",              DEBLOCK_SPP);
 

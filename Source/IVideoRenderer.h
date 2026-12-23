@@ -575,7 +575,7 @@ struct Settings_t {
 		iSharpenLevel                   = SHARPEN_LEVEL_DEF;
 		iChromaScaling                  = CHROMA_EwaLanczosSharp;
 		iUpscaling                      = UPSCALE_Jinc2;
-		iDownscaling                    = DOWNSCALE_Hamming;
+		iDownscaling                    = DOWNSCALE_Spline36;
 		bInterpolateAt50pct             = true;
 		bUseDither                      = true;
 		bDeintBlend                     = false;
@@ -588,14 +588,14 @@ struct Settings_t {
 		if (IsWindows10OrGreater()) {
 			bHdrPassthrough             = true;
 			bHdrLocalToneMapping        = false;
-			iHdrLocalToneMappingType    = 1;
+			iHdrLocalToneMappingType    = 7;   // Spline
 			bHdrLocalMeasurePeak        = false;
 			iHdrDoviToneMappingType     = 6;
 			iHdrDisplayMaxNits          = 1000;
 		} else {
 			bHdrPassthrough             = false;
 			bHdrLocalToneMapping        = false;
-			iHdrLocalToneMappingType    = 1;
+			iHdrLocalToneMappingType    = 7;   // Spline
 			bHdrLocalMeasurePeak        = false;
 			iHdrDoviToneMappingType     = 6;
 			iHdrDisplayMaxNits          = 1000;

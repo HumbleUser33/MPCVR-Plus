@@ -1100,11 +1100,11 @@ frequencies in cycles per output pixel:
 |---|---|---|---|---|---|---|---|---|
 | | *kept* | *kept* | *kept* | *folded* | *folded* | *folded* | | |
 | **Lanczos** | 1.003 | 1.011 | 0.881 | 0.181 | 0.010 | 0.001 | 0.012 | **0.089** |
-| **Spline36** | 0.999 | 0.995 | 0.846 | 0.184 | 0.009 | 0.005 | 0.014 | **0.098** |
+| **Spline36** *(default)* | 0.999 | 0.995 | 0.846 | 0.184 | 0.009 | 0.005 | 0.014 | **0.098** |
 | **Bicubic sharp** | 1.070 | 1.130 | 0.934 | 0.122 | 0.156 | 0.114 | 0.028 | **0.114** |
 | Bicubic | 0.995 | 0.936 | 0.758 | 0.273 | 0.067 | 0.000 | 0.009 | 0.154 |
 | Bilinear | 0.943 | 0.788 | 0.574 | 0.204 | 0.056 | 0.000 | 0.000 | 0.214 |
-| Hamming *(default)* | 0.969 | 0.882 | 0.752 | 0.471 | 0.283 | 0.106 | 0.000 | 0.255 |
+| Hamming | 0.969 | 0.882 | 0.752 | 0.471 | 0.283 | 0.106 | 0.000 | 0.255 |
 | Box | 0.981 | 0.924 | 0.831 | 0.588 | 0.382 | 0.153 | 0.000 | 0.303 |
 
 `error` is the root mean square of all six, which weighs nothing by hand: a kernel that hands
@@ -1125,10 +1125,10 @@ buys that with 1.130 at a quarter of Nyquist, which is contrast the source did n
 folded further out and the worst halo of all seven. Any of the three is a good answer; the four
 below are not close.
 
-**Hamming, which is the default, is sixth of seven**, and it is upstream's default rather than
-a measured choice. It lets through 0.471 of a signal at 0.60 and 0.283 at 0.75 -- more than twice
-and close to thirty times what Lanczos does -- and that is the aliasing that crawls. The default is left
-where upstream put it; changing it is a decision for whoever ships the build.
+**Hamming, upstream's default, is sixth of seven.** It lets through 0.471 of a signal at 0.60 and
+0.283 at 0.75 -- more than twice and close to thirty times what Lanczos does -- and that is the aliasing
+that crawls. It was the default here too until December 2026; Spline36 is since, on a new
+installation and with the page's Default, a setting already saved keeping what it holds.
 
 Nothing in the table is free of the shaders themselves, and that the shipped shaders really
 are the kernels they are written from is a separate question. `dlssnr_harness --tdownport` is
@@ -1159,7 +1159,7 @@ Two of mpv's downscalers were measured the same way and are **not** offered: igv
 translated by `mpv_shaders.py` beside the shipped ones). Both keep what is in band -- 0.976 and
 0.999 at 0.375 cycles, where Lanczos keeps 0.881 -- by letting through almost everything that
 is not: 0.955 to 0.963 of a signal at 0.60 for SSimDownscaler (on Bicubic and on Hamming) and
-0.908 for DPID, against 0.181 for Lanczos and 0.471 for Hamming, the default. SSimDownscaler
+0.908 for DPID, against 0.181 for Lanczos and 0.471 for Hamming. SSimDownscaler
 also rings, 0.10 to 0.16 past the edge. By the root mean square of the six errors they come last,
 0.455 to 0.568 against Lanczos's 0.089: sharpness bought with exactly the crawling the table is
 there to catch.
@@ -1187,8 +1187,8 @@ reference really covers along its edges, so lower is better and 0 is a kernel th
 | **ArtCNN C4F16 DS** | −1.36 dB | **+1.37 dB** | **+0.38 dB** | +0.20 dB | **+2.92 dB** | 0.00028 | 14.5 ms |
 | **RAVU-zoom** | +1.56 dB | +0.58 dB | +0.20 dB | +1.58 dB | +0.65 dB | **0.00002** | 3.9 ms |
 | **FSRCNNX 16 AR** | +2.02 dB | +0.31 dB | −0.02 dB | +2.27 dB | +2.43 dB | 0.00005 | 18.0 ms |
-| **FSRCNNX 8 AR** | +1.58 dB | +0.15 dB | −0.11 dB | +1.96 dB | +1.98 dB | 0.00005 | 5.9 ms |
 | **FSRCNNX 16** | **+2.18 dB** | +0.23 dB | −0.12 dB | **+2.65 dB** | +1.76 dB | 0.00023 | 18.0 ms |
+| **FSRCNNX 8 AR** | +1.58 dB | +0.15 dB | −0.11 dB | +1.96 dB | +1.98 dB | 0.00005 | 5.9 ms |
 | **FSRCNNX 8** | +1.72 dB | +0.03 dB | −0.22 dB | +2.28 dB | +1.01 dB | 0.00020 | 5.9 ms |
 | Lanczos3 | +1.34 dB | +0.04 dB | +0.02 dB | +1.07 dB | +0.01 dB | 0.00000 | 1.2 ms |
 | Catmull-Rom | 0 | 0 | 0 | 0 | 0 | 0.00000 | 0.9 ms |
@@ -1237,14 +1237,16 @@ Catmull-Rom:
 | **EWA Lanczos Sharp** *(default)* | −0.02 dB | **+0.24 dB** | −0.07 dB | +0.47 dB | 29 texels a pixel, in the conversion shader |
 | **EWA Ginseng** | −0.03 dB | **+0.22 dB** | −0.08 dB | +0.40 dB | the same |
 | **Jinc (EWA)** | −0.02 dB | **+0.21 dB** | −0.07 dB | +0.35 dB | the same |
-| **RAVU-zoom** | −0.41 dB | +0.01 dB | −0.42 dB | **+1.71 dB** | a pass of its own, 2.4 ms at 1080p |
 | **EWA Lanczos4 Sharpest** | **+0.09 dB** | −0.01 dB | **+0.09 dB** | +0.92 dB | four lobes, in the conversion shader |
 | Catmull-Rom | 0 | 0 | 0 | 0 | 16 texels a pixel |
+| **RAVU-zoom** | −0.41 dB | +0.01 dB | −0.42 dB | **+1.71 dB** | a pass of its own, 2.4 ms at 1080p |
 | **FSRCNNX 8 AR** | −0.55 dB | −0.53 dB | −0.56 dB | +0.33 dB | a pass of its own, 4.0 ms at 1080p |
 | Bilinear | −0.12 dB | −0.65 dB | −0.04 dB | −1.28 dB | one bilinear fetch |
 | Nearest-neighbor | −1.63 dB | −3.02 dB | −1.21 dB | −2.20 dB | one fetch |
 
-Film and drawn lines want opposite things here, and the list is ordered for film, as asked.
+Film and drawn lines want opposite things here, and the list is ordered for film, as asked: by the
+colour along the edges, and by the whole picture's where that is a hundredth of a decibel apart, as it
+is for EWA Lanczos4 Sharpest, Catmull-Rom and RAVU-zoom since Catmull-Rom was put right (below).
 **EWA Lanczos Sharp** is the one to take: it and its two neighbours are the only methods clearly
 above Catmull-Rom on the colour along edges, they shift nothing, and they stay inside the conversion
 shader. **RAVU-zoom** gives up four tenths of a decibel of overall colour on film, leaves the
@@ -1293,8 +1295,8 @@ everything. An 800x450 crop of the same frames ranks them in the same order.
 
 Since 3.0 three of them are in the **Chroma upsampling** list beside the Jinc, measured the same
 through the list as through the hook: **EWA Lanczos Sharp**, the default for a fresh
-installation, **EWA Ginseng** and **EWA Lanczos4 Sharpest**, in that order with the Jinc between
-Ginseng and RAVU-zoom and Lanczos4 Sharpest after RAVU-zoom. Like the Jinc they need Direct3D 11
+installation, **EWA Ginseng** and **EWA Lanczos4 Sharpest**, in that order with the Jinc before the
+last of them. Like the Jinc they need Direct3D 11
 and 4:2:0 in planes, Catmull-Rom standing in elsewhere. What they cost in the conversion shader,
 a 1920x1080 picture on the RTX 4060: Catmull-Rom 0.2 ms, the Jinc, EWA Lanczos Sharp and EWA
 Ginseng 0.4 ms, EWA Lanczos4 Sharpest 0.5 ms, against RAVU-zoom's 1.2 ms and FSRCNNX 8 AR's 1.4
@@ -1729,7 +1731,7 @@ Film grain and fine texture lie there too: at their weakest level they still tak
 finest detail from a picture nothing had damaged, and that is what was seen as blur. The two
 methods at the head of the list work the other way round.
 
-- **On the codec's grid (sharp)** measures the picture before it touches it. A block codec's steps
+- **Grid Deblock (DVD, XviD, DivX)** measures the picture before it touches it. A block codec's steps
   are taller on the lines of an 8 x 8 grid than beside them; a compute pass compares the eight
   places such a grid can lie at, both ways, on every picture, and says whether there is one, where,
   and by how much its steps stand out. No grid -- a Blu-ray, a film H.264 or HEVC has already
@@ -1737,7 +1739,7 @@ methods at the head of the list work the other way round.
   own deblocking filter runs on its lines and nowhere else, two pixels each side, moving none by
   more than the excess measured, and not at all where the steps beside the line are as tall. The
   measure stays on the GPU, so the strength is each picture's own and nothing is waited for.
-- **Neural network (sharp)** is one of our own: 60 832 weights, trained on films put through the codecs
+- **Neural Deblock** is a network of our own: 60 832 weights, trained on films put through the codecs
   that damage them, at rates from transparent to ruined, once or one after the other as television does
   (HEVC most of all, H.264, AV1, VP9, MPEG-2, MPEG-4, DivX 3, WMV; `tools/dlssnr_probe/deblock_net` holds
   the trainer and what makes its clips). HEVC and the codecs after it smooth their own blocks, so that what
@@ -1767,10 +1769,10 @@ against the true picture's 1.00. The time is one picture's three planes on an RT
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | level | psnr | kept | Y | Cb, Cr | fine | block | Y | Cb, Cr | fine | block | ms | ms |
 | untouched | — | 1.00 | 40.58 | 46.00 | 1.02 | 1.46 | 39.40 | 45.64 | 0.76 | 1.23 | — | — |
-| **On the codec's grid**, 3 | to the bit | 1.00 | 40.89 | 46.28 | 0.89 | 1.12 | 39.51 | 45.75 | 0.71 | 1.07 | **0.32** | **0.95** |
-| **Neural network**, 1 | 91.9 | 0.99 | 41.02 | 46.42 | 0.90 | 1.19 | 39.63 | 45.91 | 0.70 | 1.09 | 5.1 | 17.3 |
-| **Neural network**, 3 | 82.3 | 0.98 | 41.22 | 46.58 | 0.81 | 1.09 | 39.70 | 46.00 | 0.65 | 1.05 | 5.1 | 17.3 |
-| Neural network, 5 | 67.1 | 0.96 | 41.12 | 46.57 | 0.72 | 1.01 | 39.61 | 45.98 | 0.61 | 1.02 | 5.1 | 17.3 |
+| **Grid Deblock**, 3 | to the bit | 1.00 | 40.89 | 46.28 | 0.89 | 1.12 | 39.51 | 45.75 | 0.71 | 1.07 | **0.32** | **0.95** |
+| **Neural Deblock**, 1 | 91.9 | 0.99 | 41.02 | 46.42 | 0.90 | 1.19 | 39.63 | 45.91 | 0.70 | 1.09 | 5.1 | 17.3 |
+| **Neural Deblock**, 3 | 82.3 | 0.98 | 41.22 | 46.58 | 0.81 | 1.09 | 39.70 | 46.00 | 0.65 | 1.05 | 5.1 | 17.3 |
+| Neural Deblock, 5 | 67.1 | 0.96 | 41.12 | 46.57 | 0.72 | 1.01 | 39.61 | 45.98 | 0.61 | 1.02 | 5.1 | 17.3 |
 | PP7, 1 | 52.8 | 0.91 | 40.92 | 46.48 | 0.90 | 1.23 | 39.57 | 45.94 | 0.69 | 1.11 | 0.29 | 1.1 |
 | PP7, 3 | 46.9 | 0.82 | 41.07 | 46.33 | 0.76 | 1.09 | 39.31 | 45.59 | 0.61 | 1.05 | 0.29 | 1.1 |
 | SPP, 1 | 51.2 | 0.86 | 41.28 | 46.68 | 0.79 | 1.14 | 39.72 | 45.99 | 0.62 | 1.07 | 0.90 | 3.5 |
@@ -3877,7 +3879,7 @@ One thing resizes the picture: DLSS Super Resolution if it is ticked, the video 
 | Video Super Resolution | Off | The driver's Super Resolution (NVIDIA RTX, or Intel UHD 610 and later) while the video processor enlarges, for sources up to the size chosen. Needs the processor resizing, every format ticked on the Source tab, Windows 10, Direct3D 11 and the 64-bit filter. Greyed while DLSS SR or the chroma replacement is on. With DLSS 5 NR it runs after the network on a 4:2:0 picture, halving the colour resolution again. Deblocking and Debanding (Detail tab) step aside on the films it takes |
 | Upscaling | Jinc2m | Enlarges when the shaders resize. ArtCNN C4F16 DS, Anime4K CNN x2 M AR, RAVU-zoom and the four FSRCNNX entries enlarge the luma with a network; AR holds what it invented to the range the source covers. Ordered best first, each entry keeping its own number. The networks need Direct3D 11; Catmull-Rom stands in elsewhere and while DLSS SR is enlarging |
 | Use a lighter filter for small enlargements | off, Jinc2m | Under 5 % on both sides, a slightly cropped 4K film on a 4K screen for instance, the method in the list beside it is used instead: a network costs as much there as for a large enlargement, for nothing visible. The statistics name the method really in use |
-| Downscaling | Hamming | Reduces when the shaders resize. Ordered best first (`--tdownscale`, see *Spline36, and what a downscaler is for*): Lanczos and Spline36 are close, Bicubic sharp behind them |
+| Downscaling | Spline36 | Reduces when the shaders resize. Ordered best first (`--tdownscale`, see *Spline36, and what a downscaler is for*): Lanczos and Spline36 are close, Bicubic sharp behind them |
 | Use DLSS Super Resolution for upscaling | off | Enlarges with DLSS Super Resolution, in place of the video processor and of the Upscaling method, which greys; it cleans grain and compression noise too. Up to 4 times; the Upscaling method finishes a larger enlargement. Works with or without DLSS 5 NR. Experimental (see *DLSS Super Resolution*): moving subjects can still shimmer on grainy film. Greyed while the Picture cleaner (Detail tab) is on, and in the 32-bit filter, which has no DLSS |
 | Also run when no enlarging is needed (DLAA) | off | DLSS runs on a picture already at the screen's size, rebuilding it without enlarging it, and on a larger one once the *Downscaling* method has brought it to the screen's size. A whole pass at the output size: 70 ms a frame at 4K on an RTX 3050, 14 ms at 1080p; 7.7 ms at 2560x1440 after the downscaler on an RTX 4060. Needs *Use DLSS Super Resolution* |
 | Preset | Automatic | DLSS Super Resolution's model: J and K are DLSS 4's, L and M DLSS 4.5's; Automatic lets DLSS choose for the ratio. Applies on the next picture. The Picture cleaner on the Detail tab has its own |
@@ -3890,7 +3892,7 @@ until the Picture cleaner took them to the Detail tab; a line in the box says wh
 
 | Setting | Default | What it does |
 |---|---|---|
-| Deblocking | Off | Takes out the 8x8 blocks and the ringing of MPEG-2 and XviD-like sources, on the decoded planes before anything converts or resizes the picture. *On the codec's grid (sharp)*, which touches nothing where the picture shows no grid; *Neural network (sharp)*, the one for H.264, HEVC and AV1 short of bits, whose flat patches lie on no grid: it takes them out and keeps the detail; *PP7 (soft)* and *SPP (soft)*, which soften the picture with its blocks. See *Deblocking and debanding*. Progressive video. Steps aside on a film RTX Video Super Resolution takes, and the line under the two says so; until December 2026 it greyed as soon as Super Resolution was chosen. Greyed without Direct3D 11 |
+| Deblocking | Off | Takes out the 8x8 blocks and the ringing of MPEG-2 and XviD-like sources, on the decoded planes before anything converts or resizes the picture. *Neural Deblock*, a network, the one for H.264, HEVC and AV1 short of bits, whose flat patches lie on no grid: it takes them out and keeps the detail; *Grid Deblock (DVD, XviD, DivX)*, which touches nothing where the picture shows no grid; *PP7 (soft)* and *SPP (soft)*, which soften the picture with its blocks. See *Deblocking and debanding*. Progressive video. Steps aside on a film RTX Video Super Resolution takes, and the line under the two says so; until December 2026 it greyed as soon as Super Resolution was chosen. Greyed without Direct3D 11 |
 | Strength | 3 | Five levels, each made for one strength of damage, for each method: level 3 for MPEG-2 at quantizer 8, and for the network a film neither hardly damaged nor ruined. Greyed while Deblocking is Off |
 | Debanding | off | Smooths the steps compression leaves in gradients, on the decoded planes. Same conditions as Deblocking |
 | Strength | 3 | Five levels; see *Deblocking and debanding*. Greyed while Debanding is off |
@@ -3937,7 +3939,7 @@ DLL paths, the working size, which is what the card can carry, and the Motion ve
 | Setting | Default | What it does |
 |---|---|---|
 | Prefer Dolby Vision over PQ and HLG | off | For a file that carries Dolby Vision and an HDR10 or HLG layer: the Dolby Vision layer is played, adapted to the output. Dolby Vision is processed whole by the shaders, without the video processor (see *The exception: Dolby Vision*). Off, the HDR10 or HLG layer is played |
-| HDR output | Passthrough (Windows 10 and later) | *Passthrough* sends HDR video unchanged and the display tone maps it. *Tone map* adapts it to the peak in *Nits* and outputs HDR: ACES, Reinhard, Hable, Mobius, BT.2390, or Spline, the curve of the SDR conversion's *Metadata* method brought to the display's peak. *Off (SDR)* outputs SDR. Needs Windows 10, Direct3D 11 and an HDR display with Windows HDR on, or allowed to turn on below. RTX Video HDR needs Passthrough or a tone map method |
+| HDR output | Passthrough (Windows 10 and later) | *Passthrough* sends HDR video unchanged and the display tone maps it. *Tone map* adapts it to the peak in *Nits* and outputs HDR: Spline, the curve of the SDR conversion's *Metadata* method brought to the display's peak, ACES, Reinhard, Hable, Mobius or BT.2390. Spline and BT.2390 leave ordinary white where it is; ACES takes the 203 nits of a film mastered at 4000 down to 36 on an 800-nit display, by its formula. Until December 2026 ACES came first. *Off (SDR)* outputs SDR. Needs Windows 10, Direct3D 11 and an HDR display with Windows HDR on, or allowed to turn on below. RTX Video HDR needs Passthrough or a tone map method |
 | Nits | 1000 | The display's real peak, 100 to 10000, for the tone mapping methods |
 | Measured peak | off | The tone mapping takes the content's peak from each picture, measured on the GPU and smoothed over a few seconds, instead of the one the file carries (MaxCLL), for every method: for files whose metadata is missing or wrong. Needs a tone map method. The statistics add an `HDR measured` line, the brightest of the last picture measured and the peak used; the measurement's time is in Finish |
 | Dolby Vision | ST 2094-10 | For Dolby Vision with dynamic metadata, while a tone map method is chosen. *ST 2094-10* is Dolby Vision's own curve, scene by scene from the metadata, whatever the method above; *Same as HDR* is the method above. Up to upstream 0.10.9 only BT.2390 turned into ST 2094-10, so a film tone mapped with another method now changes unless this is set to *Same as HDR* |
