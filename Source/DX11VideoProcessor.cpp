@@ -4970,15 +4970,18 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 		Tex2D_t* pTex = nullptr;          // what the step before drew into
 		ID3D11Texture2D* pRT = nullptr;
 
-		auto StepSetting = [&]() {
-			step++;
-			pInputTexture = pTex;
+		const auto NextTarget = [&]() {
 			if (step < numSteps) {
 				pTex = m_TexsPostScale.GetNextTex();
 				pRT = pTex->pTexture;
 			} else {
 				pRT = pRenderTarget;
 			}
+		};
+		const auto StepSetting = [&]() {
+			step++;
+			pInputTexture = pTex;
+			NextTarget();
 		};
 
 		CRect rect;
@@ -5046,22 +5049,29 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 		}
 
 		if (m_bDlssNRActive && bAllowDlss && m_bDlssNRAfterUpscale) {
-			StepSetting();
+			step++;
+			pInputTexture = pTex;
 			m_motionPlaceNR = CMotionStage::Place::Of(m_MotionStage.Width(), m_MotionStage.Height(), dstRect, rect,
 				m_TexDlssOut.desc.Width, m_TexDlssOut.desc.Height, m_motionRotation, m_bMotionFlip);
 			Tex2D_t* pDlssResult = nullptr;
-			if (S_OK == DlssNRPass(pInputTexture, rect, &pDlssResult) && pDlssResult) {
-				// The network writes into its own shared texture, so the result
-				// still has to reach this step's render target.
-				//
+			const bool bResult = S_OK == DlssNRPass(pInputTexture, rect, &pDlssResult) && pDlssResult;
+			if (bResult && step < numSteps && !(bDlaaStep && m_bDlaaAfterNR) && !m_pPSHalfOUtoInterlace) {
+				// The network writes into its own texture, and the step after it is a plain draw
+				// that reads it there (rRead), as bPlaceInFirstStep has it for the picture:
+				// 66 MB written and read again at 2160p otherwise, and a texture more.
+				pTex = pDlssResult;
+				rRead.SetRect(0, 0, pDlssResult->desc.Width, pDlssResult->desc.Height);
+			} else if (bResult) {
 				// The source rectangle is the whole DLSS texture, not rect:
 				// rect is an absolute region of the post-scale texture and does
 				// not start at the origin, so using it here sampled past the
 				// bottom of the DLSS output. Clamp addressing then repeated the
 				// last valid row -- the band of duplicated lines.
 				const CRect rDlss(0, 0, pDlssResult->desc.Width, pDlssResult->desc.Height);
+				NextTarget();
 				hr = TextureCopyRect(*pDlssResult, pRT, rDlss, rect, m_pPS_Simple, nullptr, 0, false);
 			} else {
+				NextTarget();
 				hr = TextureCopyRect(*pInputTexture, pRT, rect, rect, m_pPS_Simple, nullptr, 0, false);
 			}
 		}
