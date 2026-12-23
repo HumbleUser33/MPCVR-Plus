@@ -456,7 +456,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 			Add(std::format(L"shaders[{}]", m_pPostScaleShaders.size()));
 		}
 		if (m_bDitherUsed) {
-			Add(L"dither");
+			Add(m_bDitherWithResize ? L"dither, put on by the scaling" : L"dither");
 		}
 		if (!text.empty()) {
 			Step(L"Finish", text, Ms(CGpuStageTimes::Finish));

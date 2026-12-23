@@ -685,6 +685,13 @@ public:
 		Draw(ctx, ps, src, dst, w, h, w, h, 1.0f, 1.0f, constants);
 	}
 
+	// One pass that does resize, with the resize shaders' own block.
+	void Enlarge(ID3D11DeviceContext* ctx, ID3D11PixelShader* ps, ID3D11ShaderResourceView* src, UINT srcW, UINT srcH,
+	             ID3D11RenderTargetView* dst, UINT dstW, UINT dstH)
+	{
+		Draw(ctx, ps, src, dst, srcW, srcH, dstW, dstH, (float)srcW / dstW, (float)srcH / dstH);
+	}
+
 private:
 	bool Compile(ID3D11Device* dev, const wchar_t* file, const D3D_SHADER_MACRO* defines, CComPtr<ID3D11PixelShader>& ps, std::string& error);
 	bool LoadCso(ID3D11Device* dev, const wchar_t* file, CComPtr<ID3D11PixelShader>& ps);

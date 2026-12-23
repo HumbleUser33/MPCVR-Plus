@@ -6,6 +6,7 @@
 // Source/HdrCurve.h, whose Apply() is this shader on the CPU, for dlssnr_harness --thdrcurve.
 
 #include "../convert/st2084.hlsl"
+#include "dither_tail.hlsli"
 
 Texture2D tex : register(t0);
 SamplerState samp : register(s0);
@@ -55,7 +56,7 @@ float4 main(PS_INPUT input) : SV_Target
 	// Black stays black, untouched by the round trip through light.
 	const float y = dot(rgb, float3(0.2627, 0.6780, 0.0593));
 	if (y <= 1e-6) {
-		return pq;
+		return Dithered(pq, input.Pos);
 	}
 	rgb *= CurveNits(y) / y;
 	if (capNits > 0.0) {
@@ -65,5 +66,5 @@ float4 main(PS_INPUT input) : SV_Target
 		}
 	}
 
-	return float4(LinearToST2084(float4(rgb, 0.0), 10000.0).rgb, pq.a);
+	return Dithered(float4(LinearToST2084(float4(rgb, 0.0), 10000.0).rgb, pq.a), input.Pos);
 }

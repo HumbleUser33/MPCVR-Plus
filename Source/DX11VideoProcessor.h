@@ -274,6 +274,17 @@ private:
 		return m_bFinalPass && m_pPSSharpen && m_pPSSharpenDither && m_pPostScaleShaders.empty() && !m_pPSHalfOUtoInterlace;
 	}
 	void UpdateSharpenDitherShader();
+	// So do the HDR curve and Jinc2m where nothing else comes between them and the dither.
+	enum DitherTail { TAIL_Jinc2, TAIL_HdrCurve, TAIL_COUNT };
+	bool m_bDitherWithResize = false;   // the last picture's was put on by Jinc2m
+	CComPtr<ID3D11PixelShader> m_pPSDitherTail[TAIL_COUNT];   // made when first asked for, for the swap chain's depth
+	bool HdrCurveTakesDither() const {
+		return m_bFinalPass && HdrCurveStepCounted() && !m_pPSSharpen && m_pPostScaleShaders.empty() && !m_pPSHalfOUtoInterlace;
+	}
+	bool DitherIsAStep() const { return m_bFinalPass && !SharpenTakesDither() && !HdrCurveTakesDither(); }
+	bool JincTakesDither(const CRect& srcRect, const CRect& dstRect, int rotation, UINT numSteps);
+	ID3D11PixelShader* DitherTailShader(DitherTail tail);
+	bool SetDitherTail(bool bSet);
 
 	// Where the dither's pattern starts for the picture being finished: the pattern
 	// moved each picture with Settings_t::bDitherMoving, where it is otherwise.

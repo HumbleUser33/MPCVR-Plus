@@ -2182,7 +2182,11 @@ blue noise, its energy in the high frequencies -- and keeps the step below: `flo
 threshold) / Q`, Q 255 for an 8-bit swap chain and 1023 for a 10-bit one. It runs only where
 the picture holds more than the swap chain: an 8-bit swap chain behind deeper textures, or a
 10-bit one behind 16-bit float textures. Behind 10-bit integer textures every step writes ten
-bits and rounds, and nothing dithers. The swap chain is 10-bit for HDR output, and for SDR when
+bits and rounds, and nothing dithers. Where the last step before it is the sharpening, the HDR curve
+or Jinc2m enlarging the picture, that step puts the dither on as it draws and there is no pass for
+it: 1.4 ms of GPU a picture became 0.95 for a 1080p film enlarged to 4K by Jinc2m, and 3.8 became
+3.45 for the same film through RTX Video HDR and the curve, with 64 MB of textures less (RTX 4060). The
+swap chain is 10-bit for HDR output, and for SDR when
 the display reports ten bits or more and the textures are deeper than eight; it is never more
 than ten, whatever the link to the display carries (twelve bits to a television is the
 driver's affair).
@@ -2386,7 +2390,7 @@ On the screen, read off an HDR desktop on the same paused picture with the curve
 | An HDR10 film peaking at 4000 nits, passthrough, *Highlight guard* | 1.60 → 1.59 | 27.8 → 27.8 | 6049 → 1909 |
 
 and the metadata of the second said 2000 nits, the cap on that display. It costs 0.3 to 0.4 ms a
-picture at 3840x2160 on an RTX 4060 (Finish 0.7 ms against 0.3 and 0.4 without it, in turns).
+picture at 3840x2160 on an RTX 4060 (3.4 ms a picture in all, enlarged by Jinc2m, against 3.0 without it).
 
 ### Tuning it to the film
 

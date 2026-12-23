@@ -878,6 +878,9 @@ void CDX11VideoProcessor::ReleaseDevice()
 	m_pHdrTuneConstants.Release();
 	m_pPSSharpen.Release();
 	m_pPSSharpenDither.Release();
+	for (auto& pTail : m_pPSDitherTail) {
+		pTail.Release();
+	}
 	m_pSharpenConstants.Release();
 
 	m_pShaderUpscaleX.Release();
@@ -993,7 +996,7 @@ UINT CDX11VideoProcessor::GetPostScaleSteps()
 	if (m_pPSHalfOUtoInterlace) {
 		nSteps++;
 	}
-	if (m_bFinalPass && !SharpenTakesDither()) {
+	if (DitherIsAStep()) {
 		nSteps++;
 	}
 	return nSteps;
@@ -4449,7 +4452,7 @@ void CDX11VideoProcessor::DrawSubtitles(ID3D11Texture2D* pRenderTarget)
 HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect& srcRect, const CRect& dstRect, const bool second, const bool bAllowDlss)
 {
 	HRESULT hr = S_OK;
-	m_bDitherUsed = false;
+	m_bDitherUsed = m_bDitherWithResize = false;
 	int rotation = m_iRotation;
 
 	CRect rSrc = srcRect;
@@ -4534,7 +4537,18 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 		m_bMpvLumaRan = bMpvLumaRan;   // a snapshot for the player is not the film
 	}
 
-	if (numSteps) {
+	if (!bDrawn && pInputTexture && JincTakesDither(rSrc, dstRect, rotation, numSteps)) {
+		// The dither is all that would follow, and Jinc2m puts it on as it draws.
+		m_DlssStageTimes.Begin(m_pDeviceContext, CGpuStageTimes::Resize);
+		hr = TextureResizeShader(*pInputTexture, pRenderTarget, rSrc, dstRect, DitherTailShader(TAIL_Jinc2), rotation, m_bFlip);
+		m_DlssStageTimes.End(m_pDeviceContext, CGpuStageTimes::Resize);
+		SetDitherTail(false);
+		m_bDitherWithResize = true;
+		if (m_D3D11VP.IsReady()) {
+			m_bVPScalingUseShaders = true;
+		}
+	}
+	else if (numSteps) {
 		UINT step = 0;
 		m_TexsPostScale.Start();
 		Tex2D_t* pTex = nullptr;          // what the step before drew into
@@ -4745,7 +4759,7 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 			rRead = rect;
 		}
 
-		if (m_bFinalPass && !SharpenTakesDither()) {
+		if (DitherIsAStep()) {
 			StepSetting();
 			hr = FinalPass(*pTex, pRT, rRead, rect);
 			m_bDitherUsed = true;

@@ -84,8 +84,20 @@ HRESULT CDX11VideoProcessor::HdrCurvePass(Tex2D_t* pInputTexture, ID3D11Texture2
 				m_HdrCurveUploaded = m_HdrCurveConstants;
 			}
 			m_bHdrCurveRan = true;
-			return TextureCopyRect(*pInputTexture, pRenderTarget, rRead, rect, m_pPSHdrCurve, m_pHdrCurveConstantBuffer, 0, false);
+			// The last step before the dither puts it on as it draws (dither_tail.hlsli).
+			const bool bDither = HdrCurveTakesDither() && DitherTailShader(TAIL_HdrCurve) && SetDitherTail(true);
+			const HRESULT hr = TextureCopyRect(*pInputTexture, pRenderTarget, rRead, rect,
+				bDither ? DitherTailShader(TAIL_HdrCurve) : m_pPSHdrCurve.p, m_pHdrCurveConstantBuffer, 0, false);
+			if (bDither) {
+				SetDitherTail(false);
+			}
+			return hr;
 		}
+	}
+	if (HdrCurveTakesDither()) {
+		// Nothing to change, and the dither counted on this step: the dither's own pass is the copy.
+		m_bDitherUsed = true;
+		return FinalPass(*pInputTexture, pRenderTarget, rRead, rect);
 	}
 	return TextureCopyRect(*pInputTexture, pRenderTarget, rRead, rect, m_pPS_Simple, nullptr, 0, false);
 }

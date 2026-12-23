@@ -113,6 +113,9 @@ bool CDX11VideoProcessor::UpdateSharpenShader()
 void CDX11VideoProcessor::UpdateSharpenDitherShader()
 {
 	m_pPSSharpenDither.Release();
+	for (auto& pTail : m_pPSDitherTail) {
+		pTail.Release(); // the swap chain's depth may have changed
+	}
 	if (!m_pPSSharpen || !m_bFinalPass) {
 		return;
 	}
@@ -122,6 +125,59 @@ void CDX11VideoProcessor::UpdateSharpenDitherShader()
 		DLog(L"CDX11VideoProcessor::UpdateSharpenDitherShader() : no sharpening with the dither, the dither stays a step");
 		m_pPSSharpenDither.Release();
 	}
+}
+
+// Whether Jinc2m draws the picture into the swap chain itself, dithered: it enlarges the picture in
+// its one pass and the dither is the only step after it. The filter had written 66 MB of half floats
+// at 2160p for that step to read back. As with the sharpening, some values come out a level apart.
+// The pattern is bound here, so that a pass that cannot be made leaves the dither its own step.
+bool CDX11VideoProcessor::JincTakesDither(const CRect& srcRect, const CRect& dstRect, int rotation, UINT numSteps)
+{
+	if (numSteps != 1 || !DitherIsAStep() || m_iUpscalingInUse != UPSCALE_Jinc2) {
+		return false;
+	}
+	const bool bTurned = rotation == 90 || rotation == 270;
+	const int w = bTurned ? srcRect.Height() : srcRect.Width(), h = bTurned ? srcRect.Width() : srcRect.Height();
+	if (w > dstRect.Width() || h > dstRect.Height() || (w == dstRect.Width() && h == dstRect.Height())) {
+		return false;
+	}
+	return DitherTailShader(TAIL_Jinc2) && SetDitherTail(true);
+}
+
+ID3D11PixelShader* CDX11VideoProcessor::DitherTailShader(DitherTail tail)
+{
+	static constexpr UINT s_resIDs[TAIL_COUNT][2] = {
+		{ IDF_PS_11_INTERP_JINC2_DITHER, IDF_PS_11_INTERP_JINC2_DITHER10 },
+		{ IDF_PS_11_HDR_CURVE_DITHER,    IDF_PS_11_HDR_CURVE_DITHER10 },
+	};
+	if (!m_pPSDitherTail[tail]) {
+		CreatePShaderFromResource(&m_pPSDitherTail[tail], s_resIDs[tail][m_SwapChainFmt == DXGI_FORMAT_R10G10B10A2_UNORM]);
+	}
+	return m_pPSDitherTail[tail];
+}
+
+// What dither_tail.hlsli reads, bound before the step and let go of after it. The block is
+// FinalPass's, which does not run on a picture dithered here.
+bool CDX11VideoProcessor::SetDitherTail(bool bSet)
+{
+	ID3D11ShaderResourceView* pView = nullptr;
+	if (bSet) {
+		FLOAT constants[4] = {};
+		NextDitherOffset(constants[0], constants[1]);
+		constants[0] *= dither_size; // in cells
+		constants[1] *= dither_size;
+		D3D11_MAPPED_SUBRESOURCE mr = {};
+		if (FAILED(m_pDeviceContext->Map(m_pFinalPassConstantBuffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mr))) {
+			return false;
+		}
+		memcpy(mr.pData, constants, sizeof(constants));
+		m_pDeviceContext->Unmap(m_pFinalPassConstantBuffer, 0);
+		pView = m_TexDither.pShaderResource;
+		m_pDeviceContext->PSSetConstantBuffers(1, 1, &m_pFinalPassConstantBuffer.p);
+		m_bDitherUsed = true;
+	}
+	m_pDeviceContext->PSSetShaderResources(1, 1, &pView);
+	return true;
 }
 
 // The dither's pattern moved by whole cells, 11 across and 19 down more each picture, so

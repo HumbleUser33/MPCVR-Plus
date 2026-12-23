@@ -249,6 +249,117 @@ void WriteDitherYuv(const std::wstring& path, const std::vector<double>& codes, 
 
 } // namespace
 
+// The steps that put the dither on themselves where nothing follows them (dither_tail.hlsli),
+// against the same step in half floats and ps_final_pass.hlsl's sum on what it wrote. The two agree
+// but where the half float had rounded the value across a threshold: a level apart, on few pixels.
+// The matrix is started off its corner, as it is for most pictures of a film: read from another
+// cell, a third of the values or more would differ.
+void CheckDitherTails(ID3D11Device* dev, ID3D11DeviceContext* ctx, CUpscalePasses& passes,
+                      const std::vector<float>& matrix, ID3D11ShaderResourceView* matrixSrv)
+{
+	struct Tail { const char* name; const wchar_t* plain; const wchar_t* dither; const wchar_t* dither10; bool enlarges; };
+	const Tail tails[] = {
+		{ "Jinc2m",        L"..\\..\\_bin\\shaders\\ps_resizer_jinc2.cso", L"..\\..\\_bin\\shaders\\ps_resizer_jinc2_dither.cso",
+			L"..\\..\\_bin\\shaders\\ps_resizer_jinc2_dither10.cso", true },
+		{ "the HDR curve", L"..\\..\\_bin\\shaders\\ps_hdr_curve.cso", L"..\\..\\_bin\\shaders\\ps_hdr_curve_dither.cso",
+			L"..\\..\\_bin\\shaders\\ps_hdr_curve_dither10.cso", false },
+	};
+	const int ox = 11 * 5 % kDitherSize, oy = 19 * 5 % kDitherSize;
+	const auto Buffer = [&](const float (&v)[8], CComPtr<ID3D11Buffer>& cb) {
+		D3D11_BUFFER_DESC bd = { sizeof(v), D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER };
+		const D3D11_SUBRESOURCE_DATA init = { v, 0, 0 };
+		return SUCCEEDED(dev->CreateBuffer(&bd, &init, &cb));
+	};
+	CComPtr<ID3D11Buffer> cell, curve;
+	const bool bBuffers = Buffer({ (float)ox, (float)oy }, cell)
+		&& Buffer({ 0.4f, 10.0f, 1.1f, 1000.0f, 300.0f, 500.0f, 700.0f, 0.0f }, curve);
+	printf("\n  the dither put on by the last step, the matrix started at (%d, %d)\n", ox, oy);
+	for (const Tail& t : tails) {
+		const int w = t.enlarges ? 1280 : kDitherW, h = t.enlarges ? 720 : kDitherH;
+		std::vector<uint16_t> picture((size_t)w * h * 4);
+		for (int y = 0; y < h; y++) {
+			for (int x = 0; x < w; x++) {
+				for (int k = 0; k < 4; k++) {
+					const double v = 0.45 + 0.35 * std::sin(x * (0.011 + 0.003 * k)) * std::cos(y * 0.017 + k);
+					picture[((size_t)y * w + x) * 4 + k] = DirectX::PackedVector::XMConvertFloatToHalf(k == 3 ? 1.0f : (float)v);
+				}
+			}
+		}
+		D3D11_TEXTURE2D_DESC d = { (UINT)w, (UINT)h, 1, 1, DXGI_FORMAT_R16G16B16A16_FLOAT, { 1, 0 }, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE };
+		const D3D11_SUBRESOURCE_DATA init = { picture.data(), (UINT)w * 8, 0 };
+		CComPtr<ID3D11Texture2D> tex;
+		CComPtr<ID3D11ShaderResourceView> srv;
+		bool ok = bBuffers && SUCCEEDED(dev->CreateTexture2D(&d, &init, &tex)) && SUCCEEDED(dev->CreateShaderResourceView(tex, nullptr, &srv));
+		const auto Run = [&](const wchar_t* file, DXGI_FORMAT format, std::vector<BYTE>& bytes, UINT& pitch) {
+			CComPtr<ID3D11PixelShader> ps;
+			Target out;
+			if (!LoadPixelShaderObject(dev, file, ps) || !MakeTarget(dev, kDitherW, kDitherH, false, out, format)) {
+				return false;
+			}
+			ctx->PSSetShaderResources(1, 1, &matrixSrv);
+			ctx->PSSetConstantBuffers(1, 1, &cell.p);
+			if (t.enlarges) {
+				passes.Enlarge(ctx, ps, srv, w, h, out.rtv, kDitherW, kDitherH);
+			} else {
+				passes.Apply(ctx, ps, srv, out.rtv, w, h, curve);
+			}
+			ID3D11ShaderResourceView* none = nullptr;
+			ctx->PSSetShaderResources(1, 1, &none);
+			D3D11_TEXTURE2D_DESC sd = {};
+			out.tex->GetDesc(&sd);
+			sd.Usage = D3D11_USAGE_STAGING;
+			sd.BindFlags = 0;
+			sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+			sd.MiscFlags = 0;
+			CComPtr<ID3D11Texture2D> stage;
+			D3D11_MAPPED_SUBRESOURCE mr = {};
+			if (FAILED(dev->CreateTexture2D(&sd, nullptr, &stage))) {
+				return false;
+			}
+			ctx->CopyResource(stage, out.tex);
+			if (FAILED(ctx->Map(stage, 0, D3D11_MAP_READ, 0, &mr))) {
+				return false;
+			}
+			pitch = mr.RowPitch;
+			bytes.assign((const BYTE*)mr.pData, (const BYTE*)mr.pData + (size_t)mr.RowPitch * kDitherH);
+			ctx->Unmap(stage, 0);
+			return true;
+		};
+		std::vector<BYTE> half;
+		UINT halfPitch = 0;
+		ok = ok && Run(t.plain, DXGI_FORMAT_R16G16B16A16_FLOAT, half, halfPitch);
+		for (const int Q : { 255, 1023 }) {
+			std::vector<BYTE> codes;
+			UINT pitch = 0;
+			if (!ok || !Run(Q == 1023 ? t.dither10 : t.dither, Q == 1023 ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM, codes, pitch)) {
+				printf("    %s, Q %d: could not be run\n", t.name, Q);
+				g_failures++;
+				continue;
+			}
+			size_t apart = 0;
+			int worst = 0;
+			for (int y = 0; y < kDitherH; y++) {
+				const uint16_t* a = (const uint16_t*)(half.data() + (size_t)y * halfPitch);
+				const uint32_t* b = (const uint32_t*)(codes.data() + (size_t)y * pitch);
+				for (int x = 0; x < kDitherW; x++) {
+					const float threshold = matrix[((y + oy) % kDitherSize) * kDitherSize + (x + ox) % kDitherSize];
+					for (int k = 0; k < 3; k++) {
+						const int want = DitherCode(DirectX::PackedVector::XMConvertHalfToFloat(a[x * 4 + k]), threshold, Q);
+						const int got = Q == 1023 ? (int)(b[x] >> (10 * k) & 0x3ff) : (int)(b[x] >> (8 * k) & 0xff);
+						apart += want != got;
+						worst = std::max(worst, std::abs(want - got));
+					}
+				}
+			}
+			const double part = 100.0 * apart / ((double)kDitherW * kDitherH * 3);
+			printf("    %-14s to %2d bits: %5.2f %% of the values a level apart, %d at worst\n", t.name, Q == 1023 ? 10 : 8, part, worst);
+			Check(worst <= 1 && part < (Q == 1023 ? 20.0 : 5.0), "the step's own dither is the final pass's");
+		}
+	}
+	ID3D11Buffer* none = nullptr;
+	ctx->PSSetConstantBuffers(1, 1, &none);
+}
+
 int RunDither(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool study)
 {
 	Head("The dither before output");
@@ -324,6 +435,8 @@ int RunDither(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool study)
 		CreateDirectoryW(outDir.c_str(), nullptr);
 		_wfopen_s(&listing, (outDir + L"\\cambi.txt").c_str(), L"w");
 	}
+
+	CheckDitherTails(dev, ctx, passes, matrix, matrixSrv);
 
 	for (const DitherRamp& ramp : kRamps) {
 		const int Q = ramp.Q;

@@ -14,6 +14,8 @@ cbuffer PS_CONSTANTS : register(b0)
     float2 scale;
 };
 
+#include "dither_tail.hlsli"
+
 struct PS_INPUT
 {
     float4 Pos : SV_POSITION;
@@ -66,5 +68,5 @@ float4 main(PS_INPUT input) : SV_Target
     }
     color /= total;
     color = lerp(color, clamp(color, lo, hi), JINC2_AR_STRENGTH);
-    return float4(color, 1);
+    return Dithered(float4(color, 1), input.Pos);
 }
