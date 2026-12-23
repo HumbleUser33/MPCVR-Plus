@@ -1259,6 +1259,10 @@ int wmain(int argc, wchar_t** argv)
 			fgStep = std::clamp(_wtoi(argv[i + 1]), 2, 8);
 		} else if (!wcscmp(argv[i], L"--fgvfgmode")) {
 			fgVfgMode = std::clamp(_wtoi(argv[i + 1]), 0, 2);
+		} else if (!wcscmp(argv[i], L"--fgfilm")) {
+			temporal::g_fgFilm = argv[i + 1];
+		} else if (!wcscmp(argv[i], L"--fgfeatures")) {
+			fgOptions.features = argv[i + 1];
 		} else if (!wcscmp(argv[i], L"--fgsave")) {
 			fgSave = _wtoi(argv[i + 1]);
 		} else if (!wcscmp(argv[i], L"--fgat")) {

@@ -224,6 +224,17 @@ REM EchoFG, EchoStorm's frame synthesis: an entry point for each pass (Source\Fr
 %fxc_cs5% /Fo "%workdir%\cs_echo_synth_synth.cso" "d3d11\cs_echo_synth.hlsl" /E Synth
 %fxc_cs5% /Fo "%workdir%\cs_echo_synth_grainstat.cso" "d3d11\cs_echo_synth.hlsl" /E GrainStat
 %fxc_cs5% /Fo "%workdir%\cs_echo_synth_makeview.cso" "d3d11\cs_echo_synth.hlsl" /E MakeView
+%fxc_cs5% /Fo "%workdir%\cs_echo_judge_half.cso" "d3d11\cs_echo_judge.hlsl" /E Half
+%fxc_cs5% /Fo "%workdir%\cs_echo_judge_field.cso" "d3d11\cs_echo_judge.hlsl" /E Field
+%fxc_cs5% /Fo "%workdir%\cs_echo_judge_refine.cso" "d3d11\cs_echo_judge.hlsl" /E Refine
+%fxc_cs5% /Fo "%workdir%\cs_echo_judge_median.cso" "d3d11\cs_echo_judge.hlsl" /E Median
+%fxc_cs5% /Fo "%workdir%\cs_echo_judge_froma.cso" "d3d11\cs_echo_judge.hlsl" /E FromA
+%fxc_cs5% /Fo "%workdir%\cs_echo_judge_own.cso" "d3d11\cs_echo_judge.hlsl" /E Own
+%fxc_cs5% /Fo "%workdir%\cs_echo_judge_keep.cso" "d3d11\cs_echo_judge.hlsl" /E Keep
+%fxc_cs5% /Fo "%workdir%\cs_echo_judge_judge.cso" "d3d11\cs_echo_judge.hlsl" /E Judge
+%fxc_cs5% /Fo "%workdir%\cs_echo_judge_weigh.cso" "d3d11\cs_echo_judge.hlsl" /E Weigh
+%fxc_cs5% /Fo "%workdir%\cs_echo_judge_draw.cso" "d3d11\cs_echo_judge.hlsl" /E Draw
+%fxc_cs5% /Fo "%workdir%\cs_echo_judge_grain.cso" "d3d11\cs_echo_judge.hlsl" /E Grain
 REM Edge Aegis, Veyra's FlowRefine and FlowFill on EchoFG's vectors (Source\FrameGen\EdgeAegis.cpp).
 %fxc_cs5% /Fo "%workdir%\cs_motion_edge_refine.cso" "d3d11\cs_motion_edge.hlsl" /E Refine
 %fxc_cs5% /Fo "%workdir%\cs_motion_edge_fill.cso" "d3d11\cs_motion_edge.hlsl" /E Fill

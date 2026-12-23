@@ -237,16 +237,17 @@ bool CDX11VideoProcessor::CadenceMake(const float t, const int index, const bool
 			}
 			motionName = m_madeMotionName;
 		}
-		// Camera + raw: the raw vectors as well, the frame maker making the two one, and
-		// the raw ones the other way for Edge Aegis to check that against.
+		// Camera + raw: the raw vectors as well, the frame maker making the two one. And the raw
+		// ones the other way, for Edge Aegis to check that against, and for EchoFG to begin the
+		// picture before's own from: without them it begins from these turned round.
 		CMotionStage::Output raw = o;
 		raw.kind = CMotionStage::Kind::Raw;
 		if (bMerged && pMotion && m_MotionStage.Vectors(m_pDeviceContext, kMotionMadeRaw, raw)) {
 			pRaw = m_MotionStage.VectorsView(kMotionMadeRaw);
-			raw.kind = CMotionStage::Kind::RawBack;
-			if (m_MotionStage.Settings().bidirectional && m_MotionStage.Vectors(m_pDeviceContext, kMotionMadeBack, raw)) {
-				pBack = m_MotionStage.VectorsView(kMotionMadeBack);
-			}
+		}
+		raw.kind = CMotionStage::Kind::RawBack;
+		if (pMotion && m_MotionStage.Settings().bidirectional && m_MotionStage.Vectors(m_pDeviceContext, kMotionMadeBack, raw)) {
+			pBack = m_MotionStage.VectorsView(kMotionMadeBack);
 		}
 	}
 	if (bPairOnly) {

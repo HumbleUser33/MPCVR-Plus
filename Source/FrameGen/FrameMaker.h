@@ -190,7 +190,7 @@ public:
 	// bTime: the GPU time of it measured, when no measurement is waiting to be read.
 	// With Source::Merged, pMotion is the camera field and pRaw the raw one, made one here once
 	// a pair, pBackward (Last's pixels from Before's) checking it where given; without pRaw,
-	// pMotion is taken as it is. bEchoFG: EchoFG's even where VFG makes the pictures, for a
+	// pMotion is taken as it is. EchoFG begins the picture before's own vectors from pBackward too. bEchoFG: EchoFG's even where VFG makes the pictures, for a
 	// hiccup VFG has no time for (EchoMs). motionName: the caller's name for what pMotion holds,
 	// the same while it holds the same vectors and never again after: EchoFG then keeps the
 	// pair's passes from one picture of the pair to the next (CEchoSynth11::Make's pairKey),
@@ -245,7 +245,7 @@ private:
 	// The motion the pair's pictures stand on, measured or made one here where it has to be, and
 	// EchoFG's name for the pair with it (pairKey).
 	bool MotionMeasuredHere() const { return m_motion == Motion::OpticalFlow || m_motion == Motion::EchoStorm || m_motion == Motion::StageMerged; }
-	struct PairWork { ID3D11ShaderResourceView* pMotion = nullptr; uint64_t key = 0; bool bMeasured = false; };
+	struct PairWork { ID3D11ShaderResourceView* pMotion = nullptr; uint64_t key = 0; bool bMeasured = false; ID3D11ShaderResourceView* pBackward = nullptr; };
 	PairWork PairFor(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pMotion, UINT encoding,
 		ID3D11ShaderResourceView* pRaw, ID3D11ShaderResourceView* pBackward, uint64_t motionName);
 	void ForgetMotionTimes();

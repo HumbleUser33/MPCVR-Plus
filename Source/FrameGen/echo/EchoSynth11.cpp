@@ -142,6 +142,22 @@ bool CEchoViews::Get(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* co
 	return true;
 }
 
+HRESULT CEchoSynth11::InitJudge(ID3D11Device* pDevice)
+{
+	static const UINT ids[JudgeCount] = {
+		IDF_CS_11_ECHO_JUDGE_HALF, IDF_CS_11_ECHO_JUDGE_FIELD, IDF_CS_11_ECHO_JUDGE_REFINE, IDF_CS_11_ECHO_JUDGE_MEDIAN,
+		IDF_CS_11_ECHO_JUDGE_FROMA, IDF_CS_11_ECHO_JUDGE_OWN, IDF_CS_11_ECHO_JUDGE_KEEP, IDF_CS_11_ECHO_JUDGE_JUDGE,
+		IDF_CS_11_ECHO_JUDGE_WEIGH, IDF_CS_11_ECHO_JUDGE_DRAW, IDF_CS_11_ECHO_JUDGE_GRAIN
+	};
+	HRESULT hr = S_OK;
+	for (int e = 0; e < JudgeCount && SUCCEEDED(hr); e++) {
+		if (!m_pCSJudge[e]) {
+			hr = GpuPass::LoadShader(pDevice, ids[e], &m_pCSJudge[e]);
+		}
+	}
+	return hr;
+}
+
 bool CEchoSynth11::Init(ID3D11Device* pDevice)
 {
 	if (IsReady()) {
@@ -185,6 +201,7 @@ void CEchoSynth11::ReleaseBuffers()
 		m_pBuf[b].Release();
 	}
 	m_views.ReleaseViews();
+	m_judge = {};
 	m_w = m_h = m_aw = m_ah = 0;
 	m_pairKey = 0;
 }
@@ -196,20 +213,25 @@ void CEchoSynth11::Release()
 	for (auto& cs : m_pCS) {
 		cs.Release();
 	}
+	for (auto& cs : m_pCSJudge) {
+		cs.Release();
+	}
 	m_pConstants.Release();
 	m_pLinear.Release();
 }
 
 bool CEchoSynth11::Ensure(ID3D11Device* pDevice, const uint32_t w, const uint32_t h)
 {
-	if (w == m_w && h == m_h && m_scale == m_wantScale && m_pBuf[0]) {
+	const uint32_t wantScale = m_bWantJudged ? (w > 2560 ? 8 : 4) : m_wantScale;
+	if (w == m_w && h == m_h && m_scale == wantScale && m_bJudged == m_bWantJudged && m_pBuf[0]) {
 		return true;
 	}
 	ReleaseBuffers();
 	if (!IsReady() || !w || !h) {
 		return false;
 	}
-	m_scale = m_wantScale;
+	m_scale = wantScale;
+	m_bJudged = m_bWantJudged;
 	const uint32_t aw = (w + m_scale - 1) / m_scale, ah = (h + m_scale - 1) / m_scale;
 	D3D11_BUFFER_DESC desc = {};
 	desc.ByteWidth = aw * ah * 4;
@@ -223,12 +245,27 @@ bool CEchoSynth11::Ensure(ID3D11Device* pDevice, const uint32_t w, const uint32_
 	uav.Buffer.NumElements = aw * ah;
 	HRESULT hr = S_OK;
 	for (int b = 0; b < kBuffers && SUCCEEDED(hr); b++) {
-		if (b == kNoBuffer) {
+		if (b == kKept && !m_bJudged) {
 			continue;
 		}
 		hr = pDevice->CreateBuffer(&desc, nullptr, &m_pBuf[b]);
 		if (SUCCEEDED(hr)) {
 			hr = pDevice->CreateUnorderedAccessView(m_pBuf[b], &uav, &m_pBufUav[b]);
+		}
+	}
+	if (SUCCEEDED(hr) && m_bJudged) {
+		hr = InitJudge(pDevice);
+		const uint32_t down = m_scale / 2;
+		const UINT hw = m_judge.hw = (w + down - 1) / down, hh = m_judge.hh = (h + down - 1) / down;
+		for (int p = 0; p < 2 && SUCCEEDED(hr); p++) {
+			hr = m_judge.half[p].Create(pDevice, hw, hh, DXGI_FORMAT_R8G8B8A8_UNORM);
+			if (SUCCEEDED(hr)) hr = m_judge.own[p].Create(pDevice, hw, hh, DXGI_FORMAT_R16G16B16A16_FLOAT);
+			if (SUCCEEDED(hr)) hr = m_judge.field[p][0].Create(pDevice, aw, ah, DXGI_FORMAT_R16G16_FLOAT);
+			if (SUCCEEDED(hr)) hr = m_judge.field[p][1].Create(pDevice, aw, ah, DXGI_FORMAT_R16G16_FLOAT);
+		}
+		if (SUCCEEDED(hr) && m_scale > 4) {
+			hr = m_judge.moves.Create(pDevice, (w + 1) / 2, (h + 1) / 2, DXGI_FORMAT_R16G16B16A16_FLOAT);
+			if (SUCCEEDED(hr)) hr = m_judge.parts.Create(pDevice, (w + 1) / 2, (h + 1) / 2, DXGI_FORMAT_R8G8B8A8_UNORM);
 		}
 	}
 	if (FAILED(hr)) {
@@ -247,7 +284,7 @@ bool CEchoSynth11::Ensure(ID3D11Device* pDevice, const uint32_t w, const uint32_
 bool CEchoSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pBefore, ID3D11ShaderResourceView* pNow,
 	ID3D11ShaderResourceView* pMotion, ID3D11UnorderedAccessView* pOut, const float t,
 	const uint32_t encoding, const float whiteNits, const float soften, const float grain, const uint64_t pairKey,
-	const uint64_t beforeId, const uint64_t nowId)
+	const uint64_t beforeId, const uint64_t nowId, ID3D11ShaderResourceView* pBackward)
 {
 	if (!IsReady() || !m_pBuf[0] || !pContext || !pBefore || !pNow || !pMotion || (!pOut && !pairKey)) {
 		return false;
@@ -313,14 +350,90 @@ bool CEchoSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView*
 		}
 		return true;
 	};
+	// EchoFG's own passes: what each reads and writes, beside what stays bound, set for it and let go.
+	typedef std::pair<UINT, ID3D11ShaderResourceView*> Srv;
+	typedef std::pair<UINT, ID3D11UnorderedAccessView*> Uav;
+	auto judge = [&](JudgeEntry e, uint32_t mode, uint32_t phase, std::initializer_list<Srv> reads, std::initializer_list<Uav> writes, UINT dw, UINT dh) {
+		const Constants c = { m_aw, m_ah, m_w, m_h, mode, phase, now, 0.0f, encoding, white, m_scale, 1.0f, cellVectors,
+			bGrain ? std::clamp(grain, 0.0f, 1.0f) : 0.0f, m_seed };
+		if (!GpuPass::WriteConstants(pContext, m_pConstants, &c, sizeof(c))) {
+			return false;
+		}
+		// written first let go of, or a view read here would be dropped where the pass before wrote it
+		ID3D11UnorderedAccessView* const none = nullptr;
+		pContext->CSSetUnorderedAccessViews(kBuffers, 1, &none, nullptr);
+		for (const Srv& r : reads) {
+			pContext->CSSetShaderResources(r.first, 1, &r.second);
+		}
+		for (const Uav& u : writes) {
+			pContext->CSSetUnorderedAccessViews(u.first, 1, &u.second, nullptr);
+		}
+		pContext->CSSetShader(m_pCSJudge[e], nullptr, 0);
+		if (s_passHook) {
+			s_passHook(pContext, JudgeFirst + e, false);
+		}
+		pContext->Dispatch((dw + 7) / 8, (dh + 7) / 8, 1);
+		if (s_passHook) {
+			s_passHook(pContext, JudgeFirst + e, true);
+		}
+		for (const Uav& u : writes) {
+			ID3D11UnorderedAccessView* const back = u.first < (UINT)kBuffers ? m_pBufUav[u.first].p : pOut;
+			pContext->CSSetUnorderedAccessViews(u.first, 1, &back, nullptr);
+		}
+		ID3D11ShaderResourceView* const nothing = nullptr;
+		for (const Srv& r : reads) {
+			pContext->CSSetShaderResources(r.first, 1, r.first < std::size(srvs) && srvs[r.first] ? &srvs[r.first] : &nothing);
+		}
+		return true;
+	};
 	bool bOk = true;
 	// Once for the pair: the errors and the vectors onto a's cells -- and not again for the
 	// next picture of the same pair, motion, encoding, white and grain. What they leave (bB,
 	// bB2, bK2, bV2 and bG) no pass for a picture writes, and none of them reads the time or
 	// the seed: the picture made from them is the one made from nothing, to the bit.
 	const bool bKept = pairKey && pairKey == m_pairKey && pBefore == m_pairBefore && pNow == m_pairNow && pMotion == m_pairMotion
-		&& encoding == m_pairEncoding && white == m_pairWhite && bGrain == m_bPairGrain;
-	if (!bKept) {
+		&& pBackward == m_pairBackward && encoding == m_pairEncoding && white == m_pairWhite && bGrain == m_bPairGrain;
+	if (!bKept && m_bJudged) {
+		m_pairKey = 0;
+		if (bGrain) {
+			bOk = bOk && (m_scale > 4 ? judge(Grain, 0, 0, {}, {}, m_aw, m_ah) : pass(GrainStat, 0, 0, 0.0f));
+		}
+		for (UINT p = 0; p < 2; p++) {
+			bOk = bOk && judge(Half, 0, 0, { { 0, views[p] } }, { { kBuffers, m_judge.half[p].pUav } }, m_judge.hw, m_judge.hh);
+		}
+		auto& field = m_judge.field;   // [0] this picture's vectors, [1] the one before's
+		bOk = bOk && judge(Field, 0, 0, {}, { { kBuffers, field[0][0].pUav } }, m_aw, m_ah);
+		bOk = bOk && judge(Field, pBackward ? 0 : 1, 0, { { 2, pBackward ? pBackward : pMotion } }, { { kBuffers, field[1][0].pUav } }, m_aw, m_ah);
+		m_field = 0;
+		auto both = [&](JudgeEntry e, uint32_t mode, uint32_t step) {
+			for (int p = 0; p < 2; p++) {
+				bOk = bOk && judge(e, mode, step, { { 3, m_judge.half[1 - p].pSrv }, { 4, m_judge.half[p].pSrv }, { 5, field[p][m_field].pSrv }, { 6, field[1 - p][m_field].pSrv } },
+					{ { kBuffers, field[p][1 - m_field].pUav } }, m_aw, m_ah);
+			}
+			m_field = 1 - m_field;
+		};
+		both(Refine, 0, 0);
+		for (uint32_t step = 16; step; step /= 2) {
+			both(Refine, 1, step);
+		}
+		both(Median, 0, 0);
+	}
+	if (m_bJudged) {
+		// What EchoStorm's passes stand on from here: the vectors put right, a cell each.
+		srvs[2] = m_judge.field[0][m_field].pSrv;
+		cellVectors = 1;
+		pContext->CSSetShaderResources(2, 1, &srvs[2]);
+	}
+	if (!bKept && m_bJudged) {
+		bOk = bOk && pass(Err0, 0, 0, 0.0f);
+		bOk = bOk && pass(Box5, 0, 0, 0.0f);
+		bOk = bOk && judge(FromA, 0, 0, { { 8, m_judge.field[1][m_field].pSrv } }, {}, m_aw, m_ah);
+		bOk = bOk && pass(Box5, 1, 0, 0.0f);
+		for (UINT p = 0; p < 2; p++) {
+			bOk = bOk && judge(Own, 0, 0, { { 9, views[p] }, { 10, views[1 - p] }, { 5, m_judge.field[1 - p][m_field].pSrv } },
+				{ { kBuffers, m_judge.own[p].pUav } }, m_judge.hw, m_judge.hh);
+		}
+	} else if (!bKept) {
 		m_pairKey = 0;
 		if (bGrain) {
 			bOk = bOk && pass(GrainStat, 0, 0, 0.0f);
@@ -332,11 +445,14 @@ bool CEchoSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView*
 		bOk = bOk && pass(Splat, 1, 1, 1.0f);
 		bOk = bOk && pass(ErrA, 0, 0, 0.0f);
 		bOk = bOk && pass(Box5, 1, 0, 0.0f);
+	}
+	if (!bKept) {
 		if (bOk) {
 			m_pairKey = pairKey;
 			m_pairBefore = pBefore;
 			m_pairNow = pNow;
 			m_pairMotion = pMotion;
+			m_pairBackward = pBackward;
 			m_pairEncoding = encoding;
 			m_pairWhite = white;
 			m_bPairGrain = bGrain;
@@ -350,10 +466,23 @@ bool CEchoSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView*
 		bOk = bOk && pass(Splat, 0, 1, 1.0f - now);
 		bOk = bOk && pass(Splat, 2, 0, now);          // a's reversed vectors to the frame made
 		bOk = bOk && pass(Splat, 2, 1, now);
+		if (m_bJudged) {
+			bOk = bOk && judge(Keep, 0, 0, {}, {}, m_aw, m_ah);
+		}
 		bOk = bOk && pass(Hyp1, 0, 0, 0.0f);
 		bOk = bOk && pass(Hyp2, 0, 0, 0.0f);
 		bOk = bOk && pass(Holes, 0, 0, 0.0f);
-		bOk = bOk && pass(Synth, 0, 0, 0.0f, true);
+		if (!m_bJudged) {
+			bOk = bOk && pass(Synth, 0, 0, 0.0f, true);
+		} else {
+			const std::initializer_list<Srv> known = { { 3, m_judge.half[0].pSrv }, { 4, m_judge.half[1].pSrv }, { 5, m_judge.own[0].pSrv }, { 6, m_judge.own[1].pSrv } };
+			if (m_scale <= 4) {
+				bOk = bOk && judge(Judge, 0, 0, known, { { kBuffers, pOut } }, m_w, m_h);
+			} else {
+				bOk = bOk && judge(Weigh, 0, 0, known, { { 0, m_judge.moves.pUav }, { 1, m_judge.parts.pUav } }, (m_w + 1) / 2, (m_h + 1) / 2);
+				bOk = bOk && judge(Draw, 0, 0, { { 3, m_judge.moves.pSrv }, { 4, m_judge.parts.pSrv } }, { { kBuffers, pOut } }, m_w, m_h);
+			}
+		}
 	}
 	if (!bOk) {
 		m_pairKey = 0;

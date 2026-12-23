@@ -50,6 +50,9 @@
 
 namespace temporal {
 
+// The folder of the film: --fgfilm, or fg_truth's.
+static std::wstring g_fgFilm = L"upscale_refs\\fg_truth";
+
 namespace {
 
 // The bench's own passes, compiled from fg_motion_passes.hlsl beside the harness.
@@ -976,12 +979,11 @@ struct FgGrain {
 };
 
 // The film at W x H, one picture in `step` given to the sources, EchoFG making the ones
-// between from each source's vectors; with bFilterCells, in the cells the filter's frame maker
-// gives it, 4 pixels on a picture more than 2560 wide (2 otherwise, as always here).
+// between from each source's vectors, as the filter has it (SetJudged).
 bool RunFgFilm(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFactory* factory, CStabilizerPasses& sp, CFgPasses& fp,
-	int W, int H, int step, const std::vector<FgSource>& which, bool bFilterCells = false, const FgGrain& grain = {})
+	int W, int H, int step, const std::vector<FgSource>& which, const FgGrain& grain = {})
 {
-	const wchar_t* const root = L"upscale_refs\\fg_truth";
+	const wchar_t* const root = g_fgFilm.c_str();
 	std::vector<std::wstring> segments;
 	for (int i = 1; i <= 16; i++) {
 		const std::wstring dir = std::format(L"{}\\seg{}", root, i);
@@ -990,7 +992,7 @@ bool RunFgFilm(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFactory* 
 		}
 	}
 	if (segments.empty()) {
-		Out("\n  (no film: upscale_refs\\fg_truth\\seg1.. holds none)\n");
+		Out("\n  (no film: %S\\seg1.. holds none)\n", g_fgFilm.c_str());
 		return true;
 	}
 	std::string error;
@@ -1002,9 +1004,7 @@ bool RunFgFilm(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFactory* 
 	std::vector<std::unique_ptr<CEchoSynth11>> synth(SrcCount);
 	for (FgSource k : which) {
 		synth[k] = std::make_unique<CEchoSynth11>();
-		if (bFilterCells) {
-			synth[k]->SetAnalysisScale(W > 2560 ? 4 : 2);
-		}
+		synth[k]->SetJudged(true);   // EchoFG as the filter has it
 		if (!synth[k]->Init(dev) || !synth[k]->Ensure(dev, W, H)) {
 			Check(false, ("EchoFG: " + std::string(CW2A(synth[k]->Status().c_str()))).c_str());
 			return false;
@@ -1227,9 +1227,9 @@ static int RunFgMotion(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool bFilmOn
 		const std::vector<FgSource> combos = { SrcRaw, SrcCam, SrcProof, SrcProofRaw, SrcProofRawRF, SrcProofRawRF1, SrcCamRaw,
 			SrcCamRawRF, SrcFilterMerged, SrcFilterMergedHalf, SrcZero };
 		const FgGrain grainHeavy = { "heavy film grain", 0.018f, 1.1f };
-		rc = (RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 2, combos, true)
-			&& RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 2, combos, true, grainHeavy)
-			&& RunFgFilm(dev, ctx, factory, sp, fp, 3840, 2160, 2, combos, true, grainHeavy)) ? 0 : 1;
+		rc = (RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 2, combos)
+			&& RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 2, combos, grainHeavy)
+			&& RunFgFilm(dev, ctx, factory, sp, fp, 3840, 2160, 2, combos, grainHeavy)) ? 0 : 1;
 	} else if (!rc && bCameraOnly) {
 		// --fgcamera: the camera model's vectors, proved or not, through Edge Aegis and given the raw
 		// measure where something moves, against what EchoFG stands on today; in the filter's cells.
@@ -1238,17 +1238,17 @@ static int RunFgMotion(ID3D11Device* dev, ID3D11DeviceContext* ctx, bool bFilmOn
 		// Then grained as the DLAA bench grains its film: what the cleaning is for.
 		const FgGrain grainFilm = { "film grain", 0.012f, 0.8f }, grainHeavy = { "heavy film grain", 0.018f, 1.1f };
 		const bool bClean = bGrainOnly
-			|| (RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 2, cams, true) && RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 4, cams, true)
-				&& RunFgFilm(dev, ctx, factory, sp, fp, 3840, 2160, 2, cams, true));
-		rc = (bClean && RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 2, cams, true, grainFilm)
-			&& RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 2, cams, true, grainHeavy)
-			&& RunFgFilm(dev, ctx, factory, sp, fp, 3840, 2160, 2, cams, true, grainHeavy)) ? 0 : 1;
+			|| (RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 2, cams) && RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 4, cams)
+				&& RunFgFilm(dev, ctx, factory, sp, fp, 3840, 2160, 2, cams));
+		rc = (bClean && RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 2, cams, grainFilm)
+			&& RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 2, cams, grainHeavy)
+			&& RunFgFilm(dev, ctx, factory, sp, fp, 3840, 2160, 2, cams, grainHeavy)) ? 0 : 1;
 	} else if (!rc && bEchoScaleOnly) {
 		// --fgechoscale: EchoStorm on the pair at each analysis scale the slider can give it, EchoFG
 		// in the filter's cells, on the film at 1080p and at 4K.
 		const std::vector<FgSource> scales = { SrcEchoS1, SrcEchoS2, SrcEchoS4 };
-		rc = (RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 2, scales, true)
-			&& RunFgFilm(dev, ctx, factory, sp, fp, 3840, 2160, 2, scales, true)) ? 0 : 1;
+		rc = (RunFgFilm(dev, ctx, factory, sp, fp, 1920, 1080, 2, scales)
+			&& RunFgFilm(dev, ctx, factory, sp, fp, 3840, 2160, 2, scales)) ? 0 : 1;
 	} else if (!rc && bEdgeAegisOnly) {
 		// --fgea: Edge Aegis as the frame maker runs it, whole and at half resolution, on the film at 4K.
 		const std::vector<FgSource> ea = { SrcEchoPair, SrcEchoPairEA, SrcEchoPairEAHalf };
@@ -1601,7 +1601,7 @@ bool RunFgVariantScenes(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImaging
 bool RunFgVariantFilm(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFactory* factory, CStabilizerPasses& sp, CFgPasses& fp,
 	int W, int H, int step)
 {
-	const wchar_t* const root = L"upscale_refs\\fg_truth";
+	const wchar_t* const root = g_fgFilm.c_str();
 	std::vector<std::wstring> segments;
 	for (int i = 1; i <= 16; i++) {
 		const std::wstring dir = std::format(L"{}\\seg{}", root, i);
@@ -1610,7 +1610,7 @@ bool RunFgVariantFilm(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFa
 		}
 	}
 	if (segments.empty()) {
-		Out("\n  (no film: upscale_refs\\fg_truth\\seg1.. holds none)\n");
+		Out("\n  (no film: %S\\seg1.. holds none)\n", g_fgFilm.c_str());
 		return true;
 	}
 	std::string error;
@@ -1623,7 +1623,7 @@ bool RunFgVariantFilm(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFa
 	std::vector<std::unique_ptr<CEchoSynth11>> synth(count);
 	for (size_t k = 0; k < count; k++) {
 		synth[k] = std::make_unique<CEchoSynth11>();
-		synth[k]->SetAnalysisScale(W > 2560 ? 4 : 2);   // as the filter's frame maker has it
+		synth[k]->SetJudged(true);   // as the filter's frame maker has it
 		if (!synth[k]->Init(dev) || !synth[k]->Ensure(dev, W, H)) {
 			Check(false, ("EchoFG: " + std::string(CW2A(synth[k]->Status().c_str()))).c_str());
 			return false;

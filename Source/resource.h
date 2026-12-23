@@ -257,6 +257,18 @@
 #define IDF_CS_11_OCC_SYNTH             2131
 // EchoFG again: an HDR picture's SDR view
 #define IDF_CS_11_ECHO_SYNTH_MAKEVIEW   2132
+// and what it does beyond EchoStorm's synthesis (Shaders/d3d11/cs_echo_judge.hlsl)
+#define IDF_CS_11_ECHO_JUDGE_HALF         2133
+#define IDF_CS_11_ECHO_JUDGE_FIELD        2134
+#define IDF_CS_11_ECHO_JUDGE_REFINE       2135
+#define IDF_CS_11_ECHO_JUDGE_MEDIAN       2136
+#define IDF_CS_11_ECHO_JUDGE_FROMA        2137
+#define IDF_CS_11_ECHO_JUDGE_OWN          2138
+#define IDF_CS_11_ECHO_JUDGE_KEEP         2139
+#define IDF_CS_11_ECHO_JUDGE_JUDGE        2140
+#define IDF_CS_11_ECHO_JUDGE_WEIGH        2141
+#define IDF_CS_11_ECHO_JUDGE_DRAW         2142
+#define IDF_CS_11_ECHO_JUDGE_GRAIN        2143
 #define IDC_EDIT1                       1001
 #define IDC_EDIT2                       1002
 #define IDC_EDIT_DISPLAYMAX             1003

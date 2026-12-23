@@ -574,6 +574,7 @@ std::wstring CFrameMaker::Status() const
 bool CFrameMaker::EnsureSynth()
 {
 	m_bMotionSet = false;
+	m_Synth.SetJudged(true);
 	m_Synth.SetAnalysisScale(Width() > 2560 || (m_source != Source::EchoStorm && m_PairFlow.HasFlow()) ? 4 : 2);
 	return m_Synth.Ensure(m_pDevice, Width(), Height());
 }
@@ -707,7 +708,7 @@ bool CFrameMaker::Make(ID3D11DeviceContext* pContext, const float t, const int i
 		pContext->End(m_pTimingPair);
 	}
 	const bool bMade = pair.pMotion && m_Synth.Make(pContext, Before(), Last(), pair.pMotion, m_madeUav[index], t,
-		encoding, kWhiteNits, kSoften, encoding == 0 ? kGrain : 0.0f, pair.key, m_pair - 1, m_pair);
+		encoding, kWhiteNits, kSoften, encoding == 0 ? kGrain : 0.0f, pair.key, m_pair - 1, m_pair, pair.pBackward);
 	if (bTime) {
 		pContext->End(m_pTiming[2]);
 		pContext->End(m_pTiming[0]);
@@ -738,7 +739,7 @@ bool CFrameMaker::PreparePair(ID3D11DeviceContext* pContext, ID3D11ShaderResourc
 		pContext->End(m_pPairTimingMid);
 	}
 	const bool bDone = pair.pMotion && pair.key && m_Synth.Make(pContext, Before(), Last(), pair.pMotion, nullptr, 0.5f,
-		encoding, kWhiteNits, kSoften, encoding == 0 ? kGrain : 0.0f, pair.key, m_pair - 1, m_pair);
+		encoding, kWhiteNits, kSoften, encoding == 0 ? kGrain : 0.0f, pair.key, m_pair - 1, m_pair, pair.pBackward);
 	if (bTime) {
 		pContext->End(m_pPairTiming[2]);
 		pContext->End(m_pPairTiming[0]);
@@ -785,7 +786,8 @@ CFrameMaker::PairWork CFrameMaker::PairFor(ID3D11DeviceContext* pContext, ID3D11
 		m_synthMotion = m_motion;
 		m_synthGiven = given;
 	}
-	return { motion, (m_motion == Motion::Stage && !motionName) ? 0 : m_synthName, bMeasured };
+	const bool bOfStage = m_motion == Motion::Stage || m_motion == Motion::StageMerged;
+	return { motion, (m_motion == Motion::Stage && !motionName) ? 0 : m_synthName, bMeasured, bOfStage ? pBackward : nullptr };
 }
 
 // What a made picture costs the GPU now: the last five times one was made, timed on the GPU,

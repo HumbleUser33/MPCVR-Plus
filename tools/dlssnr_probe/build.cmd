@@ -83,6 +83,8 @@ FOR %%p IN (0 1 2 3 4 5) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_flow%%p.cso "%
 FOR %%e IN (Luma TileMode Decide Apply) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_fix_%%e.cso "%SH%\cs_echo_flowfix.hlsl" /E %%e >NUL || EXIT /B 1
 fxc /nologo /O2 /T ps_4_0 /Fo ps_motion_view.cso "%SH%\ps_motion_view.hlsl" >NUL || EXIT /B 1
 FOR %%e IN (Clear Err0 Box5 ErrA Splat Hyp1 Hyp2 Holes Synth GrainStat MakeView) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_synth_%%e.cso "%SH%\cs_echo_synth.hlsl" /E %%e >NUL || EXIT /B 1
+FOR %%e IN (Half Field Refine Median FromA Own Keep Judge Weigh Draw Grain) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_judge_%%e.cso "%SH%\cs_echo_judge.hlsl" /E %%e >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_judge_features.cso echo_judge\features.hlsl /E Features >NUL || EXIT /B 1
 FOR %%e IN (Luma Refine Fill Down VecDown Up Merge) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_motion_edge_%%e.cso "%SH%\cs_motion_edge.hlsl" /E %%e >NUL || EXIT /B 1
 fxc /nologo /O2 /T cs_5_0 /Fo cs_occ_synth.cso "%SH%\cs_occ_synth.hlsl" /E OccSynth >NUL || EXIT /B 1
 FOR %%e IN (pack unpack) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_rife_%%e.cso "%SH%\..\d3d12\cs_rife_%%e.hlsl" >NUL || EXIT /B 1

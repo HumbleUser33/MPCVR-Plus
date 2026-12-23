@@ -21,6 +21,11 @@
 // generation makes one to nine pictures a pair; what each after the first saves is in
 // tools/dlssnr_probe/FG_BENCH.md.
 //
+// SetJudged(true) is EchoFG as the filter has it since December 2026: the same synthesis with the
+// vectors put right on the pair first, and each point of the picture given to the frame that shows
+// it, by the passes of Shaders/d3d11/cs_echo_judge.hlsl run between EchoStorm's. Those are the
+// filter's own, under its licence. False, the default here, is EchoStorm's picture to the byte.
+//
 // The shaders bind fourteen UAVs, which takes feature level 11_1; Init says no below it.
 
 #pragma once
@@ -73,6 +78,10 @@ public:
 	uint32_t CellsHigh() const { return m_ah; }
 	void SetAnalysisScale(uint32_t scale) { m_wantScale = scale <= 1 ? 1 : scale >= 4 ? 4 : 2; }
 	uint32_t AnalysisScale() const { return m_scale; }
+	// EchoFG's own way (above), in cells of 4 pixels, and of 8 on a picture more than 2560 wide,
+	// whatever SetAnalysisScale asks; taken at the next Ensure.
+	void SetJudged(bool bJudged) { m_bWantJudged = bJudged; }
+	bool Judged() const { return m_bJudged; }
 
 	// Buffers for frames of this size; nothing is done when they already are.
 	bool Ensure(ID3D11Device* pDevice, uint32_t w, uint32_t h);
@@ -88,28 +97,45 @@ public:
 	// never again once any of them changes, what they are or what the views hold; the pair's
 	// passes are then run for its first picture only (as long as the three views, the encoding,
 	// the white and whether there is grain stay the same too). 0: every pass, every picture.
+	// pBackward, for EchoFG's own way: the motion the other way round, from pBefore to pNow, as
+	// pMotion's; without it the passes begin from pMotion turned round, which costs little.
 	// beforeId, nowId: names for what the two pictures hold (CEchoViews::Get), for an HDR
 	// picture's view to be drawn once; 0 where the caller has none.
 	bool Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pBefore, ID3D11ShaderResourceView* pNow,
 		ID3D11ShaderResourceView* pMotion, ID3D11UnorderedAccessView* pOut, float t,
 		uint32_t encoding, float whiteNits, float soften, float grain, uint64_t pairKey = 0,
-		uint64_t beforeId = 0, uint64_t nowId = 0);
+		uint64_t beforeId = 0, uint64_t nowId = 0, ID3D11ShaderResourceView* pBackward = nullptr);
 	// The pair's passes are run again at the next Make, whatever its key.
 	void Forget() { m_pairKey = 0; }
 
 	const std::wstring& Status() const { return m_status; }
 
 	enum Entry { Clear, Err0, Box5, ErrA, Splat, Hyp1, Hyp2, Holes, Synth, GrainStat, EntryCount,
-		MakeView = EntryCount };   // CEchoViews'
+		MakeView = EntryCount,     // CEchoViews'
+		JudgeFirst };              // and the passes of cs_echo_judge.hlsl, from Half on
+	enum JudgeEntry { Half, Field, Refine, Median, FromA, Own, Keep, Judge, Weigh, Draw, Grain, JudgeCount };
 	// For the harness's profile: called around each pass's dispatch, with its entry point; null
 	// in the filter.
 	static void (*s_passHook)(ID3D11DeviceContext* pContext, int entry, bool bEnd);
 
 private:
 	static constexpr int kBuffers = 13;   // u0 to u12, the picture after them
-	static constexpr int kNoBuffer = 11;  // EchoStorm's marks, which nothing here reads
+	static constexpr int kKept = 11;      // EchoStorm's marks, which nothing here reads; the judge's hypotheses
 
 	void ReleaseBuffers();
+	HRESULT InitJudge(ID3D11Device* pDevice);
+
+	// What EchoFG's own way keeps of a pair, and Weigh of a picture.
+	struct {
+		CComputeTex half[2];         // the picture before, this one
+		CComputeTex field[2][2];     // this one's vectors, the other's; two in turn
+		CComputeTex own[2];
+		CComputeTex moves, parts;
+		UINT hw = 0, hh = 0;         // half's and own's size
+	} m_judge;
+	CComPtr<ID3D11ComputeShader> m_pCSJudge[JudgeCount];
+	bool m_bWantJudged = false, m_bJudged = false;
+	int m_field = 0;                 // of the two in turn, where the vectors are
 
 	CComPtr<ID3D11ComputeShader> m_pCS[EntryCount];
 	CComPtr<ID3D11Buffer> m_pConstants;
@@ -125,6 +151,7 @@ private:
 	ID3D11ShaderResourceView* m_pairBefore = nullptr;
 	ID3D11ShaderResourceView* m_pairNow = nullptr;
 	ID3D11ShaderResourceView* m_pairMotion = nullptr;
+	ID3D11ShaderResourceView* m_pairBackward = nullptr;
 	uint32_t m_pairEncoding = 0;
 	float m_pairWhite = 0;
 	bool m_bPairGrain = false;
