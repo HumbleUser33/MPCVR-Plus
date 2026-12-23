@@ -336,6 +336,7 @@ private:
 	};
 	std::vector<CleanTarget> m_CleanTargets;   // the processor's input textures, a render target a plane
 	bool m_bCleanFilters = false;  // the deblocking or the debanding runs on this media type
+	bool m_bCleanByNet = false;    // and the network does the deblocking: it takes 4:2:0 alone
 	bool m_bCleanDeep = false;     // and an 8-bit film is worked on in ten bits for it (CleanDeepWanted)
 	// Hiding a channel's logo, the first step of the cleaning (DX11LogoHider.cpp,
 	// DX11VideoProcessorClean.cpp): the setting, whether this media type gets it, and the
@@ -348,6 +349,7 @@ private:
 	CDX11LogoHider m_Logo;
 	bool LogoFormatOk(const FmtConvParams_t& params) const;
 	bool CleanVPWanted(const FmtConvParams_t& params) const;
+	bool NetTakesFilm() const;
 	// The shaders read the film's planes: they convert it, rebuild its chroma or clean it.
 	bool PlanesRead() { return m_bChromaReplacedVP || m_bCleanVP || !m_D3D11VP.IsReady(); }
 	std::wstring LogoFilm() const;

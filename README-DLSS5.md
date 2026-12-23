@@ -1779,7 +1779,7 @@ against the true picture's 1.00. The time is one picture's three planes on an RT
 The network at its default comes nearer the true picture than PP7 does, and as near as SPP at its weakest,
 taking 2 % of an undamaged picture's finest detail where SPP takes 14; such a picture stays at 82 dB, a
 change nobody sees, where PP7 at its weakest leaves it at 53. It is the dearest: 5.1 ms at
-1080p, an eighth of the time a picture lasts at 24 per second, and at 2160p half of it, which is what the
+1080p, an eighth of the time a picture lasts at 24 per second, and at 2160p two fifths, which is what the
 grid filter is for where the film has a grid.
 
 The network's levels say how damaged it is to take the film for, from hardly at 1 to ruined at 5: it was

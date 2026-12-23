@@ -86,6 +86,54 @@ public:
 		return true;
 	}
 
+	// The network on a picture held in three planes, as I420 films come (YV12's are put in this order
+	// by the filter), against the same in two: the largest difference in 16-bit codes, and the largest
+	// change it makes, without which the first says nothing. -1: could not run.
+	int ThreePlanes(int level, const Planes& in, int& change)
+	{
+		std::vector<uint16_t> two;
+		Planes o;
+		Tex src[3], mid[3], dst[3];
+		if (!Run(Clean::DeblockNet, level, in, o, nullptr, &two)) {
+			return -1;
+		}
+		Clean::PlaneViews planes[3], between[3];
+		const std::vector<float>* const from[3] = { &in.y, &in.cb, &in.cr };
+		std::vector<uint16_t> up[3];
+		for (int i = 0; i < 3; i++) {
+			const int w = i ? in.CW() : in.W, h = i ? in.CH() : in.H;
+			if (!Make(src[i], w, h, DXGI_FORMAT_R16_UNORM) || !Make(mid[i], w, h, DXGI_FORMAT_R16_UNORM) || !Make(dst[i], w, h, DXGI_FORMAT_R16_UNORM)) {
+				return -1;
+			}
+			for (const float v : *from[i]) {
+				up[i].push_back((uint16_t)std::lround(std::clamp(v, 0.0f, 1.0f) * 65535.0f));
+			}
+			m_ctx->UpdateSubresource(src[i].tex, 0, nullptr, up[i].data(), (UINT)(2 * w), 0);
+			planes[i] = { src[i].srv, dst[i].uav, (UINT)w, (UINT)h, 1 };
+			between[i] = { mid[i].srv, mid[i].uav, (UINT)w, (UINT)h, 1 };
+		}
+		const int k = Clean::LevelIndex(level);
+		m_grid.Forget();
+		m_grid.Measure(m_ctx, planes, 3, Clean::kDeblockGrid[k], true, true);
+		if (!DeblockByNet(m_ctx, m_grid, m_net, planes, between, 3, Clean::kDeblockNet[k], 0)) {
+			return -1;
+		}
+		int worst = 0;
+		change = 0;
+		const size_t luma = in.y.size();
+		for (int i = 0; i < 3; i++) {
+			std::vector<uint16_t> v;
+			if (!Down(dst[i], 1, v)) {
+				return -1;
+			}
+			for (size_t n = 0; n < v.size(); n++) {
+				worst = std::max(worst, std::abs((int)v[n] - (int)two[i ? luma + 2 * n + (i - 1) : n]));
+				change = std::max(change, std::abs((int)v[n] - (int)up[i][n]));
+			}
+		}
+		return worst;
+	}
+
 	double Cost(int method, int W, int H)
 	{
 		if (!Prepare(W, H)) {
@@ -569,6 +617,14 @@ static int RunGrid(CGridGpu& grid, const std::vector<Picture>& pics, CaseIndex c
 		char what[64];
 		sprintf_s(what, "%s, level 3", c);
 		rc |= GridPort(grid, pics[0].cases[caseIndex(c)], 3, what) ? 0 : 1;
+	}
+
+	{
+		// A picture without a grid: the chroma's is measured on both together in two planes, a plane at a time in three.
+		int change = 0;
+		const int worst = grid.ThreePlanes(Clean::kLevels, pics[0].cases[caseIndex("banding 4")], change);
+		Out("\nThe network on three planes and on two: %d of 65535 apart at most, where it changes the picture by up to %d\n", worst, change);
+		Check(worst >= 0 && worst <= 2 && change > 256, "the network gives three planes what it gives two");
 	}
 
 	Out("\nThe cost of the two, one picture's planes in 4:2:0, on this GPU:\n\n");

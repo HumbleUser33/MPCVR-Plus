@@ -227,6 +227,10 @@ void CDX11VideoProcessor::UpdateClean()
 		&& SUCCEEDED(UpdateCleanShaders())
 		&& (!bLogo || SUCCEEDED(m_Logo.InitShaders(m_pDevice)));
 	m_bCleanFilters = m_bCleanActive && bFilters;
+	m_bCleanByNet = m_bCleanFilters && m_iDeblock == DEBLOCK_Net && NetTakesFilm();
+	if (!m_bCleanByNet) {
+		m_NetDeblock.Release();   // chosen, and nothing for it to do on this film: its pictures are large
+	}
 	m_bLogoActive = m_bCleanActive && bLogo;
 	m_Logo.SetMargin(m_iLogoMargin);
 	if (m_bLogoActive) {
@@ -239,6 +243,16 @@ void CDX11VideoProcessor::UpdateClean()
 		m_bCleanVP = false;
 	}
 	UpdateCleanStatus();
+}
+
+bool CDX11VideoProcessor::NetTakesFilm() const
+{
+	Clean::PlaneViews planes[3];
+	const int count = CleanPlaneCount();
+	for (int i = 0; i < count; i++) {
+		CleanPlaneInfo(i, planes[i].width, planes[i].height, planes[i].channels);
+	}
+	return CNetDeblock::Takes(planes, count);
 }
 
 // Why nothing works on this film's planes, for the statistics.
@@ -266,7 +280,9 @@ void CDX11VideoProcessor::UpdateCleanStatus()
 	std::wstring what;
 	if (m_iDeblock != DEBLOCK_Off) {
 		static const wchar_t* const names[DEBLOCK_COUNT] = { L"", L"PP7", L"SPP", L"on the grid", L"network" };
-		what = std::format(L"deblock {} {}", names[m_iDeblock], m_iDeblockLevel);
+		const bool bNotNet = m_iDeblock == DEBLOCK_Net && m_bCleanFilters && !m_bCleanByNet;
+		what = std::format(L"deblock {} {}{}", names[bNotNet ? DEBLOCK_Grid : m_iDeblock], m_iDeblockLevel,
+			bNotNet ? L" (the network takes 4:2:0 only)" : L"");
 	}
 	if (m_bDeband) {
 		what += std::format(L"{}deband {}", what.empty() ? L"" : L", ", m_iDebandLevel);
@@ -290,7 +306,7 @@ std::wstring CDX11VideoProcessor::GridText()
 		return {};
 	}
 	if (m_GridReading.limit <= 0) {
-		return m_iDeblock == DEBLOCK_Net ? L" (no block grid)" : L" (no block grid: left as it is)";
+		return m_bCleanByNet ? L" (no block grid)" : L" (no block grid: left as it is)";
 	}
 	return std::format(L" (grid x{:.2f}, {:.1f} levels)", m_GridReading.ratio, m_GridReading.limit);
 }
@@ -436,11 +452,14 @@ void CDX11VideoProcessor::CleanRun(const REFERENCE_TIME rt, const bool newPictur
 				planes[i] = { in[i], p.pUav, p.tex.desc.Width, p.tex.desc.Height, p.channels };
 				in[i] = p.tex.pShaderResource;
 			}
+			if (m_srcParams.cformat == CF_YV12) {
+				std::swap(planes[1], planes[2]);   // Cr is stored first, and the network knows which is which
+			}
 			const int level = Clean::LevelIndex(m_iDeblockLevel);
 			const float quantStep = bDeband ? 0.0f : step;
 			m_GridDeblock.Measure(m_pDeviceContext, planes, count, Clean::kDeblockGrid[level], newPicture, m_bShowStats);
 			// The filter alone where the network takes no such picture: chroma other than 4:2:0.
-			bool bByNet = m_iDeblock == DEBLOCK_Net && SUCCEEDED(CleanTargets(m_CleanB));
+			bool bByNet = m_bCleanByNet && SUCCEEDED(CleanTargets(m_CleanB));
 			if (bByNet) {
 				Clean::PlaneViews between[3];
 				for (int i = 0; i < count; i++) {
