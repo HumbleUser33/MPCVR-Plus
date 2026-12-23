@@ -76,8 +76,10 @@ public:
 		CComPtr<ID3D11UnorderedAccessView> pUnorderedAccess; // what a compute pass writes through
 		UINT width = 0;
 		UINT height = 0;
+		DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
 
-		HRESULT CheckCreate(ID3D11Device* pDevice, UINT w, UINT h);
+		// RGBA16F is what libplacebo gives the passes; the plane they leave holds red alone.
+		HRESULT CheckCreate(ID3D11Device* pDevice, UINT w, UINT h, DXGI_FORMAT fmt = DXGI_FORMAT_R16G16B16A16_FLOAT);
 		void Release();
 	};
 
@@ -99,7 +101,7 @@ public:
 	bool Applies(UINT inW, UINT inH, UINT outW, UINT outH, UINT* pW = nullptr, UINT* pH = nullptr) const;
 
 	// Enlarges the plane pInput holds in red (inW x inH), for a picture shown at
-	// outW x outH, into out, made the size the passes give. shiftX and shiftY move
+	// outW x outH, into out, made the size the passes give, red alone (R16F). shiftX and shiftY move
 	// where the plane is read, in its normalized coordinates: chroma that does not
 	// sit at the centre of its luma pixels. S_FALSE when the passes do not apply.
 	HRESULT Process(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pInput, UINT inW, UINT inH,

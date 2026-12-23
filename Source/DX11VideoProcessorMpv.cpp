@@ -95,7 +95,6 @@ void CDX11VideoProcessor::UpdateMpvLuma()
 	m_MpvLuma.Release();
 	m_TexMpvLuma.Release();
 	m_TexMpvResize.Release();
-	m_TexMpvColor.Release();
 	m_TexMpvOutput.Release();
 	m_TexMpvLumaOut.Release();
 	if (pInfo) {
@@ -105,11 +104,15 @@ void CDX11VideoProcessor::UpdateMpvLuma()
 	}
 }
 
-HRESULT CDX11VideoProcessor::MpvLumaPass(Tex2D_t* pInputTexture, const CRect& rSrc, const CRect& dstRect, const int rotation, Tex2D_t** ppResult)
+// pTarget, if given: where the picture is to end, at dstRect. What the prescaler gives is written
+// there at once when it is the size it is shown at, and *ppResult is left null.
+HRESULT CDX11VideoProcessor::MpvLumaPass(Tex2D_t* pInputTexture, const CRect& rSrc, const CRect& dstRect, const int rotation,
+	ID3D11Texture2D* pTarget, Tex2D_t** ppResult)
 {
 	if (!pInputTexture || !ppResult) {
 		return E_POINTER;
 	}
+	*ppResult = nullptr;
 
 	// Sizes before rotation: ResizeShaderPass turns the picture afterwards.
 	const bool bTurned = (rotation == 90 || rotation == 270);
@@ -123,9 +126,13 @@ HRESULT CDX11VideoProcessor::MpvLumaPass(Tex2D_t* pInputTexture, const CRect& rS
 
 	m_DlssStageTimes.Begin(m_pDeviceContext, CGpuStageTimes::MpvLuma);
 
+	const bool bDirect = pTarget && w == outW && h == outH;
+	// Grey in red alone, but for Anime4K, which reads the three.
+	const DXGI_FORMAT lumaFmt = (m_MpvLuma.Info() == &kMpvAnime4KCNNx2M) ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R16_FLOAT;
+
 	const auto Run = [&]() {
 		// The luma the network enlarges...
-		HRESULT hr = m_TexMpvLuma.CheckCreate(m_pDevice, DXGI_FORMAT_R16G16B16A16_FLOAT, inW, inH, Tex2D_DefaultShaderRTarget);
+		HRESULT hr = m_TexMpvLuma.CheckCreate(m_pDevice, lumaFmt, inW, inH, Tex2D_DefaultShaderRTarget);
 		if (S_OK == hr) {
 			hr = TextureCopyRect(*pInputTexture, m_TexMpvLuma.pTexture, rSrc, CRect(0, 0, inW, inH), m_pPSMpvLuma, nullptr, 0, false);
 		}
@@ -136,22 +143,16 @@ HRESULT CDX11VideoProcessor::MpvLumaPass(Tex2D_t* pInputTexture, const CRect& rS
 			return hr;
 		}
 
-		// ... the colour Catmull-Rom enlarges to the same size ...
+		// ... the colour, which Catmull-Rom enlarges across ...
 		const CRect rResize(0, 0, w, inH);
 		const CRect rOut(0, 0, w, h);
 		hr = m_TexMpvResize.CheckCreate(m_pDevice, DXGI_FORMAT_R16G16B16A16_FLOAT, w, inH, Tex2D_DefaultShaderRTarget);
 		if (S_OK == hr) {
-			hr = m_TexMpvColor.CheckCreate(m_pDevice, DXGI_FORMAT_R16G16B16A16_FLOAT, w, h, Tex2D_DefaultShaderRTarget);
-		}
-		if (S_OK == hr) {
 			hr = TextureResizeShader(*pInputTexture, m_TexMpvResize.pTexture, rSrc, rResize, m_pShaderUpscaleX, 0, false);
 		}
-		if (S_OK == hr) {
-			hr = TextureResizeShader(m_TexMpvResize, m_TexMpvColor.pTexture, rResize, rOut, m_pShaderUpscaleY, 0, false);
-		}
 
-		// ... and takes the network's luma.
-		if (S_OK == hr) {
+		// ... and down as it takes the network's luma.
+		if (S_OK == hr && !bDirect) {
 			hr = m_TexMpvOutput.CheckCreate(m_pDevice, DXGI_FORMAT_R16G16B16A16_FLOAT, w, h, Tex2D_DefaultShaderRTarget);
 		}
 		if (S_OK == hr) {
@@ -161,8 +162,8 @@ HRESULT CDX11VideoProcessor::MpvLumaPass(Tex2D_t* pInputTexture, const CRect& rS
 			if (m_bMpvLumaAntiRing) {
 				m_pDeviceContext->PSSetShaderResources(2, 1, &m_TexMpvLuma.pShaderResource.p);
 			}
-			hr = TextureCopyRect(m_TexMpvColor, m_TexMpvOutput.pTexture, rOut, rOut,
-				m_bMpvLumaAntiRing ? m_pPSMpvCombineAR : m_pPSMpvCombine, nullptr, 0, false);
+			hr = TextureResizeShader(m_TexMpvResize, bDirect ? pTarget : m_TexMpvOutput.pTexture.p, rResize, bDirect ? dstRect : rOut,
+				m_bMpvLumaAntiRing ? m_pPSMpvCombineAR : m_pPSMpvCombine, 0, false);
 			ID3D11ShaderResourceView* views[2] = {};
 			m_pDeviceContext->PSSetShaderResources(1, 2, views);
 		}
@@ -181,7 +182,9 @@ HRESULT CDX11VideoProcessor::MpvLumaPass(Tex2D_t* pInputTexture, const CRect& rS
 		return FAILED(hr) ? hr : E_FAIL;
 	}
 
-	*ppResult = &m_TexMpvOutput;
+	if (!bDirect) {
+		*ppResult = &m_TexMpvOutput;
+	}
 	return S_OK;
 }
 
@@ -259,7 +262,7 @@ HRESULT CDX11VideoProcessor::MpvChromaPass()
 		if (!planes[c]) {
 			return E_POINTER;
 		}
-		hr = m_TexMpvChromaIn[c].CheckCreate(m_pDevice, DXGI_FORMAT_R16G16B16A16_FLOAT, chromaW, chromaH, Tex2D_DefaultShaderRTarget);
+		hr = m_TexMpvChromaIn[c].CheckCreate(m_pDevice, DXGI_FORMAT_R16_FLOAT, chromaW, chromaH, Tex2D_DefaultShaderRTarget);
 		if (FAILED(hr)) {
 			break;
 		}
@@ -297,7 +300,7 @@ HRESULT CDX11VideoProcessor::MpvChromaPass()
 
 		// What the network invented past the colours really around that point, taken
 		// back: the same four samples the prescaler started from, at the same siting.
-		hr = m_TexMpvChromaAR[c].CheckCreate(m_pDevice, DXGI_FORMAT_R16G16B16A16_FLOAT, texW, texH, Tex2D_DefaultShaderRTarget);
+		hr = m_TexMpvChromaAR[c].CheckCreate(m_pDevice, DXGI_FORMAT_R16_FLOAT, texW, texH, Tex2D_DefaultShaderRTarget);
 		if (FAILED(hr)) {
 			break;
 		}

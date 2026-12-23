@@ -830,7 +830,6 @@ void CDX11VideoProcessor::ReleaseVP()
 
 	m_TexMpvLuma.Release();
 	m_TexMpvResize.Release();
-	m_TexMpvColor.Release();
 	m_TexMpvOutput.Release();
 	m_TexMpvLumaOut.Release();
 	for (int c = 0; c < 2; c++) {
@@ -2054,10 +2053,12 @@ HRESULT CDX11VideoProcessor::SetDevice(ID3D11Device *pDevice, ID3D11DeviceContex
 	EXECUTE_ASSERT(S_OK == CreatePShaderFromResource(&m_pPS_Simple, IDF_PS_11_SIMPLE));
 
 	EXECUTE_ASSERT(S_OK == CreatePShaderFromResource(&m_pPSMpvLuma, IDF_PS_11_MPV_LUMA));
-	EXECUTE_ASSERT(S_OK == CreatePShaderFromResource(&m_pPSMpvCombine, IDF_PS_11_MPV_COMBINE));
 	EXECUTE_ASSERT(S_OK == CreatePShaderFromResource(&m_pPSMpvChromaPlane, IDF_PS_11_MPV_CHROMA_PLANE));
-	EXECUTE_ASSERT(S_OK == CreatePShaderFromResource(&m_pPSMpvCombineAR, IDF_PS_11_MPV_COMBINE_AR));
-	EXECUTE_ASSERT(S_OK == CreatePShaderFromResource(&m_pPSMpvChromaAR, IDF_PS_11_MPV_CHROMA_AR));
+	if (m_pDevice->GetFeatureLevel() >= D3D_FEATURE_LEVEL_11_0) {   // shader model 5, as the prescalers
+		EXECUTE_ASSERT(S_OK == CreatePShaderFromResource(&m_pPSMpvCombine, IDF_PS_11_MPV_COMBINE));
+		EXECUTE_ASSERT(S_OK == CreatePShaderFromResource(&m_pPSMpvCombineAR, IDF_PS_11_MPV_COMBINE_AR));
+		EXECUTE_ASSERT(S_OK == CreatePShaderFromResource(&m_pPSMpvChromaAR, IDF_PS_11_MPV_CHROMA_AR));
+	}
 
 	// The sharpening pass only exists while it is asked for: it is a step of
 	// the post-scale chain, and the chain's length is counted from it.
@@ -4941,12 +4942,18 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 	// An mpv prescaler chosen as the Upscaling method, where DLSS SR has not
 	// enlarged the picture; ResizeShaderPass then finishes the scale, as above.
 	bool bMpvLumaRan = false;
+	bool bDrawn = false;      // the picture is in pRenderTarget already
 	if (!bEnlarged && m_MpvLuma.IsLoaded() && pInputTexture) {
 		Tex2D_t* pMpvResult = nullptr;
-		if (S_OK == MpvLumaPass(pInputTexture, rSrc, dstRect, rotation, &pMpvResult) && pMpvResult) {
-			pInputTexture = pMpvResult;
-			rSrc.SetRect(0, 0, pMpvResult->desc.Width, pMpvResult->desc.Height);
+		// Straight to its place where nothing follows it.
+		ID3D11Texture2D* const pTarget = (!numSteps && rotation == 0 && !m_bFlip) ? pRenderTarget : nullptr;
+		if (S_OK == MpvLumaPass(pInputTexture, rSrc, dstRect, rotation, pTarget, &pMpvResult)) {
 			bMpvLumaRan = true;
+			bDrawn = !pMpvResult;
+			if (pMpvResult) {
+				pInputTexture = pMpvResult;
+				rSrc.SetRect(0, 0, pMpvResult->desc.Width, pMpvResult->desc.Height);
+			}
 		}
 	}
 	if (bAllowDlss) {
@@ -5195,7 +5202,7 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 		}
 		m_DlssStageTimes.End(m_pDeviceContext, CGpuStageTimes::Finish);
 	}
-	else {
+	else if (!bDrawn) {
 		m_DlssStageTimes.Begin(m_pDeviceContext, CGpuStageTimes::Resize);
 		hr = ResizeShaderPass(*pInputTexture, pRenderTarget, rSrc, dstRect, rotation);
 		m_DlssStageTimes.End(m_pDeviceContext, CGpuStageTimes::Resize);

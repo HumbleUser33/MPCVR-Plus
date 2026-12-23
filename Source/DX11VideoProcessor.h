@@ -505,7 +505,6 @@ private:
 	CComPtr<ID3D11Buffer> m_pMpvChromaPlaneConstants;
 	Tex2D_t m_TexMpvLuma;                     // luma of the picture at the source size
 	Tex2D_t m_TexMpvResize;                   // Catmull-Rom's first pass
-	Tex2D_t m_TexMpvColor;                    // the picture by Catmull-Rom at the prescaled size
 	Tex2D_t m_TexMpvOutput;                   // that picture with the prescaler's luma
 	CMpvShader::Texture m_TexMpvLumaOut;      // the prescaler's luma
 	Tex2D_t m_TexMpvChromaIn[2];              // Cb and Cr in red, at the chroma size
@@ -1001,7 +1000,8 @@ private:
 	// Scales rSrc of the input towards dstRect, before rotation, through the luma
 	// prescaler: the result is enlarged as far as the network takes it, for
 	// ResizeShaderPass to finish. S_FALSE where it does not apply.
-	HRESULT MpvLumaPass(Tex2D_t* pInputTexture, const CRect& rSrc, const CRect& dstRect, const int rotation, Tex2D_t** ppResult);
+	HRESULT MpvLumaPass(Tex2D_t* pInputTexture, const CRect& rSrc, const CRect& dstRect, const int rotation,
+		ID3D11Texture2D* pTarget, Tex2D_t** ppResult);
 	// RAVU-zoom for Chroma upsampling where it can run, which the conversion shader follows.
 	void UpdateMpvChroma();
 	HRESULT MpvChromaPass();

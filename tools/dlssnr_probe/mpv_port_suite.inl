@@ -88,6 +88,20 @@ bool ReadPlaneRed(ID3D11Device* dev, ID3D11DeviceContext* ctx, const ::CMpvShade
 		return false;
 	}
 	ctx->CopyResource(stage, texture.pTexture);
+	if (desc.Format == DXGI_FORMAT_R16_FLOAT) { // the runner's own, where the harness's are RGBA16F
+		D3D11_MAPPED_SUBRESOURCE mr = {};
+		if (FAILED(ctx->Map(stage, 0, D3D11_MAP_READ, 0, &mr))) {
+			return false;
+		}
+		out.resize((size_t)texture.width * texture.height);
+		for (UINT y = 0; y < texture.height; y++) {
+			DirectX::PackedVector::XMConvertHalfToFloatStream(&out[(size_t)y * texture.width], sizeof(float),
+				reinterpret_cast<const DirectX::PackedVector::HALF*>((const BYTE*)mr.pData + (size_t)y * mr.RowPitch),
+				sizeof(DirectX::PackedVector::HALF), texture.width);
+		}
+		ctx->Unmap(stage, 0);
+		return true;
+	}
 	if (!ReadRgbaHalf(ctx, stage, texture.width, texture.height, rgba)) {
 		return false;
 	}

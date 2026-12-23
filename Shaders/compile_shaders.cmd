@@ -133,11 +133,12 @@ SET fxc_cs5=%fxcexe% /nologo /O2 /T cs_5_0
 %fxc_cs5% /Fo "%workdir%\cs_dlss_scene_cut.cso"         "d3d11\cs_dlss_scene_cut.hlsl" /DPASS=2
 %fxc_cs5% /Fo "%workdir%\cs_dlss_scene_sums.cso"        "d3d11\cs_dlss_scene_cut.hlsl" /DPASS=1
 
+SET fxc_ps5=%fxcexe% /nologo /O2 /T ps_5_0
 %fxc_ps4% /Fo "%workdir%\ps_mpv_luma.cso"                "d3d11\ps_mpv_prescale.hlsl" /DPASS=1
-%fxc_ps4% /Fo "%workdir%\ps_mpv_combine.cso"             "d3d11\ps_mpv_prescale.hlsl" /DPASS=2
+%fxc_ps5% /Fo "%workdir%\ps_mpv_combine.cso"             "d3d11\ps_mpv_prescale.hlsl" /DPASS=2
 %fxc_ps4% /Fo "%workdir%\ps_mpv_chroma_plane.cso"        "d3d11\ps_mpv_prescale.hlsl" /DPASS=3
-%fxc_ps4% /Fo "%workdir%\ps_mpv_combine_ar.cso"          "d3d11\ps_mpv_prescale.hlsl" /DPASS=4
-%fxc_ps4% /Fo "%workdir%\ps_mpv_chroma_ar.cso"           "d3d11\ps_mpv_prescale.hlsl" /DPASS=5
+%fxc_ps5% /Fo "%workdir%\ps_mpv_combine_ar.cso"          "d3d11\ps_mpv_prescale.hlsl" /DPASS=4
+%fxc_ps5% /Fo "%workdir%\ps_mpv_chroma_ar.cso"           "d3d11\ps_mpv_prescale.hlsl" /DPASS=5
 
 SET fxc_ps5=%fxcexe% /nologo /O2 /T ps_5_0
 REM Sharpening. PASS 2 is the unsharp mask held to what the neighbours cover;

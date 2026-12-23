@@ -112,9 +112,9 @@ bool EvalRpn(const std::vector<std::string>& tokens, const std::function<bool(co
 
 // CMpvShader::Texture
 
-HRESULT CMpvShader::Texture::CheckCreate(ID3D11Device* pDevice, UINT w, UINT h)
+HRESULT CMpvShader::Texture::CheckCreate(ID3D11Device* pDevice, UINT w, UINT h, DXGI_FORMAT fmt)
 {
-	if (pTexture && width == w && height == h) {
+	if (pTexture && width == w && height == h && format == fmt) {
 		return S_OK;
 	}
 	Release();
@@ -127,7 +127,7 @@ HRESULT CMpvShader::Texture::CheckCreate(ID3D11Device* pDevice, UINT w, UINT h)
 	desc.Height = h;
 	desc.MipLevels = 1;
 	desc.ArraySize = 1;
-	desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT; // what libplacebo gives the passes
+	desc.Format = fmt;
 	desc.SampleDesc.Count = 1;
 	desc.Usage = D3D11_USAGE_DEFAULT;
 	// Unordered access as well: which of the two a pass wants is not known here, and
@@ -149,6 +149,7 @@ HRESULT CMpvShader::Texture::CheckCreate(ID3D11Device* pDevice, UINT w, UINT h)
 	}
 	width = w;
 	height = h;
+	format = fmt;
 	return S_OK;
 }
 
@@ -160,6 +161,7 @@ void CMpvShader::Texture::Release()
 	pTexture.Release();
 	width = 0;
 	height = 0;
+	format = DXGI_FORMAT_UNKNOWN;
 }
 
 // CMpvShader
@@ -516,7 +518,7 @@ HRESULT CMpvShader::Process(ID3D11DeviceContext* pContext, ID3D11ShaderResourceV
 	if (!MakePlan(inW, inH, outW, outH, m_plan)) {
 		return S_FALSE;
 	}
-	HRESULT hr = out.CheckCreate(m_pDevice, m_plan.planeW, m_plan.planeH);
+	HRESULT hr = out.CheckCreate(m_pDevice, m_plan.planeW, m_plan.planeH, DXGI_FORMAT_R16_FLOAT);
 	if (FAILED(hr)) {
 		return hr;
 	}
