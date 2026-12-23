@@ -78,7 +78,7 @@ bool CDX11VideoProcessor::CleanDeepWanted(const FmtConvParams_t& params, const b
 	return params.CDepth == 8 && m_iTexFormat == TEXFMT_AUTOINT
 		&& (m_iDeblock != DEBLOCK_Off || m_bDeband)
 		&& (bShaders || (m_bChromaReplacedVP && !m_bVPRTXVideoHDR))
-		&& CleanFormatOk(params) && !(m_bInterlaced && m_bInterlacedSeen)
+		&& CleanFormatOk(params) && !InterlacedForReal()
 		&& CleaningAllowed(width, height);
 }
 
@@ -116,7 +116,7 @@ bool CDX11VideoProcessor::CleanVPWanted(const FmtConvParams_t& params) const
 	const bool bFilters = (m_iDeblock != DEBLOCK_Off || m_bDeband) && CleaningAllowed();
 	const bool bLogo = m_bHideLogo && LogoFormatOk(params);
 	return !m_bCleanFailed && (bFilters || bLogo) && CleanFormatOk(params)
-		&& !(m_bInterlaced && m_bInterlacedSeen) && CleanPlaneTargetsOk(params.VP11Format);
+		&& !InterlacedForReal() && CleanPlaneTargetsOk(params.VP11Format);
 }
 
 // The film playing, for the library's word on where a logo was found: as the filter read it
@@ -209,7 +209,7 @@ void CDX11VideoProcessor::UpdateClean()
 	if (!m_D3D11VP.IsReady()) {
 		m_bCleanVP = false;   // the shaders took the picture after all
 	}
-	const bool bPlanes = CleanFormatOk(m_srcParams) && !(m_bInterlaced && m_bInterlacedSeen);
+	const bool bPlanes = CleanFormatOk(m_srcParams) && !InterlacedForReal();
 	const bool bFilters = (m_iDeblock != DEBLOCK_Off || m_bDeband) && CleaningAllowed() && bPlanes;
 	const bool bLogo = m_bHideLogo && bPlanes && LogoFormatOk(m_srcParams);
 	m_bCleanActive = (bFilters || bLogo)
@@ -231,23 +231,23 @@ void CDX11VideoProcessor::UpdateClean()
 	UpdateCleanStatus();
 }
 
+// Why nothing works on this film's planes, for the statistics.
+const wchar_t* CDX11VideoProcessor::PlanesWhyNot() const
+{
+	return m_srcParams.CSType != CS_YUV ? L"not on RGB"
+		: !m_srcParams.pDX11Planes || m_srcParams.pDX11Planes->FmtPlane2 == DXGI_FORMAT_UNKNOWN ? L"not in packed formats"
+		: InterlacedForReal() ? L"not on interlaced pictures"
+		: m_bCleanFailed ? L"the processor's planes take no render target here"
+		: L"not applied";
+}
+
 void CDX11VideoProcessor::UpdateCleanStatus()
 {
 	m_strLogoWhyNot.clear();
 	if (m_bHideLogo && !m_bLogoActive) {
-		const wchar_t* why = L"not applied";
-		if (m_srcParams.CSType != CS_YUV) {
-			why = L"not on RGB";
-		} else if (!m_srcParams.pDX11Planes || m_srcParams.pDX11Planes->FmtPlane2 == DXGI_FORMAT_UNKNOWN) {
-			why = L"not in packed formats";
-		} else if (m_srcParams.pDX11Planes->FmtPlane3 != DXGI_FORMAT_UNKNOWN) {
-			why = L"not in three-plane formats";
-		} else if (m_bInterlaced && m_bInterlacedSeen) {
-			why = L"not on interlaced pictures";
-		} else if (m_bCleanFailed) {
-			why = L"the processor's planes take no render target here";
-		}
-		m_strLogoWhyNot = why;
+		// Two planes, which the analysis reads back.
+		m_strLogoWhyNot = m_srcParams.CSType == CS_YUV && m_srcParams.pDX11Planes && m_srcParams.pDX11Planes->FmtPlane3 != DXGI_FORMAT_UNKNOWN
+			? L"not in three-plane formats" : PlanesWhyNot();
 	}
 	if (m_iDeblock == DEBLOCK_Off && !m_bDeband) {
 		m_strCleanStatus.clear();
@@ -266,19 +266,7 @@ void CDX11VideoProcessor::UpdateCleanStatus()
 		m_strCleanStatus = what + (m_bCleanVP ? L", back into the processor's planes" : L", on the planes");
 		return;
 	}
-	const wchar_t* why = L"not applied";
-	if (!CleaningAllowed()) {
-		why = L"left to RTX Video Super Resolution";
-	} else if (m_srcParams.CSType != CS_YUV) {
-		why = L"not on RGB";
-	} else if (!m_srcParams.pDX11Planes || m_srcParams.pDX11Planes->FmtPlane2 == DXGI_FORMAT_UNKNOWN) {
-		why = L"not in packed formats";
-	} else if (m_bInterlaced && m_bInterlacedSeen) {
-		why = L"not on interlaced pictures";
-	} else if (m_bCleanFailed) {
-		why = L"the processor's planes take no render target here";
-	}
-	m_strCleanStatus = what + L": " + why;
+	m_strCleanStatus = what + L": " + (CleaningAllowed() ? PlanesWhyNot() : L"left to RTX Video Super Resolution");
 }
 
 // What the measure of the codec's grid says of the film, for the statistics.

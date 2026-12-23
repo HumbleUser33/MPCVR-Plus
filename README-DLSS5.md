@@ -3260,8 +3260,8 @@ each after it (`--tfggen`, the film at 1080p, three pictures a pair):
 | 1080p, SDR | 0.84 and 0.53 ms | 0.33 and 0.24 ms |
 | 1080p, HDR | 1.55 and 1.15 ms | 0.46 and 0.28 ms |
 
-At 2160p the pair's passes and a picture's take 2.8 ms where they took 4.5, and a picture after the
-first 1.7 where it took 2.0 (`--tcadencemade`). The pictures are the same, or 0.03 to 0.05 dB nearer
+At 2160p the pair's passes and a picture's take 2.9 ms where they took 4.5, and a picture after the
+first 1.8 where it took 2.0 (`--tcadencemade`). The pictures are the same, or 0.03 to 0.05 dB nearer
 the film's own: an HDR picture is turned to the SDR view its matching works on once, and not at each
 of ten samples a pixel; the grain's floor is measured on points its cells share; what looked for
 marks that were never there is gone; its vectors come one a cell, which is all it made of them, 31 MB

@@ -303,6 +303,9 @@ private:
 	std::wstring m_strCleanStatus; // for the statistics
 	bool DeblocksOnGrid() const { return m_iDeblock == DEBLOCK_Grid || m_iDeblock == DEBLOCK_Net; }
 	std::wstring GridText();
+	const wchar_t* PlanesWhyNot() const;
+	// A picture really interlaced has come, on a media type that only says they may be.
+	bool InterlacedForReal() const { return m_bInterlaced && m_bInterlacedSeen; }
 	CComPtr<ID3D11ComputeShader> m_pCSDeblock[2][2];   // [PP7, SPP][one channel, two (Cb and Cr together)]
 	CGridDeblock m_GridDeblock;    // the codec's grid measured, and the filter on it
 	CNetDeblock m_NetDeblock;      // the network, which is told where that grid runs

@@ -2496,7 +2496,7 @@ BOOL CDX11VideoProcessor::InitMediaType(const CMediaType* pmt)
 	// applies to this picture" and not "the processor was not going to take it".
 	// Whether its pass compiles is known only once the processor is set up.
 	m_bChromaPassFailed = false;
-	m_bChromaReplacedVP = !disableD3D11VP && ChromaToShaders(FmtParams, m_bInterlaced && m_bInterlacedSeen);
+	m_bChromaReplacedVP = !disableD3D11VP && ChromaToShaders(FmtParams, InterlacedForReal());
 	// The artifact removal for a processor keeping its own chroma: the planes are cleaned
 	// out of the decoder's texture and written back into the processor's own, which is
 	// then no longer read in place (DX11VideoProcessorClean.cpp).
@@ -5280,7 +5280,7 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 
 	if (config.bVPReplaceChroma != m_bVPReplaceChroma) {
 		m_bVPReplaceChroma = config.bVPReplaceChroma;
-		if (!(m_bInterlaced && m_bInterlacedSeen) && m_srcParams.VP11Format != DXGI_FORMAT_UNKNOWN
+		if (!InterlacedForReal() && m_srcParams.VP11Format != DXGI_FORMAT_UNKNOWN
 				&& (m_srcParams.Subsampling == 420 || m_srcParams.Subsampling == 422)) {
 			changeVP = true;   // only InitMediaType chooses which processor takes the picture
 		}
