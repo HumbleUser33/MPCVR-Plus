@@ -38,6 +38,9 @@
 //                                     Catmull-Rom, sharpening off; also scored against the file's
 //                                     own picture before it was reduced (a 4K frame for a 1080p one)
 //   playback_test.exe --chroma <png> --interlaced   the media type says interlaced, to see
+//   playback_test.exe --chroma <png> --size 1280x720 --parity <folder> [--filter <.ax>]   every choice that
+//                                     shows on a still picture, off the desktop, for parity_compare.py to set
+//                                     two builds side by side (parity_suite.inl)
 //   playback_test.exe --toggle          settings changed in full playback, as the player does
 //   playback_test.exe --delay N [--delayto M]   the Video delay setting, and moved while it plays;
 //                                     with MPCVR_PACING_TRACE set, pacing_report.py says where the pictures went
@@ -292,6 +295,7 @@ static bool g_bPageApply = false;      // --apply: press Apply before closing it
 // to take it; elsewhere RGB32 keeps the film exact.
 static bool NV12Source() { return g_bScalers || g_bToggle; }
 static bool g_bChroma10 = false;       // --chroma10: 10 bits, P010 against Y410
+static bool g_bPq = false;             // --parity: the ten bits said to be PQ in BT.2020
 static bool g_bInterlaced = false;     // --interlaced: the media type says so, to see who converts
 static std::vector<BYTE> g_refPicture; // BGRA, top-down, the picture --chroma plays
 // --upscale: the picture shown at this many times its size; and the file's picture before
@@ -344,6 +348,11 @@ public:
 			ex.VideoLighting          = DXVA2_VideoLighting_dim;
 			ex.VideoPrimaries         = DXVA2_VideoPrimaries_BT709;
 			ex.VideoTransferFunction  = DXVA2_VideoTransFunc_709;
+			if (g_bPq) {
+				ex.VideoTransferMatrix   = 9;    // BT.2020 non constant luminance, ST 2084, BT.2020: what LAV Filters says
+				ex.VideoTransferFunction = 15;
+				ex.VideoPrimaries        = 9;
+			}
 			vih2->dwControlFlags = ex.value;
 			if (g_bInterlaced) {
 				// Only the flag matters here: it decides which processor takes the picture.
@@ -3221,6 +3230,8 @@ static Result RunConfig(HMODULE hFilter, HWND hwnd, const Config& config, SIZE s
 	return result;
 }
 
+#include "parity_suite.inl"
+
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
 	return DefWindowProcW(hwnd, msg, wParam, lParam);
@@ -4007,6 +4018,7 @@ int wmain(int argc, wchar_t* argv[])
 	int pageSeconds = 0;
 	std::vector<int> clickControls; // --click N, repeatable: boxes to tick once the page is up
 	const wchar_t* chromaFile = nullptr; // --chroma <file>: the picture to measure on
+	const wchar_t* parityFolder = nullptr; // --parity <folder>: parity_suite.inl, with --chroma's picture
 	const wchar_t* filterFile = nullptr; // --filter <path>: another build of the x64 filter, to compare with
 	SIZE source = { 800, 450 };
 	SIZE window = { 1280, 720 };
@@ -4045,6 +4057,8 @@ int wmain(int argc, wchar_t* argv[])
 			g_typeNits = _wtoi(argv[i + 1]);
 		} else if (!wcscmp(argv[i], L"--click")) {
 			clickControls.push_back(_wtoi(argv[i + 1]));
+		} else if (!wcscmp(argv[i], L"--parity")) {
+			parityFolder = argv[i + 1];
 		} else if (!wcscmp(argv[i], L"--filter")) {
 			filterFile = argv[i + 1];
 		} else if (!wcscmp(argv[i], L"--file")) {
@@ -4260,6 +4274,9 @@ int wmain(int argc, wchar_t* argv[])
 	wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
 	wc.lpszClassName = L"RenderAheadTest";
 	RegisterClassW(&wc);
+	if (parityFolder) {
+		return RunParity(hFilter, parityFolder, only);
+	}
 	RECT rc = { 0, 0, window.cx, window.cy };
 	AdjustWindowRect(&rc, WS_OVERLAPPEDWINDOW, FALSE);
 	HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"MPC Video Renderer -- render ahead test",

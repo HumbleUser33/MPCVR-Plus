@@ -4689,6 +4689,8 @@ dlssnr_harness.exe --tfggen --fggens echo,riferender   RIFE as the filter runs i
 python rife_convert.py <vs-mlrt's rife_v4.26.onnx> rife_v4.26_fp16_flow.onnx --fp16 --flow   the filter's RIFE model
 python tools\rife_folder.py       _bin\RIFE, the RIFE zip's folder: ONNX Runtime, DirectML, the C++ runtime, the model, the licences
 playback_test.exe --filter <ax>   any of the above with another build of the x64 filter
+playback_test.exe --chroma <png> --size 1280x720 --parity <folder> [--filter <ax>]   every choice that shows on a still picture, 117 of them, in a window off the desktop;
+                                 python parity_compare.py <one folder> <the other's>: two builds set side by side, picture by picture
 ```
 
 ---
