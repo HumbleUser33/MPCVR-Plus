@@ -20,6 +20,7 @@
 #pragma once
 
 #include "SubPicImpl.h"
+#include <atomic>
 #include <deque>
 #include <d3d11_1.h>
 
@@ -32,6 +33,9 @@ struct MemPic_t {
 	std::unique_ptr<uint32_t[]> data;
 	UINT w = 0;
 	UINT h = 0;
+	// What it holds, by a number no other content ever had: another each time it is written.
+	uint64_t serial = 0;
+	void Written() { static std::atomic<uint64_t> last = 0; serial = ++last; }
 };
 
 class CDX11SubPic : public CSubPicImpl
@@ -66,6 +70,8 @@ class CDX11SubPicAllocator : public CSubPicAllocatorImpl, public CCritSec
 
 	CComPtr<ID3D11Texture2D> m_pOutputTexture;
 	CComPtr<ID3D11ShaderResourceView> m_pOutputShaderResource;
+	uint64_t m_uploadedSerial = 0;   // the picture that texture holds, and how much of it
+	CRect m_uploadedRect;
 	CComPtr<ID3D11BlendState> m_pAlphaBlendState;
 	CComPtr<ID3D11Buffer> m_pVertexBuffer;
 	CComPtr<ID3D11SamplerState> m_pSamplerPoint;

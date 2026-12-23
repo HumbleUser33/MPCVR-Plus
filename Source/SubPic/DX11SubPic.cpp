@@ -211,6 +211,7 @@ STDMETHODIMP CDX11SubPic::CopyTo(ISubPic* pSubPic)
 		src += m_MemPic.w;
 		dst += pDstMemPic->w;
 	}
+	pDstMemPic->Written();
 
 	return S_OK;
 }
@@ -237,6 +238,7 @@ STDMETHODIMP CDX11SubPic::ClearDirtyRect()
 		fill_u32(ptr, m_bInvAlpha ? 0x00000000 : 0xFF000000, dirtyW);
 		ptr += m_MemPic.w;
 	}
+	m_MemPic.Written();
 
 	m_rcDirty.SetRectEmpty();
 
@@ -262,6 +264,8 @@ STDMETHODIMP CDX11SubPic::Lock(SubPicDesc& spd)
 
 STDMETHODIMP CDX11SubPic::Unlock(RECT* pDirtyRect)
 {
+	m_MemPic.Written();
+
 	if (pDirtyRect) {
 		m_rcDirty.IntersectRect(pDirtyRect, CRect(0, 0, m_size.cx, m_size.cy));
 	} else {
@@ -326,6 +330,7 @@ void CDX11SubPicAllocator::ClearCache()
 
 	m_pOutputShaderResource.Release();
 	m_pOutputTexture.Release();
+	m_uploadedSerial = 0;
 }
 
 // ISubPicAllocator
@@ -504,7 +509,15 @@ HRESULT CDX11SubPicAllocator::Render(const MemPic_t& memPic, const CRect& dirtyR
 	m_pOutputTexture->GetDesc(&texDesc);
 
 	uint32_t* src = memPic.data.get() + memPic.w * copyRect.top + copyRect.left;
-	if (texDesc.Usage == D3D11_USAGE_DYNAMIC) {
+	// A subtitle that stays on the screen is drawn with every picture, and every refresh with the
+	// frame generation: up to 33 MB each time at 2160p, for what the texture already holds.
+	const bool bUploaded = memPic.serial && memPic.serial == m_uploadedSerial && copyRect == m_uploadedRect;
+	m_uploadedSerial = memPic.serial;
+	m_uploadedRect = copyRect;
+	if (bUploaded) {
+		// nothing to send
+	}
+	else if (texDesc.Usage == D3D11_USAGE_DYNAMIC) {
 		// workaround for an Intel driver bug where frequent UpdateSubresource calls caused high memory consumption
 		D3D11_MAPPED_SUBRESOURCE mr;
 		hr = pDeviceContext->Map(m_pOutputTexture, 0, D3D11_MAP_WRITE_DISCARD, 0, &mr);
@@ -518,6 +531,9 @@ HRESULT CDX11SubPicAllocator::Render(const MemPic_t& memPic, const CRect& dirtyR
 				dst += mr.RowPitch;
 			}
 			pDeviceContext->Unmap(m_pOutputTexture, 0);
+		}
+		else {
+			m_uploadedSerial = 0;
 		}
 	}
 	else {
