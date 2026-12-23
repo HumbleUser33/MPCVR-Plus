@@ -68,6 +68,9 @@ public:
 
 	// The analysis cells, as OwnSynth::SetAnalysisScale: 1 pixel, 2 (EchoStorm's default) or
 	// 4; taken at the next Ensure.
+	// Its cells, a size of vectors Make takes as well as the pictures'.
+	uint32_t CellsWide() const { return m_aw; }
+	uint32_t CellsHigh() const { return m_ah; }
 	void SetAnalysisScale(uint32_t scale) { m_wantScale = scale <= 1 ? 1 : scale >= 4 ? 4 : 2; }
 	uint32_t AnalysisScale() const { return m_scale; }
 

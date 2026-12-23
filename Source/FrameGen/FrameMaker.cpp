@@ -611,8 +611,8 @@ bool CFrameMaker::MeasurePair(ID3D11DeviceContext* pContext, const UINT encoding
 		m_PairFlow.Measure(pContext, Last(), work);
 		CMotionStage::Output o;
 		o.kind = bCleaned ? CMotionStage::Kind::Cleaned : CMotionStage::Kind::Raw;
-		o.width = Width();
-		o.height = Height();
+		o.width = MotionWidth();
+		o.height = MotionHeight();
 		o.bShared = false;
 		if (m_PairFlow.Vectors(pContext, 0, o) && m_PairFlow.HaveMotion()) {
 			m_pairMotion = Motion::OpticalFlow;

@@ -168,6 +168,10 @@ public:
 	const CRect& Rect() const { return m_rect; }
 	UINT Width() const { return (UINT)m_rect.Width(); }
 	UINT Height() const { return (UINT)m_rect.Height(); }
+	// The size EchoFG wants its vectors at: a vector a cell, which is all it makes of a field at
+	// the pictures' size. Edge Aegis checks them a pixel at a time and wants that size (Merged).
+	UINT MotionWidth() const { return m_source == Source::Merged || !m_Synth.CellsWide() ? Width() : m_Synth.CellsWide(); }
+	UINT MotionHeight() const { return m_source == Source::Merged || !m_Synth.CellsHigh() ? Height() : m_Synth.CellsHigh(); }
 
 	// What making takes, made while the film plays: creating it takes longer than the refresh
 	// a made picture is for. False when this device cannot (feature level 11_0, memory), and
@@ -179,7 +183,8 @@ public:
 	std::wstring Status() const;
 
 	// The picture at t between Before (0) and Last (1) into Made(index). pMotion: the motion
-	// from Last to Before at the pictures' size (RG16F, pixels, current -> previous) when the
+	// from Last to Before at the pictures' size or at MotionWidth x MotionHeight (RG16F, in
+	// its own pixels, current -> previous) when the
 	// caller has it; null, it is measured here on the pair, once. encoding: 0 SDR, 2 PQ.
 	// bTime: the GPU time of it measured, when no measurement is waiting to be read.
 	// With Source::Merged, pMotion is the camera field and pRaw the raw one, made one here once

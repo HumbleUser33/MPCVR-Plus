@@ -221,8 +221,8 @@ bool CDX11VideoProcessor::CadenceMake(const float t, const int index, const bool
 		const bool bMerged = source == CFrameMaker::Source::Merged;
 		CMotionStage::Output o;
 		o.kind = (bMerged || source == CFrameMaker::Source::Cleaned) ? CMotionStage::Kind::Cleaned : CMotionStage::Kind::Raw;
-		o.width = m_FrameMaker.Width();
-		o.height = m_FrameMaker.Height();
+		o.width = m_FrameMaker.MotionWidth();
+		o.height = m_FrameMaker.MotionHeight();
 		o.bShared = false;
 		o.place = CMotionStage::Place::Of(m_MotionStage.Width(), m_MotionStage.Height(), m_videoRect, m_FrameMaker.Rect(),
 			o.width, o.height, m_motionRotation, m_bMotionFlip);
