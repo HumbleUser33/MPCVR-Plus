@@ -29,6 +29,7 @@
 #include "DX11Helper.h"
 #include "D3D11VP.h"
 #include "DX11LogoHider.h"
+#include "GpuDone.h"
 #include "D3DUtil/D3D11Font.h"
 #include "OsdPlus/Overlay.h"
 #include "D3DUtil/D3D11Geometry.h"
@@ -465,7 +466,7 @@ private:
 	bool m_bDlssRenderAhead = true;     // user setting
 	CRenderAhead m_RenderAhead;
 	CPreciseSleep m_PreciseSleep;
-	CComPtr<ID3D11Query> m_pPictureDoneQuery;
+	CGpuDone m_PictureDone;                    // with what is to be presented next
 	// What DXGI says of the pictures handed to it: how many are still waiting for a
 	// refresh, and when the one just presented is due on the screen. The Sync offset
 	// is taken when Present returns, which is neither.
@@ -624,7 +625,7 @@ private:
 	bool m_bCadenceMeasured = false;           // the scene cut detector measured the last picture
 	uint64_t m_cadenceId = 0;                  // the last picture measured
 	long long m_cadenceMadeRt = 0;             // the last made picture's time, for its line in the trace
-	CComPtr<ID3D11Query> m_pCadenceDrawnQuery; // whether the GPU is done with the drawn picture, then with the made one
+	CGpuDone m_CadenceDone;                    // with the drawn picture, then with the made one
 	bool m_bCadenceMadeQueued = false;         // the last picture had one made, shown or not: its GPU time is not a drawn picture's
 	void CadenceReadTiming();
 	// The picture at t between the last two into the made picture index: on the motion stage's

@@ -159,28 +159,15 @@ void CDX11VideoProcessor::WaitForScheduledPresent(const CPresentSchedule::Plan& 
 	const double maxWaitMs = 250.0;
 
 	uint64_t tickDone = 0;
-	bool bQuery = m_pPictureDoneQuery != nullptr;
-	const auto PollDone = [&]() {
-		if (bQuery && !tickDone) {
-			BOOL bDone = FALSE;
-			const HRESULT hr = m_pDeviceContext->GetData(m_pPictureDoneQuery, &bDone, sizeof(bDone), D3D11_ASYNC_GETDATA_DONOTFLUSH);
-			if (hr == S_OK) {
-				tickDone = GetPreciseTick();
-			} else if (FAILED(hr)) {
-				bQuery = false;
-			}
-		}
-	};
-
 	for (;;) {
-		PollDone();
+		tickDone = m_PictureDone.Done(m_pDeviceContext);
 		const uint64_t tickNow = GetPreciseTick();
 		const double remainingMs = (double)(plan.tickCall - (long long)tickNow) / ticksPerMs;
 		if (remainingMs <= 0 || m_pFilter->m_filterState != State_Running || (double)(tickNow - tickStart) / ticksPerMs >= maxWaitMs) {
 			break;
 		}
-		// Every millisecond while the GPU works, then in steps of at most 10 ms.
-		m_PreciseSleep.Sleep(std::min(remainingMs, tickDone ? 10.0 : 1.0));
+		// Woken as the GPU is done, which is timed, and every 10 ms at most.
+		m_PictureDone.Sleep(m_PreciseSleep, std::min(remainingMs, 10.0));
 	}
 
 	// Not done at its present time. A frame of the frame generation is put in the back buffer
@@ -285,14 +272,7 @@ int CDX11VideoProcessor::GetRenderAhead()
 // thread has moved on.
 void CDX11VideoProcessor::MarkPictureSubmitted()
 {
-	if (!m_pPictureDoneQuery) {
-		const D3D11_QUERY_DESC desc = { D3D11_QUERY_EVENT, 0 };
-		m_pDevice->CreateQuery(&desc, &m_pPictureDoneQuery);
-	}
-	if (m_pPictureDoneQuery) {
-		m_pDeviceContext->End(m_pPictureDoneQuery);
-		m_pDeviceContext->Flush(); // GetData below does not flush
-	}
+	m_PictureDone.Mark(m_pDevice, m_pDeviceContext);
 }
 
 // Render ahead, second half: hold the picture until the moment SyncFrameToStreamTime
@@ -314,21 +294,8 @@ void CDX11VideoProcessor::HoldUntilPresentTime(const REFERENCE_TIME frameStartTi
 	const double maxHoldMs = 102.0;
 
 	uint64_t tickDone = 0;
-	bool bQuery = m_pPictureDoneQuery != nullptr;
-	const auto PollDone = [&]() {
-		if (bQuery && !tickDone) {
-			BOOL bDone = FALSE;
-			const HRESULT hr = m_pDeviceContext->GetData(m_pPictureDoneQuery, &bDone, sizeof(bDone), D3D11_ASYNC_GETDATA_DONOTFLUSH);
-			if (hr == S_OK) {
-				tickDone = GetPreciseTick();
-			} else if (FAILED(hr)) {
-				bQuery = false;
-			}
-		}
-	};
-
 	for (;;) {
-		PollDone();
+		tickDone = m_PictureDone.Done(m_pDeviceContext);
 		if (m_pFilter->m_filterState != State_Running || FAILED(m_pFilter->StreamTime(m_streamTime))) {
 			break;
 		}
@@ -336,10 +303,10 @@ void CDX11VideoProcessor::HoldUntilPresentTime(const REFERENCE_TIME frameStartTi
 		if (rtRemaining <= 0 || (GetPreciseTick() - tickStart) / ticksPerMs >= maxHoldMs) {
 			break;
 		}
-		// Every millisecond while the GPU works, then in steps of at most 10 ms,
-		// reading the clock again after each: the reference clock need not run at
-		// the pace of the performance counter.
-		m_PreciseSleep.Sleep(std::min(rtRemaining / 10000.0, tickDone ? 10.0 : 1.0));
+		// Woken as the GPU is done, and in steps of at most 10 ms, reading the clock
+		// again after each: the reference clock need not run at the pace of the
+		// performance counter.
+		m_PictureDone.Sleep(m_PreciseSleep, std::min(rtRemaining / 10000.0, 10.0));
 	}
 
 	if (!tickDone) {

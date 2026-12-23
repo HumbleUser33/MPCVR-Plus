@@ -104,24 +104,41 @@ CPreciseSleep::~CPreciseSleep()
 	}
 }
 
+// The timer set to go off in so long; false where Windows has none so fine.
+bool CPreciseSleep::Set(double ms)
+{
+	if (!m_bTried) {
+		m_bTried = true;
+		m_hTimer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+	}
+	LARGE_INTEGER due;
+	due.QuadPart = -std::max<LONGLONG>(1, (LONGLONG)(ms * 10000.0)); // relative, in 100 ns
+	return m_hTimer && SetWaitableTimer(m_hTimer, &due, 0, nullptr, nullptr, FALSE);
+}
+
 void CPreciseSleep::Sleep(double ms)
 {
 	if (ms <= 0) {
 		return;
 	}
-	if (!m_bTried) {
-		m_bTried = true;
-		m_hTimer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+	if (Set(ms)) {
+		WaitForSingleObject(m_hTimer, INFINITE);
+	} else {
+		::Sleep((DWORD)std::max(1.0, ms + 0.5));
 	}
-	if (m_hTimer) {
-		LARGE_INTEGER due;
-		due.QuadPart = -std::max<LONGLONG>(1, (LONGLONG)(ms * 10000.0)); // relative, in 100 ns
-		if (SetWaitableTimer(m_hTimer, &due, 0, nullptr, nullptr, FALSE)) {
-			WaitForSingleObject(m_hTimer, INFINITE);
-			return;
-		}
+}
+
+void CPreciseSleep::SleepOr(double ms, HANDLE hEvent)
+{
+	if (ms <= 0) {
+		return;
 	}
-	::Sleep((DWORD)std::max(1.0, ms + 0.5));
+	if (Set(ms)) {
+		const HANDLE handles[2] = { hEvent, m_hTimer };
+		WaitForMultipleObjects(2, handles, FALSE, INFINITE);
+	} else {
+		WaitForSingleObject(hEvent, (DWORD)std::max(1.0, ms + 0.5));
+	}
 }
 
 // CPresentSchedule

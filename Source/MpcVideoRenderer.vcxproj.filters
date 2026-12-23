@@ -257,6 +257,9 @@
     <ClInclude Include="Clean\CleanParams.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="GpuDone.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="DX11LogoHider.h">
       <Filter>Header Files</Filter>
     </ClInclude>

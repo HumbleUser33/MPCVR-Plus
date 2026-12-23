@@ -110,8 +110,12 @@ public:
 	CPreciseSleep& operator=(const CPreciseSleep&) = delete;
 
 	void Sleep(double ms);
+	// Until then, or until the event is raised.
+	void SleepOr(double ms, HANDLE hEvent);
 
 private:
+	bool Set(double ms);
+
 	HANDLE m_hTimer = nullptr;
 	bool m_bTried = false;
 };

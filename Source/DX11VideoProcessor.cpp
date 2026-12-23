@@ -868,7 +868,7 @@ void CDX11VideoProcessor::ReleaseDevice()
 	m_bDlaaAfterActive = false;
 	m_DlssStageTimes.Release();
 	m_pVPTimingProbe.Release();
-	m_pPictureDoneQuery.Release();
+	m_PictureDone.Release();
 	CadenceRelease();
 	ReleaseVPScale();
 	m_D3D11VPScale.ReleaseVideoDevice();
@@ -4064,6 +4064,7 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 	// is off -- a picture a DLSS pass or a prescaler worked on is still held for its
 	// time on the reference clock, as before.
 	const bool bHold = !plan.bValid && bTimed && RenderAheadActive();
+	const CPresentPriority raised;   // from here to the Present, and to the end of this function
 	m_tickPictureDone = 0;
 	if (bHold || plan.bValid) {
 		MarkPictureSubmitted();

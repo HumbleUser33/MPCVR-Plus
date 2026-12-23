@@ -178,7 +178,7 @@ void CDX11VideoProcessor::CadenceRelease()
 	m_TexCadenceKeep.Release();
 	m_TexFgDraw.Release();
 	m_TexFgHeld.Release();
-	m_pCadenceDrawnQuery.Release();
+	m_CadenceDone.Release();
 	for (auto& t : m_TexCadenceDump) {
 		t.Release();
 	}
@@ -528,6 +528,7 @@ bool CDX11VideoProcessor::FgPresent(const CPresentSchedule::Plan& f, CComPtr<ID3
 	const double ticksPerMs = GetPreciseTicksPerSecond() / 1000.0;
 	m_tickPictureDone = 0;
 	MarkPictureSubmitted();
+	const CPresentPriority raised;
 	// Render ahead learns from the pictures Choose plans, not from these: a frame is not a
 	// picture's time from its sample.
 	WaitForScheduledPresent(f, false);
@@ -732,26 +733,9 @@ bool CDX11VideoProcessor::FgPresentFrames(const int n, CComPtr<ID3D11Texture2D>&
 	int cut = 0;
 	long long tickGpuDone = 0;   // when the GPU was seen done with this picture; 0, not by then
 	if (tickFirstMade) {
-		if (!m_pCadenceDrawnQuery) {
-			const D3D11_QUERY_DESC qd = { D3D11_QUERY_EVENT, 0 };
-			m_pDevice->CreateQuery(&qd, &m_pCadenceDrawnQuery);
-		}
-		if (m_pCadenceDrawnQuery) {
-			m_pDeviceContext->End(m_pCadenceDrawnQuery);
-			m_pDeviceContext->Flush();
-			for (;;) {
-				BOOL bDone = FALSE;
-				const HRESULT hrDone = m_pDeviceContext->GetData(m_pCadenceDrawnQuery, &bDone, sizeof(bDone), D3D11_ASYNC_GETDATA_DONOTFLUSH);
-				const long long tickNow = (long long)GetPreciseTick();
-				if (hrDone == S_OK && bDone) {
-					tickGpuDone = tickNow;
-				}
-				if ((hrDone == S_OK && bDone) || FAILED(hrDone) || tickNow >= tickFirstMade || m_pFilter->m_filterState != State_Running) {
-					break;
-				}
-				m_PreciseSleep.Sleep(std::min(1.0, (double)(tickFirstMade - tickNow) / ticksPerMs));
-			}
-		}
+		m_CadenceDone.Mark(m_pDevice, m_pDeviceContext);
+		tickGpuDone = (long long)m_CadenceDone.WaitUntil(m_pDeviceContext, m_PreciseSleep, tickFirstMade,
+			[this] { return m_pFilter->m_filterState == State_Running; });
 		cut = CadenceReadCut(nullptr);
 	}
 
@@ -806,6 +790,11 @@ bool CDX11VideoProcessor::FgPresentFrames(const int n, CComPtr<ID3D11Texture2D>&
 		if (!(f.t > 0.0f && f.t < 1.0f)) {
 			return 0;
 		}
+		// Not told when the first frame was due, on a picture the GPU was late with: asked again
+		// for each, or the ones after it, in time by then, are made between two shots.
+		if (cut < 0) {
+			cut = CadenceReadCut(nullptr);
+		}
 		// What comes short is counted once the generator has settled: its first pictures, while
 		// its model loads and the film finds its pace, are not what it costs.
 		const bool bCounted = m_fgWarm >= kFgWarm && !m_FrameMaker.VfgLoading();
@@ -818,7 +807,7 @@ bool CDX11VideoProcessor::FgPresentFrames(const int n, CComPtr<ID3D11Texture2D>&
 		// place, a millisecond at a time. Not the frame held back, which the render thread would wait
 		// for before it draws the next picture: EchoFG's at once, and RIFE's in its place if it is done
 		// when the next picture's Render puts it in the back buffer (FgHeldByRife).
-		if (i < (int)std::size(rifeOf) && rifeOf[i] >= 0 && made < CFrameMaker::kMaxMade) {
+		if (i < (int)std::size(rifeOf) && rifeOf[i] >= 0 && cut != 1 && made < CFrameMaker::kMaxMade) {
 			const bool bHeld = i == n - 1;
 			const long long tickLatest = m_PresentSchedule.ReadyBy(f) - (long long)(madeMs * ticksPerMs);
 			for (;;) {
@@ -976,28 +965,11 @@ bool CDX11VideoProcessor::CadencePresentMade(const CPresentSchedule::Plan& plan,
 	bool bEchoFG = !bVfg;   // EchoFG makes it
 	{
 		const long long tickLatest = m_PresentSchedule.ReadyBy(made) - waitTicks;
-		// A query of its own: the one WaitForScheduledPresent polls, ended once more here,
-		// never said done in time on a 4K film where this one says so after 15 to 19 ms.
-		if (!m_pCadenceDrawnQuery) {
-			const D3D11_QUERY_DESC qd = { D3D11_QUERY_EVENT, 0 };
-			m_pDevice->CreateQuery(&qd, &m_pCadenceDrawnQuery);
-		}
-		bool bDone = !m_pCadenceDrawnQuery;   // no query: by the estimate alone
-		if (m_pCadenceDrawnQuery) {
-			m_pDeviceContext->End(m_pCadenceDrawnQuery);
-			m_pDeviceContext->Flush();
-		}
-		while (!bDone) {
-			BOOL bQueryDone = FALSE;
-			const HRESULT hrDone = m_pDeviceContext->GetData(m_pCadenceDrawnQuery, &bQueryDone, sizeof(bQueryDone), D3D11_ASYNC_GETDATA_DONOTFLUSH);
-			bDone = (hrDone == S_OK && bQueryDone) || FAILED(hrDone);
-			const long long tickNow = (long long)GetPreciseTick();
-			if (bDone || tickNow >= tickLatest || m_pFilter->m_filterState != State_Running) {
-				break;
-			}
-			m_PreciseSleep.Sleep(std::min(1.0, (double)(tickLatest - tickNow) / ticksPerMs));
-		}
-		if (!bDone || (long long)GetPreciseTick() > tickLatest) {
+		m_CadenceDone.Mark(m_pDevice, m_pDeviceContext);
+		m_CadenceDone.WaitUntil(m_pDeviceContext, m_PreciseSleep, tickLatest,
+			[this] { return m_pFilter->m_filterState == State_Running; });
+		// Nothing that can say so: by the estimate alone.
+		if (m_CadenceDone.Pending() || (long long)GetPreciseTick() > tickLatest) {
 			m_cadenceMadeFailed++;   // this picture took the GPU too long: a plain slip
 			if (m_PacingTrace.Enabled()) {
 				m_PacingTrace.Note(std::format(L"cadence slips: no interpolated frame, the picture after it drawn too late for {}",
@@ -1076,32 +1048,17 @@ bool CDX11VideoProcessor::CadencePresentMade(const CPresentSchedule::Plan& plan,
 	UNREFERENCED_PARAMETER(bMeasure);
 	m_tickPictureDone = 0;
 	MarkPictureSubmitted();
-	if (m_pCadenceDrawnQuery) {
-		m_pDeviceContext->End(m_pCadenceDrawnQuery);
-		m_pDeviceContext->Flush();
-	}
+	const CPresentPriority raised;
 	CPresentSchedule::Plan forWait = made;
 	forWait.tickDue = plan.tickDue;
 	WaitForScheduledPresent(forWait, false);
 	uint64_t tickDone = m_tickPictureDone;
-	if (!tickDone && m_pCadenceDrawnQuery) {
+	if (!tickDone) {
 		// Not done when its Present was due: still in time if done before the refresh (the one
 		// before it in a window, which the desktop composes), by the schedule's own guard, and
 		// presented at once then.
-		const long long tickLast = m_PresentSchedule.ReadyBy(made);
-		for (;;) {
-			BOOL bQueryDone = FALSE;
-			const HRESULT hrDone = m_pDeviceContext->GetData(m_pCadenceDrawnQuery, &bQueryDone, sizeof(bQueryDone), D3D11_ASYNC_GETDATA_DONOTFLUSH);
-			const long long tickNow = (long long)GetPreciseTick();
-			if (hrDone == S_OK && bQueryDone) {
-				tickDone = (uint64_t)tickNow;
-				break;
-			}
-			if (FAILED(hrDone) || tickNow >= tickLast || m_pFilter->m_filterState != State_Running) {
-				break;
-			}
-			m_PreciseSleep.Sleep(std::min(1.0, (double)(tickLast - tickNow) / ticksPerMs));
-		}
+		tickDone = m_PictureDone.WaitUntil(m_pDeviceContext, m_PreciseSleep, m_PresentSchedule.ReadyBy(made),
+			[this] { return m_pFilter->m_filterState == State_Running; });
 	}
 	if (!tickDone) {
 		// Not done by its Present: EchoFG took longer than its median -- on a 4K film drawn by

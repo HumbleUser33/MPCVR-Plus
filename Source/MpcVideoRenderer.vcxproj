@@ -180,6 +180,7 @@
     <ClInclude Include="PropPage.h" />
     <ClInclude Include="SettingsPage\SettingsPage.h" />
     <ClInclude Include="Clean\CleanParams.h" />
+    <ClInclude Include="GpuDone.h" />
     <ClInclude Include="DX11LogoHider.h" />
     <ClInclude Include="Logo\LogoAnalysis.h" />
     <ClInclude Include="Logo\LogoLibrary.h" />
