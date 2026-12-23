@@ -2980,15 +2980,16 @@ and a half minutes of film beside ffmpeg's scene score (`dlssnr_harness --tcaden
 called, every picture ffmpeg scores past 0.3 among them, and 12 called where ffmpeg scores under
 0.1, all in eight seconds of flashes where the picture changes as much as at a cut.
 
-**The made picture** is EchoStorm's frame synthesis, EchoFG, from its motion estimate: the picture
+**The made picture** is EchoFG's, EchoStorm's frame synthesis and what the filter adds to it (*Frame
+generation*, below): the picture
 between the last one and this one at the moment of the refresh the slip adds, with the subtitles,
-the statistics and the player's own bitmap drawn over it as over any picture. Its Direct3D 11 host
-(`Source/FrameGen/echo/EchoSynth11.cpp`) makes the very picture EchoStorm's own Direct3D 12 code
-makes, to the byte, at 1080p and at 4K (`dlssnr_harness --tcadencemade`, beside EchoStorm's code):
+the statistics and the player's own bitmap drawn over it as over any picture. Without those
+additions its Direct3D 11 host (`Source/FrameGen/echo/EchoSynth11.cpp`) makes the very picture
+EchoStorm's own Direct3D 12 code makes, to the byte, at 1080p and at 4K (`dlssnr_harness --tcadencemade`, beside EchoStorm's code):
 on a pan of a 4K film frame, 52.7 dB from the picture truly there at 1080p and 51.9 at 4K, where a
 plain blend of the two is 34.2 and 32.9. EchoStorm's marks, which keep a channel's logo from being
 dragged along by learning it over many pairs, are left out: a slip makes one picture every few
-seconds. The shaders bind fourteen views, which takes Direct3D feature level 11_1; without it, or
+seconds, and EchoFG's judge keeps the logo from one pair alone. The shaders bind fourteen views, which takes Direct3D feature level 11_1; without it, or
 when the picture is not ready for its refresh, the slip is a plain one.
 
 It has to be ready a refresh before the drawn picture's own, and the drawn picture cannot come
@@ -3242,8 +3243,8 @@ the screen's rate*, below): the cadence slips of the Presentation tab have nothi
 **Who makes them.** The bench measured every frame generator there is on a film at 1080p and 4K,
 its pictures one in two against the ones truly between (`tools/dlssnr_probe/FG_BENCH.md`, RTX 4060):
 NVIDIA's Video Frame Generation (VFG) made the best, 38.85 dB at 1080p and 39.14 at 4K, half a
-decibel above DLSS FG (38.44), and EchoFG, the frame generation branch's port of EchoStorm, the
-cheapest, 38.33 for 0.9 ms of GPU at 1080p. VFG runs on CUDA, and the filter hands it its own
+decibel above DLSS FG (38.44), and EchoFG, then the frame generation branch's port of EchoStorm alone,
+the cheapest, 38.33 for 0.9 ms of GPU at 1080p. EchoFG has had more since (next paragraph). VFG runs on CUDA, and the filter hands it its own
 textures on the GPU: `--tfgport` has it make the bench's picture to the bit, its model load in
 216 ms and a picture take 4.29 ms of GPU at 1080p and 5.46 at 4K. Its model loads on a thread of
 its own, EchoFG making the pictures meanwhile.
@@ -3268,6 +3269,22 @@ every 41.7 ms: the high model cannot, on this card, at any size a film is shown 
 film at a quarter of its rate, the pictures at 1/4, 2/4 and 3/4 between two, it makes 35.61, 34.36 and
 35.84 dB against the medium's 35.50, 34.29 and 35.80: 0.04 to 0.11 dB for seven times the cost.
 
+**What EchoFG adds to EchoStorm's synthesis** (December 2026). A film moves in ways a pan does not show: a
+hand too quick for the motion estimate, people passing before a room, a camera drawing back, a channel's
+logo that stays while the picture moves. There EchoStorm's synthesis, which blends the two frames along
+whatever vector agrees best, left a ghost of the hand, a trail behind the people, a torn edge and a smeared
+logo. So the vectors are first put right on the pair, each cell taking a neighbour's, near or far, where the
+two pictures agree better on it; and each point of the picture is then given to the frame that shows it.
+Which one that is, and along which motion, a small network says (450 weights, trained on film with the
+picture truly between at hand), from how well the two sides agree, near the point and round it, and whether
+each point moves that way itself. Most points have one motion the pictures agree on, and never reach it.
+
+On a tracking shot at 25 pictures a second, one in two hidden, the picture comes 1.2 dB nearer the true one
+(36.55 to 37.78 dB) and what covers and uncovers 1.8 (30.86 to 32.70), where VFG's medium model makes 37.70 and
+32.83; on the bench's own film 0.3 and 0.4. It costs 2.9 ms for the first picture of a pair at 1080p on that
+shot, where EchoStorm's took 0.5 and VFG takes 5.3, and 5.0 at 2160p where it took 2.3 (`FG_BENCH.md`,
+*EchoFG's judge*). It is there for every source of *For EchoFG*, and for the hiccups' pictures.
+
 **What EchoFG costs.** Part of its work is the pair's and not a picture's: the match errors, the
 vectors carried onto the picture before, and the floor its grain matching measures. It is done once,
 for the first picture made between two drawn ones, and kept for the others: the frame generation
@@ -3280,7 +3297,7 @@ each after it (`--tfggen`, the film at 1080p, three pictures a pair):
 | 1080p, SDR | 0.84 and 0.53 ms | 0.33 and 0.24 ms |
 | 1080p, HDR | 1.55 and 1.15 ms | 0.46 and 0.28 ms |
 
-At 2160p the pair's passes and a picture's take 2.9 ms where they took 4.5, and a picture after the
+(Those are EchoStorm's passes alone; the judge's are on top of them, above.) At 2160p the pair's passes and a picture's take 2.9 ms where they took 4.5, and a picture after the
 first 1.8 where it took 2.0 (`--tcadencemade`). The pictures are the same, or 0.03 to 0.05 dB nearer
 the film's own: an HDR picture is turned to the SDR view its matching works on once, and not at each
 of ten samples a pixel; the grain's floor is measured on points its cells share; what looked for

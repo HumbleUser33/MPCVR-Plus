@@ -845,6 +845,74 @@ Optical Flow raw, on the RTX 4060:
 - **The renderer still times the first picture of a pair**, and counts that time for each picture:
   its schedule plans the later ones at the first one's cost.
 
+### EchoFG's judge (`--tfggen --fggens echo,echoplain`, 23 December 2026)
+
+**What was wrong, and had not been seen.** The bench's film shows little of it. A tracking shot of
+another one does: 25 pictures a second, 1080p, HEVC at 2.8 Mb/s, the camera drawing back from two
+people standing before a window while others sit at tables in front of them, a channel's logo in a corner
+(`--fgfilm`, 160 pictures, one in two hidden). On it EchoFG was 1.2 dB behind VFG and RIFE, 2 to 3 dB where
+something covers or uncovers, and three faults were most of it:
+
+- a hand raised fast was drawn twice, a ghost where it had been and pieces of it where it was going. The
+  vectors were right on half of it, and the field the other way round was right on the other half;
+- the logo was dragged along by what moved behind it;
+- along the side the camera uncovers, where one frame has nothing to show, the picture was torn.
+
+**What a perfect choice would give**, on the vectors EchoFG has: the frame that shows each point chosen by the
+truth, 39.0 dB on the shot; the vector as well, among those of the cells round it, 41.8. So the vectors were
+there. What was missing is the decision, which no rule had made well: OccFG's lost 0.2 to 0.9 dB (above).
+
+**What it does now** (`Shaders/d3d11/cs_echo_judge.hlsl`, between EchoStorm's own passes):
+
+- **The vectors are put right on the pair.** Each cell compares its vector with those of cells 16, 8, 4, 2 and
+  1 away, over 13 points of the half-size pictures, and takes one that fits better by enough: a right vector
+  spreads over the thing it belongs to. Both ways round, the field the other way beginning from Optical Flow's
+  where it was measured, from this one turned round where not (0.09 dB less on the shot, nothing on the film).
+- **Each point of both pictures is asked its own motion**, and how well that finds it again.
+- **A small network judges.** Up to nine motions could bring something to a point of the picture made; four points
+  in five have one, on which the pictures agree, and are drawn at once. For the others it is told, for each
+  motion and from each frame's side, how well the two samples agree, near and round them, whether the point
+  moves that way itself, how sure it is of that, whether it is inside the frame. It gives the motion a score
+  and the frame a share, and the picture is all of them weighed. 450 weights, learned on 24 stretches of
+  films other than the two it is judged on, half of one set with a mark laid still over the moving picture
+  (`echo_judge\judge.cpp`; `--fgfeatures` writes what it learns from).
+
+PSNR of the whole picture, and of what covers and uncovers; Optical Flow raw unless said:
+
+| | EchoStorm's synthesis | EchoFG now | VFG, medium | RIFE, the filter's |
+|---|---|---|---|---|
+| the tracking shot, 1080p | 36.55 / 30.86 | **37.78 / 32.70** | 37.70 / 32.83 | 37.81 / 33.88 |
+| along its edges | 36.82 | 38.89 | 39.06 | 38.63 |
+| the film above, 1080p | 38.37 / 31.96 | **38.64 / 32.33** | 38.85 / 32.64 | 38.84 |
+| the shot in HDR (10-bit codes) | 39.95 / 34.40 | **41.17 / 36.23** | | |
+| the film in HDR | 41.37 / 35.50 | **41.61 / 35.86** | | |
+| 4K, two stretches of each | 38.07 / 34.81 | **39.07 / 36.33** | | |
+| the shot, one picture in four, at 1/4, 2/4, 3/4 | 33.01, 31.33, 32.55 | **33.91, 32.30, 33.51** | | |
+| the film, the same | 35.10, 33.81, 35.39 | **35.30, 34.02, 35.56** | | |
+| the shot, EchoStorm's vectors | 36.72 / 31.58 | **37.54 / 32.49** | | |
+| the shot, EchoStorm and Edge Aegis | 36.44 / 30.79 | **37.63 / 32.45** | | |
+| the shot, Camera + raw, Edge Aegis | 36.27 / 30.29 | **37.81 / 32.76** | | |
+| the film, EchoStorm's vectors | 38.18 / 31.46 | **38.52 / 31.80** | | |
+| the film, Camera + raw, Edge Aegis | 38.15 / 31.55 | **38.64 / 32.35** | | |
+
+It costs 2.9 ms of GPU for the first picture of a pair at 1080p where EchoStorm's took 0.5, and VFG's medium
+model 5.3 on the same shot. With three pictures to make between two that are four apart, more of them uncovered,
+3.8 ms for the first and 2.6 for each after it (0.5 and 0.35). On a 4K picture the cells are of 8 pixels, the judge
+works a point in four and keeps the two best motions: 5.0 ms on the stretches above against 2.3. A picture that only
+pans costs less, few of its points being judged (`--tcadencemade`: 2.0 ms at 1080p and 3.3 at 4K, 1.0 and 1.4 for
+each after the first). Where a GPU has no time for it the filter goes on without (`CFrameMaker::StepDownEcho`).
+
+**What still shows.** Where a thing moves faster than Optical Flow follows, as the hand in one pair of it, pieces
+are still missing: RIFE, whose network finds its own motion, is 1.2 dB better on what covers and uncovers there.
+Across a cut it is worse than it was (12.7 dB against 14.4 on the shot's one cut): the renderer makes nothing
+across one.
+
+**Tried and left out**: a search round each vector, a quarter of a pixel to four (nothing); two rounds of
+the propagation (nothing); wider steps, 32 cells (0.1 dB less); a rule in the network's place, a point given to the
+frame whose own motion explains it (0.3 to 0.7 dB less than the blend); the best motion alone (0.15 dB less) or
+the best two (0.05 less, what a 4K picture is given); 32 hidden features for 16 (0.05 dB less on the
+films it never saw).
+
 ### RIFE in half floats, and as the filter runs it (`--fggens echo,riferender`, 9 December 2026)
 
 **Why.** The maintainer means to try RIFE on GPUs well above the RTX 4060, an RTX 4080 and an
