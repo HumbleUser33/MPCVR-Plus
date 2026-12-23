@@ -143,6 +143,7 @@ void CFrameMaker::ReleaseUnusedMotion()
 void CFrameMaker::ForgetMotionTimes()
 {
 	m_echoTimes.Clear();
+	m_pairTimes.Clear();
 	m_shownMotion = Motion::None;
 }
 
@@ -428,10 +429,16 @@ void CFrameMaker::Release(const bool bWait)
 	for (auto& q : m_pProbe) {
 		q.Release();
 	}
+	for (auto& q : m_pPairTiming) {
+		q.Release();
+	}
+	m_pPairTimingMid.Release();
 	m_bTimingPending = false;
+	m_bPairTimingPending = false;
 	m_bProbePending = false;
 	m_bProbeOpen = false;
 	m_echoTimes.Clear();
+	m_pairTimes.Clear();
 	m_vfgTimes.Clear();
 	m_vfgTimedOnPictures = 0;
 	m_probeCount = m_probeNext = 0;
@@ -682,6 +689,57 @@ bool CFrameMaker::Make(ID3D11DeviceContext* pContext, const float t, const int i
 		pContext->Begin(m_pTiming[0]);
 		pContext->End(m_pTiming[1]);
 	}
+	const PairWork pair = PairFor(pContext, pMotion, encoding, pRaw, pBackward, motionName);
+	// The motion measured on the pair and the picture made from it, timed apart: the statistics
+	// show the first on the Motion step, where the stage's is.
+	if (bTime) {
+		pContext->End(m_pTimingPair);
+	}
+	const bool bMade = pair.pMotion && m_Synth.Make(pContext, Before(), Last(), pair.pMotion, m_madeUav[index], t,
+		encoding, kWhiteNits, kSoften, encoding == 0 ? kGrain : 0.0f, pair.key, m_pair - 1, m_pair);
+	if (bTime) {
+		pContext->End(m_pTiming[2]);
+		pContext->End(m_pTiming[0]);
+		m_bTimingPending = true;
+		m_bTimedPair = pair.bMeasured && MotionMeasuredHere();
+	}
+	return bMade;
+}
+
+bool CFrameMaker::PreparePair(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pMotion, const UINT encoding,
+	ID3D11ShaderResourceView* pRaw, ID3D11ShaderResourceView* pBackward, const uint64_t motionName)
+{
+	if (!m_bReady || !HavePair()) {
+		return false;
+	}
+	bool bTime = !m_bPairTimingPending && MakeTimingQueries(m_pDevice, m_pPairTiming);
+	if (bTime && !m_pPairTimingMid) {
+		const D3D11_QUERY_DESC qd = { D3D11_QUERY_TIMESTAMP, 0 };
+		m_pDevice->CreateQuery(&qd, &m_pPairTimingMid);
+	}
+	bTime = bTime && m_pPairTimingMid;
+	if (bTime) {
+		pContext->Begin(m_pPairTiming[0]);
+		pContext->End(m_pPairTiming[1]);
+	}
+	const PairWork pair = PairFor(pContext, pMotion, encoding, pRaw, pBackward, motionName);
+	if (bTime) {
+		pContext->End(m_pPairTimingMid);
+	}
+	const bool bDone = pair.pMotion && pair.key && m_Synth.Make(pContext, Before(), Last(), pair.pMotion, nullptr, 0.5f,
+		encoding, kWhiteNits, kSoften, encoding == 0 ? kGrain : 0.0f, pair.key, m_pair - 1, m_pair);
+	if (bTime) {
+		pContext->End(m_pPairTiming[2]);
+		pContext->End(m_pPairTiming[0]);
+		m_bPairTimingPending = true;
+		m_bPairTimedMotion = pair.bMeasured && MotionMeasuredHere();
+	}
+	return bDone;
+}
+
+CFrameMaker::PairWork CFrameMaker::PairFor(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pMotion, const UINT encoding,
+	ID3D11ShaderResourceView* pRaw, ID3D11ShaderResourceView* pBackward, const uint64_t motionName)
+{
 	ID3D11ShaderResourceView* motion = pMotion;
 	bool bMeasured = false;
 	if (motion && pRaw && m_source == Source::Merged && m_Aegis.Init(m_pDevice) && m_Aegis.Ensure(m_pDevice, Width(), Height())) {
@@ -705,12 +763,7 @@ bool CFrameMaker::Make(ID3D11DeviceContext* pContext, const float t, const int i
 		motion = m_motion == Motion::OpticalFlow ? (m_bPairAegis ? m_Aegis.MotionView() : m_PairFlow.VectorsView(0))
 			: m_motion == Motion::EchoStorm ? (m_bPairAegis ? m_Aegis.MotionView() : m_EchoFlow.MotionView()) : nullptr;
 	}
-	// The motion measured on the pair and the picture made from it, timed apart: the statistics
-	// show the first on the Motion step, where the stage's is.
 	m_shownMotion = m_motion;
-	if (bTime) {
-		pContext->End(m_pTimingPair);
-	}
 	// What EchoFG may keep of the pair from one picture to the next: the same pair, nothing
 	// measured or made here since (two motions here write the same view), the same motion, the
 	// caller's vectors named the same. Vectors given without a name are analysed every picture.
@@ -721,16 +774,7 @@ bool CFrameMaker::Make(ID3D11DeviceContext* pContext, const float t, const int i
 		m_synthMotion = m_motion;
 		m_synthGiven = given;
 	}
-	const uint64_t pairKey = (m_motion == Motion::Stage && !motionName) ? 0 : m_synthName;
-	const bool bMade = motion && m_Synth.Make(pContext, Before(), Last(), motion, m_madeUav[index], t,
-		encoding, kWhiteNits, kSoften, encoding == 0 ? kGrain : 0.0f, pairKey, m_pair - 1, m_pair);
-	if (bTime) {
-		pContext->End(m_pTiming[2]);
-		pContext->End(m_pTiming[0]);
-		m_bTimingPending = true;
-		m_bTimedPair = bMeasured && (m_motion == Motion::OpticalFlow || m_motion == Motion::EchoStorm || m_motion == Motion::StageMerged);
-	}
-	return bMade;
+	return { motion, (m_motion == Motion::Stage && !motionName) ? 0 : m_synthName, bMeasured };
 }
 
 // What a made picture costs the GPU now: the last five times one was made, timed on the GPU,
@@ -772,8 +816,10 @@ double CFrameMaker::MadeMsOf(const bool bVfg) const
 // not exactly the whole's, which is a median of sums.
 double CFrameMaker::PairMotionMs() const
 {
-	return m_shownMotion == Motion::OpticalFlow || m_shownMotion == Motion::EchoStorm || m_shownMotion == Motion::StageMerged
-		? Median(Part::Motion, false) : -1.0;   // EchoFG's alone measures motion here
+	if (m_shownMotion != Motion::OpticalFlow && m_shownMotion != Motion::EchoStorm && m_shownMotion != Motion::StageMerged) {
+		return -1.0;   // EchoFG's alone measures motion here
+	}
+	return m_pairTimes.count ? Median(Part::Motion, m_pairTimes, false) : Median(Part::Motion, false);
 }
 
 double CFrameMaker::SynthMs() const
@@ -781,9 +827,8 @@ double CFrameMaker::SynthMs() const
 	return Median(Part::Synthesis, MakesVfg());
 }
 
-double CFrameMaker::Median(const Part part, const bool bVfg) const
+double CFrameMaker::Median(const Part part, const MadeTimes& times, const bool bVfg) const
 {
-	const MadeTimes& times = bVfg ? m_vfgTimes : m_echoTimes;
 	const double probe = bVfg ? 0.0 : ProbeMs();
 	float now[MadeTimes::kMost];
 	int n = 0;
@@ -875,6 +920,16 @@ double CFrameMaker::ReadTimes(ID3D11DeviceContext* pContext)
 			m_echoTimes.Add(ms, ProbeMs(), kEchoTimes, m_bTimedPair ? motionMs : -1.0);
 			m_bLastReadVfg = false;
 			made = ms;
+		}
+	}
+	if (m_bPairTimingPending) {
+		double ms = 0, motionMs = -1;
+		const HRESULT hr = ReadTiming(pContext, m_pPairTiming, ms, m_pPairTimingMid, &motionMs);
+		if (hr != S_FALSE) {
+			m_bPairTimingPending = false;
+		}
+		if (hr == S_OK) {
+			m_pairTimes.Add(ms, ProbeMs(), kEchoTimes, m_bPairTimedMotion ? motionMs : -1.0);
 		}
 	}
 	if (m_bProbePending) {

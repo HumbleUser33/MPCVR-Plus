@@ -249,7 +249,7 @@ bool CEchoSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView*
 	const uint32_t encoding, const float whiteNits, const float soften, const float grain, const uint64_t pairKey,
 	const uint64_t beforeId, const uint64_t nowId)
 {
-	if (!IsReady() || !m_pBuf[0] || !pContext || !pBefore || !pNow || !pMotion || !pOut) {
+	if (!IsReady() || !m_pBuf[0] || !pContext || !pBefore || !pNow || !pMotion || (!pOut && !pairKey)) {
 		return false;
 	}
 	// A compute pass sets no render target: what was drawn last is let go of, or its view
@@ -342,17 +342,19 @@ bool CEchoSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView*
 			m_bPairGrain = bGrain;
 		}
 	}
-	// Then the frame made, at its own time.
-	now = std::clamp(t, 0.0f, 1.0f);
-	bOk = bOk && pass(Clear, 1, 0, 0.0f);
-	bOk = bOk && pass(Splat, 0, 0, 1.0f - now);   // c's vectors to the frame made
-	bOk = bOk && pass(Splat, 0, 1, 1.0f - now);
-	bOk = bOk && pass(Splat, 2, 0, now);          // a's reversed vectors to the frame made
-	bOk = bOk && pass(Splat, 2, 1, now);
-	bOk = bOk && pass(Hyp1, 0, 0, 0.0f);
-	bOk = bOk && pass(Hyp2, 0, 0, 0.0f);
-	bOk = bOk && pass(Holes, 0, 0, 0.0f);
-	bOk = bOk && pass(Synth, 0, 0, 0.0f, true);
+	// Then the frame made, at its own time, if one is asked for.
+	if (pOut) {
+		now = std::clamp(t, 0.0f, 1.0f);
+		bOk = bOk && pass(Clear, 1, 0, 0.0f);
+		bOk = bOk && pass(Splat, 0, 0, 1.0f - now);   // c's vectors to the frame made
+		bOk = bOk && pass(Splat, 0, 1, 1.0f - now);
+		bOk = bOk && pass(Splat, 2, 0, now);          // a's reversed vectors to the frame made
+		bOk = bOk && pass(Splat, 2, 1, now);
+		bOk = bOk && pass(Hyp1, 0, 0, 0.0f);
+		bOk = bOk && pass(Hyp2, 0, 0, 0.0f);
+		bOk = bOk && pass(Holes, 0, 0, 0.0f);
+		bOk = bOk && pass(Synth, 0, 0, 0.0f, true);
+	}
 	if (!bOk) {
 		m_pairKey = 0;
 	}

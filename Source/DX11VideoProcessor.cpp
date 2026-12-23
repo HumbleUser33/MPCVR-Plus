@@ -4017,6 +4017,7 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 			m_pDeviceContext->CopyResource(m_TexCadenceKeep.pTexture, pBackBuffer);
 			pDrawn = m_TexCadenceKeep.pTexture;
 		}
+		FgAhead(nFrames);
 		FgJudge();
 		if ((m_bFgHeld && !FgPresentHeld(pBackBuffer, bTrace)) || !pBackBuffer
 				|| !FgPresentFrames(nFrames, pBackBuffer, pDrawn, tickPictureDue, bTrace, traced)) {

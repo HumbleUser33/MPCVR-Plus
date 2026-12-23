@@ -643,7 +643,7 @@ private:
 	// The picture at t between the last two into the made picture index: on the motion stage's
 	// vectors when it measured this picture for EchoFG, else on the pair's (CFrameMaker::Make).
 	// bEchoFG: EchoFG's even where VFG makes the pictures, a hiccup VFG has no time for.
-	bool CadenceMake(float t, int index, bool bTime, bool bEchoFG = false);
+	bool CadenceMake(float t, int index, bool bTime, bool bEchoFG = false, bool bPairOnly = false);
 	bool m_bMadeGeneratorSet = false;          // the frame maker was told the generator asked for
 
 	// Frame generation: every refresh, or every k-th, shows the film at its own moment
@@ -672,6 +672,11 @@ private:
 	// their refreshes, the last composed and held for the next picture's Render to present once
 	// that picture is on the GPU (m_bFgHeld). pDrawn: this picture as drawn, everything over it.
 	// False when the swap chain's buffer could not be had again.
+	// What an interval's made pictures need of the GPU before the first of them, asked for as soon
+	// as the picture is drawn: the pair's work for EchoFG, or RIFE's pictures themselves.
+	void FgAhead(int n);
+	int m_fgRifeOf[CFrameMaker::kMaxMade + 1] = {};   // which of RIFE's pictures each frame is, -1 none
+	double m_fgDrawMs = 0;                     // from a sample to the GPU done with its picture, lately
 	bool FgPresentFrames(int n, CComPtr<ID3D11Texture2D>& pBackBuffer, ID3D11Texture2D* pDrawn, long long tickDue, bool bTrace,
 		const CPacingTrace::Picture& traced);
 	// The frame held from the picture before, which Render put in the back buffer before drawing

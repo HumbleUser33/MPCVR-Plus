@@ -158,6 +158,7 @@ void CDX11VideoProcessor::CadenceReset()
 	m_fgWarm = m_fgPlanned = m_fgShort = 0;
 	m_fgGpuFree = 0;
 	m_fgRifeFree = 0;
+	m_fgDrawMs = 0;
 	m_fgHeldRife = -1;
 	m_fgRifeJudgedFrames = m_fgRifeJudgedTaken = 0;
 	m_fgRifeJudgedShort = 0;
@@ -207,8 +208,9 @@ void CDX11VideoProcessor::CadenceReadTiming()
 // raw, or the camera model's with the raw ones for Camera + raw (Settings_t::iMotionMade) --
 // which is one measurement for everything; otherwise, and for EchoStorm's, the frame maker
 // measures the pair itself. Nothing is drawn for a picture VFG makes, which measures its own.
-// bEchoFG: EchoFG's where VFG would make it, a hiccup VFG has no time for.
-bool CDX11VideoProcessor::CadenceMake(const float t, const int index, const bool bTime, const bool bEchoFG)
+// bEchoFG: EchoFG's where VFG would make it, a hiccup VFG has no time for. bPairOnly: the pair's
+// work alone, ahead of its pictures (CFrameMaker::PreparePair).
+bool CDX11VideoProcessor::CadenceMake(const float t, const int index, const bool bTime, const bool bEchoFG, const bool bPairOnly)
 {
 	ID3D11ShaderResourceView* pMotion = nullptr;
 	ID3D11ShaderResourceView* pRaw = nullptr;
@@ -248,6 +250,9 @@ bool CDX11VideoProcessor::CadenceMake(const float t, const int index, const bool
 				pBack = m_MotionStage.VectorsView(kMotionMadeBack);
 			}
 		}
+	}
+	if (bPairOnly) {
+		return m_FrameMaker.PreparePair(m_pDeviceContext, pMotion, CadenceEncoding(), pRaw, pBack, motionName);
 	}
 	return m_FrameMaker.Make(m_pDeviceContext, t, index, pMotion, CadenceEncoding(), bTime, pRaw, pBack, bEchoFG, motionName);
 }
@@ -692,7 +697,7 @@ void CDX11VideoProcessor::FgJudge()
 	const double madeMs = m_FrameMaker.MadeMs();
 	// As many as there are refreshes but one, at least. The warming up is timed with the film
 	// playing, which stretches it: far past the interval alone counts until real ones are in.
-	const double needMs = every > 0 && m_dRefreshPeriodMs > 0 && filmMs > 0 ? (filmMs / (m_dRefreshPeriodMs * every) - 1.0) * madeMs : 0.0;
+	const double needMs = every > 0 && m_dRefreshPeriodMs > 0 && filmMs > 0 ? (filmMs / (m_dRefreshPeriodMs * every) - 1.0) * madeMs + m_FrameMaker.PairMs() : 0.0;
 	const bool bTooSlow = m_FrameMaker.TimedCount() > 0 && needMs > filmMs * (m_FrameMaker.TimedCount() >= 9 ? 0.9 : 1.5);
 	const bool bShort = m_fgPlanned >= 240 && m_fgShort * 8 > m_fgPlanned;
 	if (bTooSlow || bShort) {
@@ -709,6 +714,57 @@ void CDX11VideoProcessor::FgJudge()
 		m_fgPlanned = m_fgShort = 0;
 	} else if (m_fgPlanned >= 240) {
 		m_fgPlanned = m_fgShort = 0;
+	}
+}
+
+// The first picture made of a pair had everything on it: it waited for the frame held from the
+// interval before to be presented, for the GPU to be done with the drawn picture and for the CPU to
+// record the pair's motion and analysis, with the GPU idle meanwhile. All of that is asked for as
+// soon as the picture is drawn. On a cut it was for nothing: the work of one pair.
+void CDX11VideoProcessor::FgAhead(const int n)
+{
+	std::fill(std::begin(m_fgRifeOf), std::end(m_fgRifeOf), -1);
+	const CPresentSchedule::Plan* const frames = m_fgFrames;
+	const bool bAny = std::any_of(frames, frames + n, [](const CPresentSchedule::Plan& f) { return f.t > 0.0f && f.t < 1.0f; });
+	if (!bAny || !m_FrameMaker.Ready() || !m_FrameMaker.HavePair() || m_FrameMaker.MakesVfg()) {
+		return;
+	}
+	if (!m_FrameMaker.MakesRife()) {
+		CadenceMake(0.5f, 0, false, false, true);
+		m_pDeviceContext->Flush();
+		return;
+	}
+	// RIFE is asked for the interval's pictures at once, on a queue of its own: a picture takes it
+	// several refreshes, and its queue waits for the pair's copies by itself. Only those it can make
+	// in time, one after the other at what one costs it now, and before what EchoFG would need in
+	// its place: what cannot be is not asked for, and leaves the GPU to the rest. Asked for and not
+	// done when its refresh comes, a picture is EchoFG's (FgPresentFrames).
+	const double ticksPerMs = GetPreciseTicksPerSecond() / 1000.0;
+	const double madeMs = m_FrameMaker.MadeMs() + 1.0, rifeMs = m_FrameMaker.RifeMs();
+	if (m_FrameMaker.RifeIdle()) {
+		m_fgRifeFree = 0;
+	}
+	if (rifeMs <= 0 || !m_FrameMaker.RifePair(m_pDeviceContext)) {
+		return;
+	}
+	const long long tickNow = (long long)GetPreciseTick();
+	const long long tickDrawn = (long long)m_tickSampleStart + (long long)(m_fgDrawMs * ticksPerMs);
+	long long tickFree = std::max({ tickNow, tickDrawn, m_fgRifeFree });
+	int k = 0;
+	for (int i = 0; i < n && i < (int)std::size(m_fgRifeOf) && k < CRifeGenerator::kOutputs; i++) {
+		const CPresentSchedule::Plan& f = frames[i];
+		if (!(f.t > 0.0f && f.t < 1.0f)) {
+			continue;
+		}
+		const long long tickDone = tickFree + (long long)((rifeMs * 1.1 + 1.0) * ticksPerMs);
+		if (tickDone <= m_PresentSchedule.ReadyBy(f) - (long long)(madeMs * ticksPerMs) && m_FrameMaker.RifeAsk(f.t, k)) {
+			m_fgRifeOf[i] = k++;
+			tickFree = tickDone;
+		}
+	}
+	if (k) {
+		m_pDeviceContext->Flush();   // the pair's copies on their way: RIFE's queue waits for them
+		m_fgRifeFree = tickFree;
 	}
 }
 
@@ -748,43 +804,16 @@ bool CDX11VideoProcessor::FgPresentFrames(const int n, CComPtr<ID3D11Texture2D>&
 	// 45 ms picture was thought to be 45 ms away and was 90.
 	if (tickGpuDone) {
 		m_fgGpuFree = std::min(m_fgGpuFree, tickGpuDone);
+		const double drawMs = (double)(tickGpuDone - (long long)m_tickSampleStart) / ticksPerMs;
+		m_fgDrawMs = m_fgDrawMs > 0 ? m_fgDrawMs + (drawMs - m_fgDrawMs) * 0.2 : drawMs;
 	}
 	m_fgHeldRife = -1;
 	int made = 0;
 	const bool bPair = m_FrameMaker.Ready() && m_FrameMaker.HavePair();
 
-	// RIFE is asked for the interval's pictures at once, as soon as the drawn picture is done, on a
-	// queue of its own: a picture takes it several refreshes. Only those it can make in time, one
-	// after the other at what one costs it now, and before what EchoFG would need in its place:
-	// what cannot be is not asked for, and leaves the GPU to the rest. Asked for and not done when
-	// its refresh comes, a picture is EchoFG's (Make).
-	int rifeOf[CFrameMaker::kMaxMade + 1];
-	std::fill(std::begin(rifeOf), std::end(rifeOf), -1);
-	if (bPair && cut != 1 && m_FrameMaker.MakesRife()) {
-		const double rifeMs = m_FrameMaker.RifeMs();
-		if (m_FrameMaker.RifeIdle()) {
-			m_fgRifeFree = 0;
-		}
-		if (rifeMs > 0 && m_FrameMaker.RifePair(m_pDeviceContext)) {
-			long long tickFree = std::max((long long)GetPreciseTick(), m_fgRifeFree);
-			int k = 0;
-			for (int i = 0; i < n && i < (int)std::size(rifeOf) && k < CRifeGenerator::kOutputs; i++) {
-				const CPresentSchedule::Plan& f = frames[i];
-				if (!(f.t > 0.0f && f.t < 1.0f)) {
-					continue;
-				}
-				const long long tickDone = tickFree + (long long)((rifeMs * 1.1 + 1.0) * ticksPerMs);
-				if (tickDone <= m_PresentSchedule.ReadyBy(f) - (long long)(madeMs * ticksPerMs) && m_FrameMaker.RifeAsk(f.t, k)) {
-					rifeOf[i] = k++;
-					tickFree = tickDone;
-				}
-			}
-			if (k) {
-				m_pDeviceContext->Flush();   // the pair's copies on their way: RIFE's queue waits for them
-				m_fgRifeFree = tickFree;
-			}
-		}
-	}
+	// RIFE's pictures were asked for when the picture was drawn (FgAhead); one asked for and not done
+	// when its refresh comes is EchoFG's.
+	const int (&rifeOf)[CFrameMaker::kMaxMade + 1] = m_fgRifeOf;
 	// A made picture is composed at once where it is shown from, and its texture is free for the
 	// next: one serves them all, and two in turn where VFG writes them, since CUDA waits for the
 	// last draw that read the one it is given.

@@ -565,9 +565,12 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		const int every = FgEvery();
 		const double made = every > 0 && m_dRefreshPeriodMs > 0 && frameMs > 0 ? frameMs / (m_dRefreshPeriodMs * every) - 1.0 : 0.0;
 		if (made > 0.0 && m_FrameMaker.TimedCount() > 0) {
+			// And what EchoFG analyses of a pair once for all its pictures (CFrameMaker::PreparePair).
 			const double madeMs = m_FrameMaker.SynthMs();
-			Line(L"  Total", std::format(L"{:.1f} drawn + {:.1f} x {:.1f} made, for a frame of {:.1f} ms", total, made, madeMs, frameMs),
-				total + made * madeMs, false);
+			const double pairMs = m_FrameMaker.MakesVfg() ? 0.0 : std::max(m_FrameMaker.PairMs() - std::max(m_FrameMaker.PairMotionMs(), 0.0), 0.0);
+			Line(L"  Total", std::format(L"{:.1f} drawn{} + {:.1f} x {:.1f} made, for a frame of {:.1f} ms", total,
+				pairMs >= 0.05 ? std::format(L" + {:.1f} the pair", pairMs) : std::wstring(), made, madeMs, frameMs),
+				total + pairMs + made * madeMs, false);
 		} else {
 			Line(L"  Total", frameMs > 0 ? std::format(L"for a frame of {:.1f} ms", frameMs) : std::wstring(), total, false);
 		}

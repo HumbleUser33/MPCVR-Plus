@@ -192,6 +192,11 @@ public:
 	bool Make(ID3D11DeviceContext* pContext, float t, int index, ID3D11ShaderResourceView* pMotion, UINT encoding, bool bTime,
 		ID3D11ShaderResourceView* pRaw = nullptr, ID3D11ShaderResourceView* pBackward = nullptr, bool bEchoFG = false,
 		uint64_t motionName = 0);
+	// The pair's own work, for all the pictures EchoFG makes of it, asked for ahead of the first: its
+	// motion, and what EchoFG analyses of the pair. The same arguments as Make's, which finds it
+	// done; timed apart (PairMs).
+	bool PreparePair(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pMotion, UINT encoding,
+		ID3D11ShaderResourceView* pRaw, ID3D11ShaderResourceView* pBackward, uint64_t motionName);
 	Tex2D_t& Made(int index) { return m_rifeMade[index] ? *m_rifeMade[index] : m_madeByVfg[index] ? m_vfgOut[index] : m_made[index]; }
 	Motion LastMotion() const { return m_motion; }
 
@@ -213,6 +218,8 @@ public:
 	// the first picture made of a pair has (-1 where the motion is not measured here: the stage's,
 	// VFG's own), and the picture made from it.
 	double PairMotionMs() const;
+	// The pair's work when it is asked for ahead (PreparePair), its motion in it; 0, never yet.
+	double PairMs() const { return std::max(Median(Part::All, m_pairTimes, false), 0.0); }
 	double SynthMs() const;
 	int TimedCount() const { return Times().count; }
 	bool TimingPending() const { return m_bTimingPending || m_bVfgTimed; }
@@ -228,6 +235,12 @@ public:
 private:
 	bool EnsurePairMotion(ID3D11DeviceContext* pContext);
 	bool MeasurePair(ID3D11DeviceContext* pContext, UINT encoding);
+	// The motion the pair's pictures stand on, measured or made one here where it has to be, and
+	// EchoFG's name for the pair with it (pairKey).
+	bool MotionMeasuredHere() const { return m_motion == Motion::OpticalFlow || m_motion == Motion::EchoStorm || m_motion == Motion::StageMerged; }
+	struct PairWork { ID3D11ShaderResourceView* pMotion = nullptr; uint64_t key = 0; bool bMeasured = false; };
+	PairWork PairFor(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pMotion, UINT encoding,
+		ID3D11ShaderResourceView* pRaw, ID3D11ShaderResourceView* pBackward, uint64_t motionName);
 	void ForgetMotionTimes();
 	void ReleaseUnusedMotion();
 	void StartVfg();
@@ -316,6 +329,10 @@ private:
 	CComPtr<ID3D11Query> m_pTimingPair;  // between the motion measured on the pair and the picture
 	bool m_bTimingPending = false;
 	bool m_bTimedPair = false;           // the picture timed measured the pair's motion
+	CComPtr<ID3D11Query> m_pPairTiming[3];   // PreparePair's, and between its two parts
+	CComPtr<ID3D11Query> m_pPairTimingMid;
+	bool m_bPairTimingPending = false;
+	bool m_bPairTimedMotion = false;
 	// The last times of one generator.
 	struct MadeTimes {
 		static constexpr int kMost = 9;
@@ -327,11 +344,12 @@ private:
 		void Clear() { count = next = 0; }
 	};
 	static constexpr int kEchoTimes = 5;
-	MadeTimes m_echoTimes, m_vfgTimes;
+	MadeTimes m_echoTimes, m_vfgTimes, m_pairTimes;
 	const MadeTimes& Times() const { return MakesVfg() ? m_vfgTimes : m_echoTimes; }
 	enum class Part { All, Motion, Synthesis };
 	// A part of VFG's or EchoFG's last times, each brought to the GPU's pace now; -1 with none.
-	double Median(Part part, bool bVfg) const;
+	double Median(Part part, bool bVfg) const { return Median(part, bVfg ? m_vfgTimes : m_echoTimes, bVfg); }
+	double Median(Part part, const MadeTimes& times, bool bVfg) const;
 	double MadeMsOf(bool bVfg) const;
 	CComPtr<ID3D11Query> m_pProbe[3];    // disjoint, before the copy, after the cut test
 	bool m_bProbePending = false;
