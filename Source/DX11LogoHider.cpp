@@ -466,30 +466,31 @@ void CDX11LogoHider::Collect(ID3D11DeviceContext* pContext)
 		pContext->Unmap(oldest->pStage[0], 0);
 		return;
 	}
-	auto read = [](const D3D11_MAPPED_SUBRESOURCE& m, int w, int h, int channels, int channel, Logo::Plane& out) {
-		out.resize(w, h);
+	// The rows as they are: this is the render thread, and the worker makes them floats.
+	auto read = [](const D3D11_MAPPED_SUBRESOURCE& m, int w, int h, int channels) {
+		Logo::RawPlanes out;
+		out.w = w;
+		out.h = h;
+		out.channels = channels;
+		const size_t n = (size_t)w * channels;
+		out.v.reserve(n * h);
 		for (int y = 0; y < h; y++) {
 			const uint16_t* row = (const uint16_t*)((const BYTE*)m.pData + (size_t)m.RowPitch * y);
-			float* o = &out.v[(size_t)y * w];
-			for (int x = 0; x < w; x++) {
-				o[x] = row[channels * x + channel] * (1.0f / 65535.0f);
-			}
+			out.v.insert(out.v.end(), row, row + n);
 		}
+		return out;
 	};
 	if (oldest->bLuma) {
-		Logo::Plane luma;
-		read(mr[0], oldest->w, oldest->h, 1, 0, luma);
+		Logo::RawPlanes luma = read(mr[0], oldest->w, oldest->h, 1);
 		pContext->Unmap(oldest->pStage[0], 0);
 		m_Worker.PushLuma(std::move(luma));
 	} else {
-		Logo::Crop crop;
 		const Logo::Rect& b = oldest->box;
-		read(mr[0], b.w, b.h, 1, 0, crop.p[0]);
-		read(mr[1], b.w / m_divW, b.h / m_divH, 2, 0, crop.p[1]);
-		read(mr[1], b.w / m_divW, b.h / m_divH, 2, 1, crop.p[2]);
+		Logo::RawPlanes luma = read(mr[0], b.w, b.h, 1);
+		Logo::RawPlanes chroma = read(mr[1], b.w / m_divW, b.h / m_divH, 2);
 		pContext->Unmap(oldest->pStage[0], 0);
 		pContext->Unmap(oldest->pStage[1], 0);
-		m_Worker.PushBox(std::move(crop));
+		m_Worker.PushBox(std::move(luma), std::move(chroma));
 	}
 	oldest->bPending = false;
 }

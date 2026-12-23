@@ -24,6 +24,7 @@
 #include "LogoWorker.h"
 #include "LogoLibrary.h"
 #include "LogoParams.h"
+#include "../Threads.h"
 
 namespace Logo {
 
@@ -39,6 +40,20 @@ bool Same(const Rect& a, const Rect& b)
 }
 
 } // namespace
+
+Plane RawPlanes::Channel(const int channel) const
+{
+	Plane out;
+	out.resize(w, h);
+	const uint16_t* row = v.data();
+	for (int y = 0; y < h; y++, row += (size_t)w * channels) {
+		float* o = &out.v[(size_t)y * w];
+		for (int x = 0; x < w; x++) {
+			o[x] = row[channels * x + channel] * (1.0f / 65535.0f);
+		}
+	}
+	return out;
+}
 
 void CWorker::Launch(int W, int H, int divW, int divH, Phase phase)
 {
@@ -116,6 +131,8 @@ void CWorker::Stop()
 	}
 	m_wake.notify_all();
 	if (m_thread.joinable()) {
+		// Waited for, in the middle of a fit it may be: no longer behind everybody else.
+		SetThreadPriority(m_thread.native_handle(), THREAD_PRIORITY_NORMAL);
 		m_thread.join();
 	}
 	if (m_phase == Phase::Recognising || m_phase == Phase::Locating || m_phase == Phase::Fitting) {
@@ -128,7 +145,10 @@ bool CWorker::WantsLuma(int* scale) const
 	if (m_phase != Phase::Locating) {
 		return false;
 	}
-	std::lock_guard<std::mutex> lock(m_lock);
+	std::unique_lock<std::mutex> lock(m_lock, std::try_to_lock);
+	if (!lock) {
+		return false;   // asked again on the next picture
+	}
 	if (scale) {
 		*scale = m_scale;
 	}
@@ -140,41 +160,44 @@ bool CWorker::WantsBox(Rect* box) const
 	if (m_phase != Phase::Fitting && m_phase != Phase::Recognising) {
 		return false;
 	}
-	std::lock_guard<std::mutex> lock(m_lock);
+	std::unique_lock<std::mutex> lock(m_lock, std::try_to_lock);
+	if (!lock) {
+		return false;
+	}
 	if (box) {
 		*box = m_box;
 	}
 	return m_crops.size() < kMostQueued;
 }
 
-void CWorker::PushLuma(Plane&& luma)
+void CWorker::PushLuma(RawPlanes&& luma)
 {
 	{
-		std::lock_guard<std::mutex> lock(m_lock);
-		if (m_luma.size() >= kMostQueued) {
-			return;
+		std::unique_lock<std::mutex> lock(m_lock, std::try_to_lock);
+		if (!lock || m_luma.size() >= kMostQueued) {
+			return;   // one picture of hundreds
 		}
 		m_luma.push_back(std::move(luma));
 	}
 	m_wake.notify_one();
 }
 
-void CWorker::PushBox(Crop&& crop)
+void CWorker::PushBox(RawPlanes&& luma, RawPlanes&& chroma)
 {
 	{
-		std::lock_guard<std::mutex> lock(m_lock);
-		if (m_crops.size() >= kMostQueued) {
+		std::unique_lock<std::mutex> lock(m_lock, std::try_to_lock);
+		if (!lock || m_crops.size() >= kMostQueued) {
 			return;
 		}
-		m_crops.push_back(std::move(crop));
+		m_crops.push_back({ std::move(luma), std::move(chroma) });
 	}
 	m_wake.notify_one();
 }
 
 bool CWorker::TakeMaps(Maps& out, bool* final)
 {
-	std::lock_guard<std::mutex> lock(m_lock);
-	if (!m_haveReady) {
+	std::unique_lock<std::mutex> lock(m_lock, std::try_to_lock);
+	if (!lock || !m_haveReady) {
 		return false;
 	}
 	out = m_ready;
@@ -221,6 +244,8 @@ std::wstring CWorker::Status() const
 
 void CWorker::RunRecognise()
 {
+	NameThisThread(L"MPCVR logo recognition");
+	RunBelowTheRenderThread();
 	const RemoveOptions ro;
 	struct Try { const Stored* kept; int dx, dy; double sum = 0; int sure = 0; };
 	std::vector<Try> tries;
@@ -237,26 +262,27 @@ void CWorker::RunRecognise()
 		}
 	}
 	for (int seen = 0; seen < kRecogniseMost; ) {
-		Crop crop;
+		RawBox raw;
 		{
 			std::unique_lock<std::mutex> lock(m_lock);
 			m_wake.wait(lock, [&] { return m_quit || !m_crops.empty(); });
 			if (m_quit) {
 				return;
 			}
-			crop = std::move(m_crops.front());
+			raw = std::move(m_crops.front());
 			m_crops.pop_front();
 		}
-		if (crop.p[0].w != area.w || crop.p[0].h != area.h) {
+		if (raw.luma.w != area.w || raw.luma.h != area.h) {
 			continue;
 		}
 		seen++;
+		const Plane luma = raw.luma.Channel(0);   // a logo kept is told by its luma alone
 		for (Try& t : tries) {
 			Maps m = t.kept->maps;
 			m.box.x += t.dx - area.x;
 			m.box.y += t.dy - area.y;
 			float sure = 0;
-			const float s = Presence(m, crop.p[0], ro, &sure);
+			const float s = Presence(m, luma, ro, &sure);
 			if (sure >= ro.trust) {
 				t.sum += s;
 				t.sure++;
@@ -291,6 +317,8 @@ void CWorker::RunRecognise()
 
 void CWorker::Run()
 {
+	NameThisThread(L"MPCVR logo analysis");
+	RunBelowTheRenderThread();
 	const CLocator::Options lo;
 	const CDeblender::Options fo;
 	CLocator loc;
@@ -301,8 +329,8 @@ void CWorker::Run()
 		loc.Reset(m_W / m_scale, m_H / m_scale, m_scale, lo.edge);
 	}
 	for (;;) {
-		Plane luma;
-		Crop crop;
+		RawPlanes luma;
+		RawBox raw;
 		bool haveLuma = false, haveCrop = false;
 		{
 			std::unique_lock<std::mutex> lock(m_lock);
@@ -315,14 +343,14 @@ void CWorker::Run()
 				m_luma.pop_front();
 				haveLuma = true;
 			} else {
-				crop = std::move(m_crops.front());
+				raw = std::move(m_crops.front());
 				m_crops.pop_front();
 				haveCrop = true;
 			}
 		}
 
 		if (haveLuma && m_phase == Phase::Locating) {
-			loc.Add(luma);
+			loc.Add(luma.Channel(0));
 			const int looked = loc.Pictures();
 			{
 				std::lock_guard<std::mutex> lock(m_lock);
@@ -348,7 +376,7 @@ void CWorker::Run()
 		}
 
 		if (haveCrop && m_phase == Phase::Fitting) {
-			fit.Add(crop);
+			fit.Add({ raw.luma.Channel(0), raw.chroma.Channel(0), raw.chroma.Channel(1) });
 			const int fitted = fit.Pictures();
 			{
 				std::lock_guard<std::mutex> lock(m_lock);

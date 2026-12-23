@@ -37,6 +37,7 @@
 #include "stdafx.h"
 #include <format>
 #include "VideoRenderer.h"
+#include "Threads.h"
 #include "HdrCurveTune.h"
 
 namespace {
@@ -61,18 +62,6 @@ struct TuneThreadArgs {
 	int mode;
 	HMODULE module;
 };
-
-void NameThisThread(const wchar_t* name)
-{
-	using PFN_SetThreadDescription = HRESULT(WINAPI*)(HANDLE, PCWSTR);
-	static PFN_SetThreadDescription pfn = []() -> PFN_SetThreadDescription {
-		const HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
-		return kernel ? (PFN_SetThreadDescription)GetProcAddress(kernel, "SetThreadDescription") : nullptr;
-	}();
-	if (pfn) {
-		pfn(GetCurrentThread(), name);
-	}
-}
 
 std::wstring Seconds(REFERENCE_TIME t)
 {

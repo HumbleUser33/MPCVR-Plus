@@ -138,10 +138,7 @@ public:
 	double LastMs() const { return m_timesCount ? m_times[(m_timesNext + std::size(m_times) - 1) % std::size(m_times)] : -1.0; }
 	int TimedCount() const { return m_timesCount; }
 	uint64_t JobsDone() const { return m_jobsOk.load(); }
-	UINT NetWidth() const { return m_Wp; }
-	UINT NetHeight() const { return m_Hp; }
 	const std::wstring& ModelName() const { return m_modelName; }
-	bool OnTensorRT() const { return m_bTrt; }
 	// Why TensorRT is not what runs, where its folder is there; empty otherwise.
 	std::wstring TensorRTWhy() const { std::lock_guard lock(m_mutex); return m_trtWhy; }
 
@@ -197,7 +194,6 @@ private:
 	uint64_t m_pairUp = 0;
 	Tex2D_t m_out[kOutputs];
 	CComPtr<ID3D12Resource> m_out12[kOutputs];
-	bool m_outFailed[kOutputs] = {};
 	uint64_t m_outJob[kOutputs] = {};      // the job that made what each holds, its last failed one 0
 
 	// Direct3D 12

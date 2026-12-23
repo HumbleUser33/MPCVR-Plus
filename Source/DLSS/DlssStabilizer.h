@@ -145,7 +145,6 @@ public:
 	float GetFlowFactor() const { return m_Stage.GetFlowFactor(); }
 	ID3D11Texture2D* GetBlockField() const { return m_Stage.GetBlockField(); }
 	const CDlssOpticalFlow& GetFlow() const { return m_Stage.GetFlow(); }   // the engine's own output, for the harness
-	const CMotionStage& GetStage() const { return m_Stage; }
 
 	// After DLSS: the steadied picture into GetResult(). strength 0..1, 1 being the
 	// measured setting. Only a new picture moves the history on. A redraw

@@ -40,6 +40,15 @@
 
 namespace Logo {
 
+// Planes as they were read back from the GPU: 16-bit code values, `channels` of them a pixel,
+// the rows end to end. The render thread only copies the rows; what makes them the analysis's
+// planes is the worker's to do.
+struct RawPlanes {
+	int w = 0, h = 0, channels = 1;
+	std::vector<uint16_t> v;
+	Plane Channel(int channel) const;
+};
+
 class CWorker
 {
 public:
@@ -59,15 +68,17 @@ public:
 	// What the render thread is to read back next: the luma (scale 1 or 2), or the box.
 	bool WantsLuma(int* scale) const;
 	bool WantsBox(Rect* box) const;
-	// The pictures it asked for. Called from the render thread; never waits for the work.
-	void PushLuma(Plane&& luma);
-	void PushBox(Crop&& crop);
+	// The pictures it asked for. Called from the render thread, as the two above and TakeMaps:
+	// none of them waits, for the work nor for the lock (Threads.h).
+	void PushLuma(RawPlanes&& luma);
+	void PushBox(RawPlanes&& luma, RawPlanes&& chroma);
 
 	// The latest fit, once each time a new one is ready.
 	bool TakeMaps(Maps& out, bool* final);
 	// The file the final fit was kept in, if any.
 	std::wstring StoredPath() const;
-	// For the statistics and the settings page.
+	// For the statistics and the settings page, while they are up: the one that waits for the lock,
+	// which the worker only holds to hand something over.
 	std::wstring Status() const;
 
 private:
@@ -78,8 +89,9 @@ private:
 	std::thread m_thread;
 	mutable std::mutex m_lock;
 	std::condition_variable m_wake;
-	std::deque<Plane> m_luma;
-	std::deque<Crop> m_crops;
+	struct RawBox { RawPlanes luma, chroma; };   // Cb and Cr side by side
+	std::deque<RawPlanes> m_luma;
+	std::deque<RawBox> m_crops;
 	bool m_quit = false;
 
 	std::atomic<Phase> m_phase{ Phase::Idle };

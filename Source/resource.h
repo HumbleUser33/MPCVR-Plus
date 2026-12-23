@@ -313,7 +313,6 @@
 #define IDC_EDIT6                       1211
 #define IDC_EDIT7                       1212
 #define IDC_BUTTON2                     1213
-#define IDC_STATIC20                    1214
 #define IDC_STATIC21                    1215
 #define IDC_STATIC22                    1216
 #define IDC_STATIC23                    1217
@@ -330,7 +329,6 @@
 #define IDC_STATIC30                    1229
 #define IDC_STATIC31                    1230
 #define IDC_STATIC32                    1231
-#define IDC_STATIC33                    1232
 #define IDC_BUTTON3                     1233
 #define IDC_CHECK25                     1237
 #define IDC_COMBO15                     1238

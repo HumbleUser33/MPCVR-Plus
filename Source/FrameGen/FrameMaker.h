@@ -158,8 +158,6 @@ public:
 	// it: the newer of the two pictures are made between. Another size or format starts over,
 	// with nothing before it (bStartedOver). False when the copies could not be made.
 	bool Take(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, ID3D11Texture2D* pBackBuffer, const CRect& rect, bool& bStartedOver);
-	bool HaveLast() const { return m_bHaveLast; }
-	bool HaveBefore() const { return m_bHaveBefore; }
 	bool HavePair() const { return m_bHaveLast && m_bHaveBefore; }
 	ID3D11ShaderResourceView* Last() const { return m_pictures[m_last].pShaderResource; }
 	ID3D11ShaderResourceView* Before() const { return m_pictures[1 - m_last].pShaderResource; }

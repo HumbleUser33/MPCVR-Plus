@@ -118,9 +118,6 @@ void CVRMainPPage::SetControls()
 	SendDlgItemMessageW(IDC_SLIDER2, TBM_SETPOS, 1, m_SetsPP.iSDRDisplayNits / SDR_NITS_STEP);
 	GetDlgItem(IDC_EDIT1).SetWindowTextW(std::to_wstring(m_SetsPP.iSDRDisplayNits).c_str());
 
-	CheckDlgButton(IDC_CHECK27, m_SetsPP.bVPReplaceChroma     ? BST_CHECKED : BST_UNCHECKED);
-	ComboBox_SetCurSel(GetDlgItem(IDC_SHARPEN), m_SetsPP.iSharpen);
-	SendDlgItemMessageW(IDC_SHARPEN_LEVEL, TBM_SETPOS, 1, m_SetsPP.iSharpenLevel);
 	CheckDlgButton(IDC_CHECK6, m_SetsPP.bInterpolateAt50pct   ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(IDC_CHECK10, m_SetsPP.bUseDither           ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(IDC_CHECK17, m_SetsPP.bDeintBlend          ? BST_CHECKED : BST_UNCHECKED);
@@ -129,12 +126,11 @@ void CVRMainPPage::SetControls()
 	CheckDlgButton(IDC_CHECK15, m_SetsPP.bVBlankBeforePresent ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(IDC_CHECK13, m_SetsPP.bAdjustPresentTime   ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(IDC_CHECK16, m_SetsPP.bReinitByDisplay     ? BST_CHECKED : BST_UNCHECKED);
-	CheckDlgButton(IDC_CHECK26, m_SetsPP.bDlssRenderAhead     ? BST_CHECKED : BST_UNCHECKED);
 
 	SendDlgItemMessageW(IDC_COMBO6, CB_SETCURSEL, m_SetsPP.iResizeStats, 0);
 
-	ComboBox_SelectByItemData(m_hWnd, IDC_COMBO5, m_SetsPP.iChromaScaling);
-	ComboBox_SelectByItemData(m_hWnd, IDC_COMBO2, m_SetsPP.iUpscaling);
+	SendDlgItemMessageW(IDC_COMBO5, CB_SETCURSEL, m_SetsPP.iChromaScaling, 0);
+	SendDlgItemMessageW(IDC_COMBO2, CB_SETCURSEL, m_SetsPP.iUpscaling, 0);
 	SendDlgItemMessageW(IDC_COMBO3, CB_SETCURSEL, m_SetsPP.iDownscaling, 0);
 	SendDlgItemMessageW(IDC_COMBO4, CB_SETCURSEL, m_SetsPP.iSwapEffect, 0);
 
@@ -164,8 +160,8 @@ void CVRMainPPage::EnableControls()
 		GetDlgItem(IDC_COMBO7).EnableWindow(bEnable);
 		GetDlgItem(IDC_STATIC6).EnableWindow(bEnable);
 		GetDlgItem(IDC_SLIDER1).EnableWindow(bEnable);
-		// Super Resolution is settled below, with the rest of what the processor is
-		// really doing: asking for it is not enough to make it happen.
+		GetDlgItem(IDC_STATIC7).EnableWindow(bEnable && m_SetsPP.bVPScaling);
+		GetDlgItem(IDC_COMBO8).EnableWindow(bEnable && m_SetsPP.bVPScaling);
 #ifdef _WIN64
 		GetDlgItem(IDC_CHECK19).EnableWindow(bEnable && (m_SetsPP.bHdrPassthrough || m_SetsPP.bHdrLocalToneMapping));
 #endif
@@ -177,77 +173,6 @@ void CVRMainPPage::EnableControls()
 	GetDlgItem(IDC_EDIT1).EnableWindow(m_SetsPP.bConvertToSdr);
 	GetDlgItem(IDC_SLIDER2).EnableWindow(m_SetsPP.bConvertToSdr);
 	GetDlgItem(IDC_EDIT_DISPLAYMAX).EnableWindow(m_SetsPP.bHdrLocalToneMapping);
-
-	// What the video processor takes, the shaders never see. It converts the formats
-	// ticked above, chroma upsampling included, and resizes as well when "Use for
-	// resizing" is on -- except while DLSS 5 NR or DLSS Super Resolution runs, which
-	// keeps it at the source size and hands the resizing back to the shaders.
-	// DLSS Super Resolution enlarges in its place, so the Upscaling method then only
-	// stands in where it cannot run.
-	// "Replace VP chroma upsampling" gives the chroma of a progressive 4:2:0/4:2:2
-	// picture back to the shaders, and only the chroma: the processor is handed a
-	// 4:4:4 picture and goes on converting and resizing it.
-	// While something plays, the renderer also says what it is really doing with it,
-	// and a list is only greyed when both agree that it has nothing to do: the format
-	// boxes and that option are a rule of thumb for an idle page, since Dolby Vision,
-	// YCgCo and RGB on Nvidia go through the shaders whatever is ticked, and an
-	// interlaced picture keeps the processor whatever the option says.
-	const bool bAllVPFormats = m_SetsPP.VPFmts.bNV12 && m_SetsPP.VPFmts.bP01x
-		&& m_SetsPP.VPFmts.bYUY2 && m_SetsPP.VPFmts.bOther;
-	const bool bVPAvailable = !(m_SetsPP.bUseD3D11 && !IsWindows8OrGreater()); // no D3D11 VP on Windows 7
-	const bool bDlssPass = m_SetsPP.bUseD3D11 && (m_SetsPP.bDlssNR || m_SetsPP.bDlssSR);
-	const bool bChromaToShaders = m_SetsPP.bUseD3D11 && m_SetsPP.bVPReplaceChroma;
-	// The processor can take the picture and still not be the one rebuilding its
-	// chroma: with the option on, the shaders do that before handing it over, and
-	// the chroma list is theirs again while the resizing lists stay its own.
-	const bool bVPTakesPicture = bAllVPFormats && bVPAvailable;
-	const bool bVPConverts = bVPTakesPicture && !bChromaToShaders
-		&& (!m_bRendererActive || (m_uVPUse & VPUSE_Converting));
-	const bool bVPResizes = bVPTakesPicture && m_SetsPP.bVPScaling && !bDlssPass
-		&& (!m_bRendererActive || (m_uVPUse & VPUSE_Resizing));
-
-	const BOOL bChromaList = !bVPConverts;
-	const BOOL bDownscalingList = !bVPResizes;
-	const BOOL bUpscalingList = !bVPResizes && !(m_SetsPP.bUseD3D11 && m_SetsPP.bDlssSR);
-	GetDlgItem(IDC_STATIC40).EnableWindow(bChromaList);
-	GetDlgItem(IDC_COMBO5).EnableWindow(bChromaList);
-	GetDlgItem(IDC_STATIC39).EnableWindow(bUpscalingList);
-	GetDlgItem(IDC_COMBO2).EnableWindow(bUpscalingList);
-	GetDlgItem(IDC_STATIC41).EnableWindow(bDownscalingList);
-	GetDlgItem(IDC_COMBO3).EnableWindow(bDownscalingList);
-	GetDlgItem(IDC_CHECK6).EnableWindow(bUpscalingList || bDownscalingList);
-
-	// RTX Video Super Resolution lives inside the processor and only does something
-	// while the processor is the one enlarging the picture -- which is what "Use for
-	// resizing" gives it, and what a DLSS pass takes away. It also needs a subsampled
-	// picture: the driver leaves a 4:4:4 one untouched, so it can do nothing while
-	// "Replace VP chroma upsampling" is really handing one over. Nothing is taken from
-	// the driver over it -- it is asked for exactly as upstream asks -- but the line
-	// greys, because a control that cannot change the picture should say so rather
-	// than look available. An interlaced source keeps the processor's own chroma, so
-	// there the pre-pass stands aside and this stays live.
-#ifdef _WIN64
-	const bool bChromaReplacedNow = bChromaToShaders
-		&& (!m_bRendererActive || !(m_uVPUse & VPUSE_Converting));
-	const BOOL bSuperRes = m_SetsPP.bUseD3D11 && IsWindows10OrGreater()
-		&& bVPResizes && !bChromaReplacedNow;
-#else
-	const BOOL bSuperRes = FALSE; // the extension is x64 only
-#endif
-	GetDlgItem(IDC_STATIC7).EnableWindow(bSuperRes);
-	GetDlgItem(IDC_COMBO8).EnableWindow(bSuperRes);
-
-	// The sharpening pass is a Direct3D 11 one, and its intensity says nothing
-	// while no method is chosen.
-	GetDlgItem(IDC_STATIC_SHARPEN).EnableWindow(m_SetsPP.bUseD3D11);
-	GetDlgItem(IDC_SHARPEN).EnableWindow(m_SetsPP.bUseD3D11);
-	const BOOL bSharpLevel = m_SetsPP.bUseD3D11 && m_SetsPP.iSharpen != SHARPEN_Disabled;
-	GetDlgItem(IDC_STATIC_SHARPEN_LEVEL).EnableWindow(bSharpLevel);
-	GetDlgItem(IDC_SHARPEN_LEVEL).EnableWindow(bSharpLevel);
-
-	// Render ahead and the chroma replacement belong to the Direct3D 11 processor.
-	GetDlgItem(IDC_CHECK26).EnableWindow(m_SetsPP.bUseD3D11);
-	GetDlgItem(IDC_CHECK27).EnableWindow(m_SetsPP.bUseD3D11);
 	const BOOL bLocal = m_SetsPP.bUseD3D11 && m_SetsPP.bHdrLocalToneMapping && IsWindows10OrGreater();
 	GetDlgItem(IDC_STATIC_DVTM).EnableWindow(bLocal);
 	GetDlgItem(IDC_COMBO_DVTM).EnableWindow(bLocal);
@@ -291,8 +216,6 @@ HRESULT CVRMainPPage::OnActivate()
 
 	m_pVideoRenderer->GetSettings(m_SetsPP);
 	m_oldSDRDisplayNits = m_SetsPP.iSDRDisplayNits;
-	m_bRendererActive = m_pVideoRenderer->GetActive();
-	m_uVPUse = m_bRendererActive ? m_pVideoRenderer->GetVideoProcessorUse() : 0;
 
 	if (!IsWindows7SP1OrGreater()) {
 		GetDlgItem(IDC_CHECK1).EnableWindow(FALSE);
@@ -341,32 +264,16 @@ HRESULT CVRMainPPage::OnActivate()
 	SendDlgItemMessageW(IDC_COMBO7, CB_ADDSTRING, 0, (LPARAM)L"Allow turn on/off (fullscreen)");
 	SendDlgItemMessageW(IDC_COMBO7, CB_ADDSTRING, 0, (LPARAM)L"Allow turn on/off");
 
-	// Both lists are shown best first, as they measured on ten film references
-	// brought from 1080p to 4K (tools/dlssnr_probe, --tchroma and --tupscale, the
-	// tables in README-DLSS5.md). The number each entry carries is what is saved, so
-	// the order can change without moving anybody's setting.
-	ComboBox_AddStringData(m_hWnd, IDC_COMBO5, L"EWA Lanczos Sharp",  CHROMA_EwaLanczosSharp);
-	ComboBox_AddStringData(m_hWnd, IDC_COMBO5, L"EWA Ginseng",        CHROMA_EwaGinseng);
-	ComboBox_AddStringData(m_hWnd, IDC_COMBO5, L"Jinc (EWA)",         CHROMA_Jinc);
-	ComboBox_AddStringData(m_hWnd, IDC_COMBO5, L"RAVU-zoom",          CHROMA_RAVU);
-	ComboBox_AddStringData(m_hWnd, IDC_COMBO5, L"Catmull-Rom",        CHROMA_CatmullRom);
-	ComboBox_AddStringData(m_hWnd, IDC_COMBO5, L"FSRCNNX 8 AR",       CHROMA_FSRCNNX8AR);
-	ComboBox_AddStringData(m_hWnd, IDC_COMBO5, L"Bilinear",           CHROMA_Bilinear);
-	ComboBox_AddStringData(m_hWnd, IDC_COMBO5, L"Nearest-neighbor",   CHROMA_Nearest);
+	SendDlgItemMessageW(IDC_COMBO5, CB_ADDSTRING, 0, (LPARAM)L"Nearest-neighbor");
+	SendDlgItemMessageW(IDC_COMBO5, CB_ADDSTRING, 0, (LPARAM)L"Bilinear");
+	SendDlgItemMessageW(IDC_COMBO5, CB_ADDSTRING, 0, (LPARAM)L"Catmull-Rom");
 
-	ComboBox_AddStringData(m_hWnd, IDC_COMBO2, L"ArtCNN C4F16 DS",    UPSCALE_ArtCNN);
-	ComboBox_AddStringData(m_hWnd, IDC_COMBO2, L"Anime4K CNN x2 M AR", UPSCALE_Anime4KAR);
-	ComboBox_AddStringData(m_hWnd, IDC_COMBO2, L"RAVU-zoom",          UPSCALE_RAVUZoom);
-	ComboBox_AddStringData(m_hWnd, IDC_COMBO2, L"FSRCNNX 16 AR",      UPSCALE_FSRCNNX16AR);
-	ComboBox_AddStringData(m_hWnd, IDC_COMBO2, L"FSRCNNX 8 AR",       UPSCALE_FSRCNNX8AR);
-	ComboBox_AddStringData(m_hWnd, IDC_COMBO2, L"FSRCNNX 16",         UPSCALE_FSRCNNX16);
-	ComboBox_AddStringData(m_hWnd, IDC_COMBO2, L"FSRCNNX 8",          UPSCALE_FSRCNNX8);
-	ComboBox_AddStringData(m_hWnd, IDC_COMBO2, L"Catmull-Rom",        UPSCALE_CatmullRom);
-	ComboBox_AddStringData(m_hWnd, IDC_COMBO2, L"Lanczos2",           UPSCALE_Lanczos2);
-	ComboBox_AddStringData(m_hWnd, IDC_COMBO2, L"Mitchell-Netravali", UPSCALE_Mitchell);
-	ComboBox_AddStringData(m_hWnd, IDC_COMBO2, L"Lanczos3",           UPSCALE_Lanczos3);
-	ComboBox_AddStringData(m_hWnd, IDC_COMBO2, L"Jinc2m",             UPSCALE_Jinc2);
-	ComboBox_AddStringData(m_hWnd, IDC_COMBO2, L"Nearest-neighbor",   UPSCALE_Nearest);
+	SendDlgItemMessageW(IDC_COMBO2, CB_ADDSTRING, 0, (LPARAM)L"Nearest-neighbor");
+	SendDlgItemMessageW(IDC_COMBO2, CB_ADDSTRING, 0, (LPARAM)L"Mitchell-Netravali");
+	SendDlgItemMessageW(IDC_COMBO2, CB_ADDSTRING, 0, (LPARAM)L"Catmull-Rom");
+	SendDlgItemMessageW(IDC_COMBO2, CB_ADDSTRING, 0, (LPARAM)L"Lanczos2");
+	SendDlgItemMessageW(IDC_COMBO2, CB_ADDSTRING, 0, (LPARAM)L"Lanczos3");
+	SendDlgItemMessageW(IDC_COMBO2, CB_ADDSTRING, 0, (LPARAM)L"Jinc2m");
 
 	SendDlgItemMessageW(IDC_COMBO3, CB_ADDSTRING, 0, (LPARAM)L"Box");
 	SendDlgItemMessageW(IDC_COMBO3, CB_ADDSTRING, 0, (LPARAM)L"Bilinear");
@@ -377,17 +284,6 @@ HRESULT CVRMainPPage::OnActivate()
 
 	SendDlgItemMessageW(IDC_COMBO4, CB_ADDSTRING, 0, (LPARAM)L"Discard");
 	SendDlgItemMessageW(IDC_COMBO4, CB_ADDSTRING, 0, (LPARAM)L"Flip");
-
-	// In the order of the enum, so the position is the value.
-	SendDlgItemMessageW(IDC_SHARPEN, CB_ADDSTRING, 0, (LPARAM)L"Disabled");
-	SendDlgItemMessageW(IDC_SHARPEN, CB_ADDSTRING, 0, (LPARAM)L"Adaptive-Sharpen");
-	SendDlgItemMessageW(IDC_SHARPEN, CB_ADDSTRING, 0, (LPARAM)L"Unsharp + Clamp");
-
-	// Five levels, and one of them under the pointer at every tick.
-	SendDlgItemMessageW(IDC_SHARPEN_LEVEL, TBM_SETRANGE, 0, MAKELONG(SHARPEN_LEVEL_MIN, SHARPEN_LEVEL_MAX));
-	SendDlgItemMessageW(IDC_SHARPEN_LEVEL, TBM_SETTIC, 0, 1);
-	SendDlgItemMessageW(IDC_SHARPEN_LEVEL, TBM_SETLINESIZE, 0, 1);
-	SendDlgItemMessageW(IDC_SHARPEN_LEVEL, TBM_SETPAGESIZE, 0, 1);
 
 	SendDlgItemMessageW(IDC_SLIDER1, TBM_SETRANGE, 0, MAKELONG(0, 2));
 	SendDlgItemMessageW(IDC_SLIDER1, TBM_SETTIC, 0, 1);
@@ -421,28 +317,17 @@ HRESULT CVRMainPPage::OnActivate()
 	SetCursor(m_hWnd, IDC_COMBO1, IDC_HAND);
 
 	AddHint(IDC_CHECK5,
-		L"Fast, not always good. Untick it to resize with shaders.\n"
-		"It decides the resizing and nothing else: the chroma is the\n"
-		"business of the formats above and of \"Replace VP chroma\n"
-		"upsampling\".\n"
-		"\"Request Super Resolution\" needs it -- the processor can\n"
-		"only enhance a picture it is enlarging itself. DLSS takes\n"
-		"the resizing back while it runs.");
+		L"It works fast, but it's not always good.\n"
+		"Disable it if you want to use shaders for resizing.");
 	AddHint(IDC_COMBO8,
-		L"Direct3D 11. Nvidia RTX (x64) or Intel UHD 610 and later.\n"
-		"The processor sharpens as it enlarges.\n"
-		"Greyed unless it is the one enlarging: tick \"Use for\n"
-		"resizing\". DLSS takes the enlarging back while it runs.\n"
-		"Greyed too while \"Replace VP chroma upsampling\" hands it a\n"
-		"4:4:4 picture, which the driver will not touch. Untick that\n"
-		"to have this back.");
+		L"Available for Direct3D 11.\n"
+		"Requires hardware and driver support:\n"
+		"- Intel Graphics UHD 610 or later\n"
+		"- Nvidia RTX (x64 only)");
 	AddHint(IDC_CHECK19,
-		L"Direct3D 11. Nvidia RTX (x64).\n"
-		"An HDR picture out of an SDR source, tone mapped by the\n"
-		"driver. It works at any depth: measured here, 8-bit 36.9,\n"
-		"10-bit 4:2:0 36.7, 4:4:4 37.7.\n"
-		"Needs HDR passthrough and an HDR display. The statistics\n"
-		"carry a star while the driver is really doing it.");
+		L"Available for Direct3D 11.\n"
+		"Requires hardware and driver support:\n"
+		"- Nvidia RTX (x64 only)");
 	AddHint(IDC_COMBO10,
 		L"Available for Direct3D 11.\n"
 		"Applies to HDR10, HLG and Dolby Vision.\n"
@@ -458,104 +343,25 @@ HRESULT CVRMainPPage::OnActivate()
 		"Tone map from the measured peak of each frame\n"
 		"instead of the peak in the metadata.");
 	AddHint(IDC_COMBO5,
-		L"For YUV 4:2:0/4:2:2 when the video processor does not\n"
-		"convert them; greyed while it does, but still used for what\n"
-		"it refuses (Dolby Vision, YCgCo, RGB on Nvidia).\n"
-		"Listed best first, measured on 1080p film. Jinc (EWA) is\n"
-		"the best and costs nothing extra; RAVU-zoom (+0.5 dB) and\n"
-		"FSRCNNX 8 AR (-0.2 dB on film, +2.3 on drawn lines) cost a\n"
-		"few milliseconds. Direct3D 11 and 4:2:0 in planes.");
-	AddHint(IDC_SHARPEN,
-		L"Direct3D 11. Sharpens after the resize, so it works whatever\n"
-		"enlarged the picture -- and on a film already at the screen's\n"
-		"size, where nothing else can.\n"
-		"Adaptive-Sharpen sharpens the blurred edges most and the flat\n"
-		"areas least: measured here, the only one that does not amplify\n"
-		"the grain, and the one that costs least on a compressed film.\n"
-		"It is also the dearest, about 3 ms for a 4K frame.\n"
-		"Unsharp + Clamp is a plain unsharp mask held to the range its\n"
-		"neighbours really cover, which is what stops the halo. Five\n"
-		"times cheaper and the lowest ringing of all on a clean source.\n"
-		"It adds to RTX Video Super Resolution and to DLSS, which\n"
-		"sharpen as well -- nothing here prevents it.");
-	AddHint(IDC_SHARPEN_LEVEL,
-		L"Five levels, and a level means the same amount of sharpening\n"
-		"whichever method is chosen: each one's setting was read off its\n"
-		"own curve at the same five edge gradients.\n"
-		"3 is where both come closest to the truth, measured on ten 4K\n"
-		"frames; 4 and 5 are past that, for a taste rather than for\n"
-		"fidelity.");
-	AddHint(IDC_CHECK27,
-		L"Direct3D 11.\n"
-		"The shaders rebuild the chroma with the method above and\n"
-		"hand the processor a 4:4:4 picture, so it stays in the\n"
-		"chain. Its own chroma is about bilinear and shifts the\n"
-		"colour on 10-bit: this gains 5.6 dB there, 0.6 dB on 8-bit.\n"
-		"It costs RTX Video Super Resolution, which does nothing to\n"
-		"a 4:4:4 picture. RTX Video HDR is unaffected.\n"
-		"Progressive YUV only: interlaced keeps the processor\'s\n"
-		"chroma, and 4:4:4 and RGB have none to rebuild.");
+		L"Used for YUV 4:2:0/4:2:2 input formats\n"
+		"when the DVXA2/D3D11 Video Processor is not active.");
 	AddHint(IDC_COMBO2,
-		L"Used to enlarge when the video processor does not resize;\n"
-		"greyed while it does, or while DLSS Super Resolution runs.\n"
-		"Listed best first, measured on film brought to 4K. FSRCNNX\n"
-		"and ArtCNN double the luma through a small network,\n"
-		"RAVU-zoom enlarges to any size; the colour is Catmull-Rom.\n"
-		"ArtCNN C4F16 DS is the best on grain and compression and\n"
-		"the dearest: about 13 ms, 1080p to 4K, on an RTX 3050.\n"
-		"AR keeps what the network invented inside the source\'s own\n"
-		"range; FSRCNNX rings without it. Direct3D 11.");
+		L"Used to increase image size when the\n"
+		"DVXA2/D3D11 Video Processor is not used for resizing.");
 	AddHint(IDC_COMBO3,
-		L"Used to reduce when the video processor does not resize;\n"
-		"greyed while it does. DLSS hands the resizing back here.");
+		L"Used to reduce image size when the\n"
+		"DVXA2/D3D11 Video Processor is not used for resizing.");
 	AddHint(IDC_COMBO4,
-		L"\'Flip\' is more efficient, but \'Discard\' may work\n"
+		L"'Flip' is more efficient, but 'Discard' may work\n"
 		"more correctly in some rare situations.");
-	AddHint(IDC_CHECK26,
-		L"Direct3D 11.\n"
-		"Starts each picture earlier by the time the heavy passes\n"
-		"take -- DLSS, FSRCNNX, RAVU-zoom -- and holds it until its\n"
-		"own time, so they do not make the video late against the\n"
-		"audio. Does nothing while none of them runs.");
 
-	// The frame never tells this page that another one applied something, and it does
-	// not always send WM_SHOWWINDOW when the tab comes back either.
-	SetTimer(kRefreshTimer, 500);
-
-	// From here on an edit is the user's: SetDirty does nothing before this, so filling
-	// the controls in above does not light the Apply button.
 	m_bActivated = true;
-
-	return S_OK;
-}
-
-HRESULT CVRMainPPage::OnDeactivate()
-{
-	KillTimer(kRefreshTimer);
 
 	return S_OK;
 }
 
 INT_PTR CVRMainPPage::OnReceiveMessage(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
-	if ((uMsg == WM_TIMER && wParam == kRefreshTimer || uMsg == WM_SHOWWINDOW && wParam) && m_pVideoRenderer) {
-		// What the DLSS page holds is read back from the renderer, and so is what it is
-		// doing with the picture: both decide part of the greying here. Only those
-		// fields are taken, never an edit made on this page, and nothing is touched
-		// while nothing has moved.
-		Settings_t current;
-		m_pVideoRenderer->GetSettings(current);
-		const bool bActive = m_pVideoRenderer->GetActive();
-		const unsigned uVPUse = bActive ? m_pVideoRenderer->GetVideoProcessorUse() : 0;
-		if (current.bDlssNR != m_SetsPP.bDlssNR || current.bDlssSR != m_SetsPP.bDlssSR
-				|| bActive != m_bRendererActive || uVPUse != m_uVPUse || uMsg == WM_SHOWWINDOW) {
-			CopyDlssSettings(m_SetsPP, current);
-			m_bRendererActive = bActive;
-			m_uVPUse = uVPUse;
-			EnableControls();
-		}
-	}
-
 	if (uMsg == WM_COMMAND) {
 		LRESULT lValue;
 		const int nID = LOWORD(wParam);
@@ -581,7 +387,8 @@ INT_PTR CVRMainPPage::OnReceiveMessage(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
 			if (nID == IDC_CHECK5) {
 				m_SetsPP.bVPScaling = IsDlgButtonChecked(IDC_CHECK5) == BST_CHECKED;
 				SetDirty();
-				EnableControls(); // Super Resolution follows it, and so do the shader lists
+				GetDlgItem(IDC_STATIC7).EnableWindow(m_SetsPP.bVPScaling && m_SetsPP.bUseD3D11 && IsWindows10OrGreater());
+				GetDlgItem(IDC_COMBO8).EnableWindow(m_SetsPP.bVPScaling && m_SetsPP.bUseD3D11 && IsWindows10OrGreater());
 				return (LRESULT)1;
 			}
 			if (nID == IDC_CHECK6) {
@@ -589,29 +396,24 @@ INT_PTR CVRMainPPage::OnReceiveMessage(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
 				SetDirty();
 				return (LRESULT)1;
 			}
-			// What the video processor takes decides which shader lists still serve.
 			if (nID == IDC_CHECK7) {
 				m_SetsPP.VPFmts.bNV12 = IsDlgButtonChecked(IDC_CHECK7) == BST_CHECKED;
 				SetDirty();
-				EnableControls();
 				return (LRESULT)1;
 			}
 			if (nID == IDC_CHECK8) {
 				m_SetsPP.VPFmts.bP01x = IsDlgButtonChecked(IDC_CHECK8) == BST_CHECKED;
 				SetDirty();
-				EnableControls();
 				return (LRESULT)1;
 			}
 			if (nID == IDC_CHECK9) {
 				m_SetsPP.VPFmts.bYUY2 = IsDlgButtonChecked(IDC_CHECK9) == BST_CHECKED;
 				SetDirty();
-				EnableControls();
 				return (LRESULT)1;
 			}
 			if (nID == IDC_CHECK4) {
 				m_SetsPP.VPFmts.bOther = IsDlgButtonChecked(IDC_CHECK4) == BST_CHECKED;
 				SetDirty();
-				EnableControls();
 				return (LRESULT)1;
 			}
 			if (nID == IDC_CHECK10) {
@@ -642,17 +444,6 @@ INT_PTR CVRMainPPage::OnReceiveMessage(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
 			if (nID == IDC_CHECK16) {
 				m_SetsPP.bReinitByDisplay = IsDlgButtonChecked(IDC_CHECK16) == BST_CHECKED;
 				SetDirty();
-				return (LRESULT)1;
-			}
-			if (nID == IDC_CHECK26) {
-				m_SetsPP.bDlssRenderAhead = IsDlgButtonChecked(IDC_CHECK26) == BST_CHECKED;
-				SetDirty();
-				return (LRESULT)1;
-			}
-			if (nID == IDC_CHECK27) {
-				m_SetsPP.bVPReplaceChroma = IsDlgButtonChecked(IDC_CHECK27) == BST_CHECKED;
-				SetDirty();
-				EnableControls(); // the Chroma upsampling list comes back with it
 				return (LRESULT)1;
 			}
 			if (nID == IDC_CHECK18) {
@@ -732,7 +523,7 @@ INT_PTR CVRMainPPage::OnReceiveMessage(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
 				return (LRESULT)1;
 			}
 			if (nID == IDC_COMBO5) {
-				lValue = ComboBox_GetCurItemData(m_hWnd, IDC_COMBO5);
+				lValue = SendDlgItemMessageW(IDC_COMBO5, CB_GETCURSEL, 0, 0);
 				if (lValue != m_SetsPP.iChromaScaling) {
 					m_SetsPP.iChromaScaling = lValue;
 					SetDirty();
@@ -740,19 +531,10 @@ INT_PTR CVRMainPPage::OnReceiveMessage(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
 				return (LRESULT)1;
 			}
 			if (nID == IDC_COMBO2) {
-				lValue = ComboBox_GetCurItemData(m_hWnd, IDC_COMBO2);
+				lValue = SendDlgItemMessageW(IDC_COMBO2, CB_GETCURSEL, 0, 0);
 				if (lValue != m_SetsPP.iUpscaling) {
 					m_SetsPP.iUpscaling = lValue;
 					SetDirty();
-				}
-				return (LRESULT)1;
-			}
-			if (nID == IDC_SHARPEN) {
-				lValue = SendDlgItemMessageW(IDC_SHARPEN, CB_GETCURSEL, 0, 0);
-				if (lValue != m_SetsPP.iSharpen) {
-					m_SetsPP.iSharpen = lValue;
-					SetDirty();
-					EnableControls(); // the intensity comes and goes with it
 				}
 				return (LRESULT)1;
 			}
@@ -844,14 +626,6 @@ INT_PTR CVRMainPPage::OnReceiveMessage(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
 		}
 	}
 	else if (uMsg == WM_HSCROLL) {
-		if ((HWND)lParam == GetDlgItem(IDC_SHARPEN_LEVEL)) {
-			LRESULT lValue = SendDlgItemMessageW(IDC_SHARPEN_LEVEL, TBM_GETPOS, 0, 0);
-			if (lValue != m_SetsPP.iSharpenLevel) {
-				m_SetsPP.iSharpenLevel = lValue;
-				SetDirty();
-			}
-			return (LRESULT)1;
-		}
 		if ((HWND)lParam == GetDlgItem(IDC_SLIDER1)) {
 			LRESULT lValue = SendDlgItemMessageW(IDC_SLIDER1, TBM_GETPOS, 0, 0);
 			if (lValue != m_SetsPP.iHdrOsdBrightness) {
@@ -897,20 +671,10 @@ HRESULT CVRMainPPage::OnApplyChanges()
 		m_SetsPP.iHdrDisplayMaxNits = displayMaxNits;
 	}
 
-	// The DLSS settings live on their own page, and the toggle key changes them
-	// while this one is open: keep what the renderer holds for them.
-	{
-		Settings_t current;
-		m_pVideoRenderer->GetSettings(current);
-		CopyDlssSettings(m_SetsPP, current);
-	}
-
 	m_pVideoRenderer->SetSettings(m_SetsPP);
 	m_pVideoRenderer->SaveSettings();
 
 	m_oldSDRDisplayNits = m_SetsPP.iSDRDisplayNits;
-
-	EnableControls(); // what was just applied decides part of the greying
 
 	return S_OK;
 }

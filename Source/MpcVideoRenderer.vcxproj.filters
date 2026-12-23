@@ -144,6 +144,9 @@
     <ClCompile Include="VideoRendererInputPin.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="VideoRendererSettings.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="CustomAllocator.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -243,6 +246,12 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="ShippedPresets.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="SettingsField.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Threads.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="HdrCurveTuneProbe.h">

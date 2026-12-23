@@ -128,6 +128,7 @@
     <ClCompile Include="VideoRenderer.cpp" />
     <ClCompile Include="VideoRendererHdrTune.cpp" />
     <ClCompile Include="VideoRendererInputPin.cpp" />
+    <ClCompile Include="VideoRendererSettings.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="csputils.h" />
@@ -175,6 +176,8 @@
     <ClInclude Include="HdrCurve.h" />
     <ClInclude Include="HdrCurveTune.h" />
     <ClInclude Include="ShippedPresets.h" />
+    <ClInclude Include="SettingsField.h" />
+    <ClInclude Include="Threads.h" />
     <ClInclude Include="HdrCurveTuneProbe.h" />
     <ClInclude Include="MediaSampleSideData.h" />
     <ClInclude Include="NvidiaAppSettings.h" />
