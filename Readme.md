@@ -80,8 +80,10 @@ numbers and how they were taken.
 
 ### Detail
 
-- **Deblocking** (PP7, or SPP for a powerful GPU) and **debanding** (libplacebo's), on the
-  decoded picture: the artifact removal madVR has.
+- **Deblocking**, four ways: on the codec's own grid, which leaves a picture without blocks
+  untouched; by a neural network of our own, which keeps grain and texture; PP7 and SPP, which
+  take out more and soften more. And **debanding** (libplacebo's), on the decoded picture: the
+  artifact removal madVR has.
 - **Hide the channel logo**: *Find the logo* finds a TV channel's logo on the film playing,
   its exact shape, and hides it. A list keeps the logos found.
 - **Sharpening**, three methods: Adaptive-Sharpen (best quality, heavier), Unsharp + Clamp

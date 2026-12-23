@@ -2544,7 +2544,8 @@ cured it. Measured with a 30 fps film on a screen at 30Hz (`playback_test --hz 3
 time, with the Sync offset reading -7 throughout.
 
 The renderer now asks DXGI for one picture waiting and no more
-(`IDXGIDevice1::SetMaximumFrameLatency(1)`). Same test: queue 1, on screen +43 ms. At 60Hz
+(`IDXGIDevice1::SetMaximumFrameLatency(1)`; two since December 2026 for the pictures the next may
+replace, which cannot queue). Same test: queue 1, on screen +43 ms. At 60Hz
 nothing moves -- sync offset -7.0 to -7.1 ms across the battery, on screen within 6 ms of the
 picture's time, nothing skipped.
 
@@ -2722,6 +2723,29 @@ more at 2160p for nothing measured: at 23.976Hz and at 60Hz, with the processor'
 play the same, picture for picture. The frame generation takes seven, some of which wait.
 `MPCVR_SWAPCHAIN_BUFFERS=2` in the player's environment gives the two back, to measure it
 again.
+
+**A refresh the system misses.** Now and then a picture ready in time is not put on its refresh: the
+driver polls the card, a program wakes, and the refresh goes by. A picture was presented with a sync
+interval of 1, which kept it its place in the queue and had the next one wait behind it. At a
+film's own rate that is two hitches: the picture before held a refresh longer, every picture after
+it a refresh late, and two seconds later one left out to catch up. Since December 2026 a scheduled
+picture is presented with an interval of 0: the next one takes the place of the one that missed, is
+on its own refresh, and nothing after it is late. It does not tear, which takes a flag the swap chain
+is not made with, and it changes nothing where no refresh is missed, each picture having one of its
+own and one call.
+
+`MPCVR_GPU_STALL=240,100` in the environment holds the GPU up on every 240th picture, a hundred
+copies of a 4K texture, so that a miss is had when it is asked for. The film at 23.976 fps, the screen
+at 23.976Hz, a minute, six of them:
+
+| | shown too long | left out | off their time, at most |
+|---|---|---|---|
+| interval 1 (`MPCVR_PRESENT_INTERVAL=1`) | 6 | 5, about 2 s after each | 66 ms |
+| interval 0 | — | 6, the ones that missed | 21 ms, as on every other picture |
+
+At 60Hz the two play the same but for the 3:2's own accidents. The statistics count the picture that
+missed as *shown late*. Exclusive fullscreen and the frame generation's pictures keep an interval of
+1 or more.
 
 **A swap chain that starts skipping flips.** A 4K HDR10 film at 23.976 fps (film H), MPC-HC
 fullscreen on the television at 23.976Hz, the video processor's chain with HDR output, the
@@ -3224,21 +3248,33 @@ every 41.7 ms: the high model cannot, on this card, at any size a film is shown 
 film at a quarter of its rate, the pictures at 1/4, 2/4 and 3/4 between two, it makes 35.61, 34.36 and
 35.84 dB against the medium's 35.50, 34.29 and 35.80: 0.04 to 0.11 dB for seven times the cost.
 
-**EchoFG's pictures after a pair's first cost less than the first.** EchoFG analyses part of the
-work from the pair alone: the match errors, the vectors carried onto the picture before, and the
-floor its grain matching measures. It does this for the first picture made between two drawn ones
-and keeps it for the others. The frame generation makes two pictures a pair at 24 fps on 60Hz, and
-four or five at 120Hz. On the RTX 4060 (`--tfggen`, three pictures a pair):
+**What EchoFG costs.** Part of its work is the pair's and not a picture's: the match errors, the
+vectors carried onto the picture before, and the floor its grain matching measures. It is done once,
+for the first picture made between two drawn ones, and kept for the others: the frame generation
+makes two pictures a pair at 24 fps on 60Hz, and four or five at 120Hz. In December 2026 its passes
+were gone over one by one. On the RTX 4060, the GPU's time for the first picture of a pair and for
+each after it (`--tfggen`, the film at 1080p, three pictures a pair):
 
-- on an SDR picture, with its grain matching, a picture after the first costs 0.54 ms of GPU at
-  1080p against 1.20 for the first, and 1.53 ms at 4K against 3.51;
-- on an HDR picture, which has no grain matching, it costs 1.17 ms against 1.60 at 1080p, and 3.73
-  against 4.79 at 4K.
+| | before | since |
+|---|---|---|
+| 1080p, SDR | 0.84 and 0.53 ms | 0.33 and 0.24 ms |
+| 1080p, HDR | 1.55 and 1.15 ms | 0.46 and 0.28 ms |
 
-Each is the picture made from nothing, to the byte. `--tfggen` makes every picture both ways, and
-`--tcadencemade` makes four pictures of one pair through the frame maker. The renderer times the
-first picture of a pair and counts that time for each, so the later ones finish sooner than it
-plans.
+At 2160p the pair's passes and a picture's take 2.8 ms where they took 4.5, and a picture after the
+first 1.7 where it took 2.0 (`--tcadencemade`). The pictures are the same, or 0.03 to 0.05 dB nearer
+the film's own: an HDR picture is turned to the SDR view its matching works on once, and not at each
+of ten samples a pixel; the grain's floor is measured on points its cells share; what looked for
+marks that were never there is gone; its vectors come one a cell, which is all it made of them, 31 MB
+less at 2160p; and Optical Flow's, one for 8 x 8 pixels at 1080p, are worked on in cells of 4 at every
+size (EchoStorm's, one a pixel, keep cells of 2 up to 2560 pixels wide).
+
+The pair's work is asked for as soon as the picture is drawn, before the frame held from the
+interval before is even presented; RIFE is asked for its pictures at the same moment. The first
+picture made used to carry all of it, after the CPU had waited for both. Each picture is planned at
+its own cost, and the statistics' *Total* says the pair's.
+
+A picture made from what was kept is the picture made from nothing, to the byte: `--tfggen` makes
+every one both ways, and `--tcadencemade` makes four pictures of one pair through the frame maker.
 
 The first picture is made as the model is loaded, on the thread that loads it, and shown to nobody:
 made by the render thread for the film, it left that thread and the GPU late for the pictures after
@@ -4413,10 +4449,12 @@ mpc-hc64.exe film.mkv
 python pacing_report.py C:\temp\pacing.csv [--skip 3] [--rows 40] [--plot]
 ```
 
-The report says, for each stretch between two seeks: the screen's real period and the clock's
-rate against the performance counter; on which refresh each picture was shown and how many
+The report says, for each stretch between two seeks: how the pictures went on the screen -- put
+together with the desktop, on a plane of their own, flipped -- and when that changed; the screen's
+real period and the clock's rate against the performance counter; on which refresh each picture was shown and how many
 were shown a refresh too long or not at all, with the times; how long after its own time each
-reached the screen; where in a refresh `Present` was called and how long it took to return.
+reached the screen; where in a refresh `Present` was called, how long after the moment chosen for
+it, and how long it took to return; and how many pictures were presented and never seen.
 Every figure in *A refresh chosen for every picture* comes from it.
 
 The same line says whether DLSS 5 NR and DLSS Super Resolution really ran on the picture,
@@ -4451,7 +4489,9 @@ evaluation of DLSS 5 NR give up (see *An evaluation that fails*).
 
 The first note of a trace is the swap chain: its size, how many buffers it has and whether it
 is exclusive. `MPCVR_SWAPCHAIN_BUFFERS=n` forces that count (see *A refresh chosen for every
-picture*). `MPCVR_SWAPCHAIN_RENEW=0` leaves flips the system holds back as they are, with a note
+picture*), `MPCVR_PRESENT_INTERVAL=1` has a picture wait for the one before it, and
+`MPCVR_GPU_STALL=<pictures>,<copies>` holds the GPU up every so many pictures (*A refresh the system
+misses*, there). `MPCVR_SWAPCHAIN_RENEW=0` leaves flips the system holds back as they are, with a note
 each time the swap chain would have been renewed (see *A swap chain that starts skipping
 flips*), for as long as the system's own tools need them to last. `MPCVR_DWM_KEEPALIVE=0`
 leaves DWM to compose when it likes in a window (see *Why the times went astray*).
