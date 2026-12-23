@@ -1787,7 +1787,7 @@ void CDX11VideoProcessor::UpdateTexParams(int cdepth)
 			m_InternalTexFmt = DXGI_FORMAT_R16G16B16A16_FLOAT;
 			break;
 		}
-		m_InternalTexFmt = (cdepth > 8 || m_bVPUseRTXVideoHDR) ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM;
+		m_InternalTexFmt = (cdepth > 8 || m_bVPUseRTXVideoHDR || m_bCleanDeep) ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM;
 		break;
 	case TEXFMT_8INT:    m_InternalTexFmt = DXGI_FORMAT_B8G8R8A8_UNORM;     break;
 	case TEXFMT_10INT:   m_InternalTexFmt = DXGI_FORMAT_R10G10B10A2_UNORM;  break;
@@ -2645,6 +2645,7 @@ BOOL CDX11VideoProcessor::InitMediaType(const CMediaType* pmt)
 	// out of the decoder's texture and written back into the processor's own, which is
 	// then no longer read in place (DX11VideoProcessorClean.cpp).
 	m_bCleanVP = !disableD3D11VP && !m_bChromaReplacedVP && CleanVPWanted(FmtParams);
+	m_bCleanDeep = CleanDeepWanted(FmtParams, disableD3D11VP, (UINT)biWidth, (UINT)biHeight);
 	if (disableD3D11VP) {
 		FmtParams.VP11Format = DXGI_FORMAT_UNKNOWN;
 	}
@@ -2808,7 +2809,7 @@ HRESULT CDX11VideoProcessor::InitializeD3D11VP(const FmtConvParams_t& params, co
 	// With its chroma rebuilt first, the processor reads a 4:4:4 picture: AYUV holds
 	// eight bits a sample, Y410 ten, and both are 32 bits a pixel.
 	m_VPInputFmt = m_bChromaReplacedVP
-		? (params.CDepth > 8 ? DXGI_FORMAT_Y410 : DXGI_FORMAT_AYUV)
+		? (params.CDepth > 8 || m_bCleanDeep ? DXGI_FORMAT_Y410 : DXGI_FORMAT_AYUV)
 		: params.VP11Format;
 	const auto& dxgiFormat = m_VPInputFmt;
 
@@ -6120,6 +6121,10 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 		if (bCleanVP != m_bCleanVP) {
 			changeVP = true;
 		}
+	}
+	// And how many bits a cleaned 8-bit film is worked on in is chosen there too.
+	if ((changeClean || changeTextures) && CleanDeepWanted(m_srcParams, !m_D3D11VP.IsReady(), 0, 0) != m_bCleanDeep) {
+		changeVP = true;
 	}
 
 	if (changeBuffers && m_pDXGISwapChain1 && m_flipBuffers && !m_bFlipHdr) {

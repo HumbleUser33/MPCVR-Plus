@@ -49,9 +49,12 @@
 #include "Clean/CleanParams.h"
 
 // The page's rule, asked the same way: RTX Video Super Resolution, chosen and able to
-// run, cleans the picture itself, and the two step aside (Greying.h).
-bool CDX11VideoProcessor::CleaningAllowed() const
+// run, cleans the picture itself, and the two step aside (Greying.h). A film being set up gives
+// its own size: the members still hold the last one's.
+bool CDX11VideoProcessor::CleaningAllowed(UINT width, UINT height) const
 {
+	width = width ? width : m_srcWidth;
+	height = height ? height : m_srcHeight;
 	Settings_t s;
 	s.bUseD3D11 = true;
 	s.VPFmts = m_VPFormats;
@@ -61,7 +64,22 @@ bool CDX11VideoProcessor::CleaningAllowed() const
 	s.bDlssSR = m_bDlssSR;
 	const bool bWin8 = IsWindows8OrGreater() != FALSE, bWin10 = IsWindows10OrGreater() != FALSE;
 	return GreyingFor(s, bWin8, bWin10, m_Dovi.bValid).bCleaning
-		&& !SuperResCleans(s, bWin8, bWin10, m_Dovi.bValid, m_srcWidth, m_srcHeight);
+		&& !SuperResCleans(s, bWin8, bWin10, m_Dovi.bValid, width, height);
+}
+
+// An 8-bit film cleaned by the shaders, or handed to the processor with its chroma rebuilt, was
+// rounded to eight bits again as it left the planes, and nothing dithered it: the steps the
+// debanding had just smoothed out came back, a level high. Worked on in ten bits instead, and
+// dithered once, on the way to the screen. Not for a processor that keeps its own chroma, whose
+// planes are dithered as they are written back; nor where RTX Video HDR is asked for, which has
+// only been seen at work on eight.
+bool CDX11VideoProcessor::CleanDeepWanted(const FmtConvParams_t& params, const bool bShaders, const UINT width, const UINT height) const
+{
+	return params.CDepth == 8 && m_iTexFormat == TEXFMT_AUTOINT
+		&& (m_iDeblock != DEBLOCK_Off || m_bDeband)
+		&& (bShaders || (m_bChromaReplacedVP && !m_bVPRTXVideoHDR))
+		&& CleanFormatOk(params) && !(m_bInterlaced && m_bInterlacedSeen)
+		&& CleaningAllowed(width, height);
 }
 
 // Video in planes: luma in one, chroma in one (Cb and Cr together) or two. Packed
