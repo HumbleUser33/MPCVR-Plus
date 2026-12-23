@@ -562,6 +562,35 @@ float3 Fetch(Texture2D tex, int2 p, int2 last)
 	return tex.Load(int3(clamp(p, int2(0, 0), last), 0)).rgb;
 }
 
+#ifndef SHARP
+#define SHARP 0
+#endif
+
+#if SHARP
+// The history at a position in pixels, by Catmull-Rom: a bilinear softens a picture a little every
+// time it is read off a whole pixel, and a history is read again every picture. On trial
+// (MPCVR_STAB_HISTORY=1, dlssnr_harness --tstabsharp). The clamp to the neighbourhood holds what it
+// overshoots.
+float4 History(float2 pos, int2 last)
+{
+	const float2 at = pos - 0.5;
+	const int2 i0 = (int2)floor(at);
+	const float2 t = at - (float2)i0;
+	const float2 w[4] = {
+		t * (-0.5 + t * (1.0 - 0.5 * t)),
+		1.0 + t * t * (-2.5 + 1.5 * t),
+		t * (0.5 + t * (2.0 - 1.5 * t)),
+		t * t * (-0.5 + 0.5 * t)
+	};
+	float4 sum = 0;
+	[unroll] for (int j = 0; j < 4; j++) {
+		[unroll] for (int i = 0; i < 4; i++) {
+			sum += w[i].x * w[j].y * history.Load(int3(clamp(i0 + int2(i, j) - 1, int2(0, 0), last), 0));
+		}
+	}
+	return sum;
+}
+#else
 // The history at a position in pixels (centres at +0.5): a bilinear from Loads.
 float4 History(float2 pos, int2 last)
 {
@@ -574,6 +603,7 @@ float4 History(float2 pos, int2 last)
 	const float4 d = history.Load(int3(clamp(i0 + int2(1, 1), int2(0, 0), last), 0));
 	return lerp(lerp(a, b, t.x), lerp(c, d, t.x), t.y);
 }
+#endif
 
 float3 Value(int2 p, int2 last)
 {

@@ -127,6 +127,8 @@ public:
 
 	// The next picture starts over: a seek, a new session.
 	void Reset();
+	// The history by Catmull-Rom, before Create: the bench's, which runs both in one process.
+	void SetSharpHistory(bool bSharp) { m_bSharpHistory = bSharp; }
 
 	// On its own, a new picture: its motion against the previous one. Call before DLSS,
 	// so the vectors can reach the network as well.
@@ -171,6 +173,10 @@ public:
 	const std::wstring& GetStatusLine() const { return m_status; }
 
 private:
+	static bool SharpHistoryAsked();
+	UINT SteadyingShader() const;
+	bool m_bSharpHistory = SharpHistoryAsked();
+
 	using Target = CPassTarget;
 	static constexpr int kRawSlot = 0;       // PASS 1, the stabilizer's own motion
 	static constexpr int kVectorsSlot = 1;   // PASS 3, the vectors the network is given

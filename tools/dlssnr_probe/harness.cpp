@@ -1026,6 +1026,7 @@ static int RunOracle(ID3D11Device* dev, ID3D11DeviceContext* ctx, CDlssNR& dlss,
 #include "cadence_suite.inl"
 #include "echoperf_suite.inl"
 #include "fgmotion_suite.inl"
+#include "stab_sharp_suite.inl"
 #include "fggen_suite.inl"
 #include "motionshare_suite.inl"
 #include "fgport_suite.inl"
@@ -1109,6 +1110,16 @@ int wmain(int argc, wchar_t** argv)
 	const bool temporalStab = hasArg(L"--tstab");
 	const bool temporalStabPort = hasArg(L"--tstabport");
 	const bool temporalStabBench = hasArg(L"--tstabbench");
+	const bool temporalStabSharp = hasArg(L"--tstabsharp");   // the stabilizer's history by a bilinear or Catmull-Rom; --clip <yuv> <w> <h> <first> <n>, --save <folder>
+	int stabClip = 0;
+	std::wstring stabSave;
+	for (int i = 1; i + 1 < argc; i++) {
+		if (!wcscmp(argv[i], L"--clip") && i + 5 < argc) {
+			stabClip = i;
+		} else if (!wcscmp(argv[i], L"--save")) {
+			stabSave = argv[i + 1];
+		}
+	}
 	const bool temporalUpscale = hasArg(L"--tupscale");
 	const bool temporalUpscaleCost = hasArg(L"--tupscalecost");
 	const bool temporalChroma = hasArg(L"--tchroma");
@@ -1330,7 +1341,7 @@ int wmain(int argc, wchar_t** argv)
 	// battery step that named three ran DLSS SR's alone for as long as it existed: the
 	// stabilizer's port check never ran in it. Two named is refused, out loud.
 	const bool suites[] = { temporal, temporalOracle, temporalEffect, temporalFlow, temporalStab || temporalStabPort,
-		temporalStabBench, temporalUpscale, temporalUpscaleCost, temporalChroma, temporalSharpen, temporalClean, temporalMpvPort,
+		temporalStabBench, temporalStabSharp, temporalUpscale, temporalUpscaleCost, temporalChroma, temporalSharpen, temporalClean, temporalMpvPort,
 		temporalDownPort, temporalDownscale, temporalDither, temporalToneMap, temporalHdrCurve, temporalHdrTune, temporalSR, temporalSRQuality, temporalSRStill, temporalSRPort,
 		temporalPipeline, temporalNRScale, temporalSRClip, temporalSRCut, temporalCutScan, temporalAutoMask, temporalLogo,
 		temporalCadence, temporalCadenceCut, temporalCadenceMade, temporalEchoPerf, temporalFgMotion, temporalFgGen, temporalMotionShare, temporalFgPort, temporalDlaa };
@@ -1343,7 +1354,7 @@ int wmain(int argc, wchar_t** argv)
 		return 4;
 	}
 	if (temporal || temporalOracle || temporalEffect || temporalFlow
-			|| temporalStab || temporalStabPort || temporalStabBench || temporalUpscale || temporalUpscaleCost || temporalChroma || temporalSharpen || temporalClean || temporalMpvPort || temporalDownPort || temporalDownscale || temporalDither || temporalToneMap || temporalHdrCurve || temporalHdrTune || temporalSR || temporalSRQuality || temporalSRStill || temporalSRPort || temporalPipeline || temporalNRScale || temporalSRClip || temporalSRCut || temporalCutScan || temporalAutoMask || temporalLogo
+			|| temporalStab || temporalStabPort || temporalStabBench || temporalStabSharp || temporalUpscale || temporalUpscaleCost || temporalChroma || temporalSharpen || temporalClean || temporalMpvPort || temporalDownPort || temporalDownscale || temporalDither || temporalToneMap || temporalHdrCurve || temporalHdrTune || temporalSR || temporalSRQuality || temporalSRStill || temporalSRPort || temporalPipeline || temporalNRScale || temporalSRClip || temporalSRCut || temporalCutScan || temporalAutoMask || temporalLogo
 			|| temporalCadence || temporalCadenceCut || temporalCadenceMade || temporalEchoPerf || temporalFgMotion || temporalFgGen
 			|| temporalMotionShare || temporalFgPort || temporalDlaa) {
 		int srRefs = 0;   // --srrefs N: only the first N references
@@ -1407,6 +1418,9 @@ int wmain(int argc, wchar_t** argv)
 			: temporalChroma ? temporal::RunChroma(dev, ctx, srRefs)
 			: temporalUpscale ? temporal::RunUpscale(dev, ctx, srRefs, hasArg(L"--nomodels"), mpvExtra.c_str())
 			: temporalStabBench ? temporal::RunStabBench(dev, ctx)
+			: temporalStabSharp ? temporal::stabsharp::Run(dev, ctx, dlss, temporalImage.c_str(), stabClip ? argv[stabClip + 1] : L"",
+				stabClip ? _wtoi(argv[stabClip + 2]) : 0, stabClip ? _wtoi(argv[stabClip + 3]) : 0, stabClip ? _wtoi(argv[stabClip + 4]) : 0,
+				stabClip ? _wtoi(argv[stabClip + 5]) : 0, stabSave)
 			: (temporalStab || temporalStabPort)
 			? temporal::RunStab(dev, ctx, dlss, temporalImage.c_str(), temporalFrames, temporalStrong, temporalStabPort)
 			: temporalFlow ? temporal::RunFlow(dev, ctx, temporalImage.c_str())

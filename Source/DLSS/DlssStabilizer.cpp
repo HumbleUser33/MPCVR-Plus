@@ -97,11 +97,27 @@ bool CDlssStabilizer::Matches(UINT width, UINT height, bool bMotionOnly, const F
 		&& m_FlowSettings == flow && m_pPSStabilize;
 }
 
+// MPCVR_STAB_HISTORY=1 in the player's environment: the history read by Catmull-Rom instead of a
+// bilinear, on trial (dlssnr_harness --tstabsharp).
+bool CDlssStabilizer::SharpHistoryAsked()
+{
+	static const bool s_bAsked = [] {
+		wchar_t value[8] = {};
+		return GetEnvironmentVariableW(L"MPCVR_STAB_HISTORY", value, (DWORD)std::size(value)) == 1 && value[0] == L'1';
+	}();
+	return s_bAsked;
+}
+
+UINT CDlssStabilizer::SteadyingShader() const
+{
+	return m_bSharpHistory ? IDF_PS_11_DLSS_STAB_SHARP : IDF_PS_11_DLSS_STAB_STABILIZE;
+}
+
 HRESULT CDlssStabilizer::CreateSteadyingResources(ID3D11Device* pDevice, UINT width, UINT height, bool bPicture)
 {
-	HRESULT hr = GpuPass::LoadShader(pDevice, IDF_PS_11_DLSS_STAB_STABILIZE, &m_pPSStabilize);
+	HRESULT hr = GpuPass::LoadShader(pDevice, SteadyingShader(), &m_pPSStabilize);
 	if (FAILED(hr)) {
-		DLog(L"CDlssStabilizer::Create() : shader {} failed with error {}", IDF_PS_11_DLSS_STAB_STABILIZE, HR2Str(hr));
+		DLog(L"CDlssStabilizer::Create() : shader {} failed with error {}", SteadyingShader(), HR2Str(hr));
 		return hr;
 	}
 	hr = m_Pass.Create(pDevice, 32);
@@ -160,7 +176,7 @@ HRESULT CDlssStabilizer::Create(ID3D11Device* pDevice, ID3D11DeviceContext* pCon
 		// The stabilizing pass is made motion only too: Matches has always asked for it.
 		hr = bMotionOnly ? S_OK : CreateSteadyingResources(pDevice, width, height, true);
 		if (SUCCEEDED(hr) && bMotionOnly) {
-			hr = GpuPass::LoadShader(pDevice, IDF_PS_11_DLSS_STAB_STABILIZE, &m_pPSStabilize);
+			hr = GpuPass::LoadShader(pDevice, SteadyingShader(), &m_pPSStabilize);
 		}
 	}
 	if (FAILED(hr)) {

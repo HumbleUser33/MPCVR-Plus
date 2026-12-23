@@ -557,6 +557,17 @@ Optical Flow, which every card DLSS 5 NR runs on has.
 
 ---
 
+**A sharper history, tried and left out** (December 2026). The history is read with a bilinear, which softens
+a picture a little each time it falls off a whole pixel, and it is read again on every picture. Read by
+Catmull-Rom (`dlssnr_harness --tstabsharp`), on the network's own output at 1080p, the finest part of what the
+network adds keeps 79 % of itself instead of 73 on one film scene and 72 instead of 67 on a tracking shot, and
+0.1 to 3 points more on pictures panned at known speeds. But the two pictures are 0.03 to 0.04 of an 8-bit
+code apart on average, and under one code but for a pixel in a thousand: nothing to see, side by side or
+twenty times amplified. The shimmer is the same, the flicker of the finest detail the same to 6 % more, the trail
+behind an object 2 % longer, the pass 0.73 ms instead of 0.59 at 2160p. What the bilinear loses is mostly
+what the clamp to the neighbourhood and the average take anyway. The bilinear stays;
+`MPCVR_STAB_HISTORY=1` in the player's environment reads the other, to be looked at.
+
 ## DLSS Super Resolution (experimental)
 
 **Use DLSS Super Resolution for upscaling**, in the **NVIDIA DLSS Super Resolution (experimental)**
@@ -2789,7 +2800,11 @@ at 23.976Hz, a minute, six of them:
 | interval 1 (`MPCVR_PRESENT_INTERVAL=1`) | 6 | 5, about 2 s after each | 66 ms |
 | interval 0 | — | 6, the ones that missed | 21 ms, as on every other picture |
 
-At 60Hz the two play the same but for the 3:2's own accidents. The statistics count the picture that
+At 60Hz the two play the same but for the 3:2's own accidents. No made picture hides a missed refresh, as one
+hides a cadence slip: a slip is known before it comes, a miss once it has gone by. At 60Hz the picture that
+missed is on the next refresh, where it belongs by then. At the film's own rate a picture made half way would
+bring the jump after the miss from two pictures to one and a half, and leave the stop before it, for 2 to 5 ms
+of GPU at the moment the GPU is late. The statistics count the picture that
 missed as *shown late*. Exclusive fullscreen and the frame generation's pictures keep an interval of
 1 or more.
 
@@ -3945,7 +3960,7 @@ until the Picture cleaner took them to the Detail tab; a line in the box says wh
 | Working size | Auto | 50–100 %, in steps of 5, and Auto: the largest of them this card has the time for on the film playing, found as it starts; 100 % without render ahead. Until December 2026 the default was 100 %. See *A working size below the picture's*: the network runs on the picture reduced, and its change is carried back onto the picture. Taken on Apply, which starts the network again. Registry `DlssNRWorkingScale`, 0 for Auto, which an older build reads as 100 |
 
 **Default** on this tab resets the tuning: Style, Preset, Auto mask, the four sliders under them,
-the stabilizer, *Apply after upscaling*, on the Scaling tab the DLSS SR preset and DLAA, and on
+the working size (Auto), the stabilizer, *Apply after upscaling*, on the Scaling tab the DLSS SR preset and DLAA, and on
 the Detail tab the Picture cleaner's preset and *Run it after DLSS 5 NR*. It leaves alone whether
 DLSS 5 NR, DLSS SR and the Picture cleaner are on and where the cleaner runs, the toggle key, both
 DLL paths and the Motion vectors lists.
@@ -4387,6 +4402,7 @@ dlssnr_harness.exe --tflow        NVIDIA Optical Flow: direction, units, accurac
 dlssnr_harness.exe --tstab        the post-DLSS stabilizer variants on real pictures, and the vectors the network
                                   is given: the shimmer, a moving object itself and the trail it leaves
 dlssnr_harness.exe --tstabport    the filter's stabilizer class against those passes, redraws included
+dlssnr_harness.exe --tstabsharp   the stabilizer's history read by a bilinear or by Catmull-Rom, on the network's own output (--clip <in.yuv> <w> <h> <first> <n>: on a film)
 dlssnr_harness.exe --tstabbench   what the stabilizer costs at 1080p and 2160p, at each Optical Flow divider,
                                   with the network's cleaned vectors and without
 dlssnr_harness.exe --tnrscale     DLSS 5 NR at a working size: each way of carrying its change back, and the cost
@@ -4733,6 +4749,7 @@ playback_test.exe --file <film> --framegen N --fgtarget N   the frame generation
 playback_test.exe --file <film> --framegen 2 --vfgquality N   NVIDIA VFG's model, 0 low .. 2 high (--hz N: the screen at N Hz for the run)
 playback_test.exe --file <film> --framegen 3 --fgtarget 60 --playerhz N   N Hz asked for as a player does, the graph built: the mode the renderer gave, put back after
 playback_test.exe --file <film> --motionsr N --motionnr N --motiondlaa N --motionmade N --flowdivider N   the motion vectors of each list, Optical Flow's resolution (--edgeaegishalf 0|1, --nrstab N: the stabilizer)
+dlssnr_harness.exe --tfgmotion --fgocc2   the sources of motion with OccFGv2 making the pictures, and not EchoFG
 dlssnr_harness.exe --tfgmotion --fgvariants   Optical Flow run otherwise and the combined vectors, on the scenes and EchoFG on the film
 dlssnr_harness.exe --tfggen --fggens echo,riferender   RIFE as the filter runs it, against EchoFG (--fgsize 2160, --fgstep 4): its
                                   runtime beside the harness (MPCVR_RIFE_DIR), its model in models\rife; on TensorRT

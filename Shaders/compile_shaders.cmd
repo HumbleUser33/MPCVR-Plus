@@ -123,6 +123,7 @@ REM The HDR curve, on every picture that leaves in HDR (Source\HdrCurve.h).
 %fxc_ps4% /Fo "%workdir%\ps_dlss_stab_flowframe.cso"     "d3d11\ps_dlss_stabilize.hlsl" /DPASS=0
 %fxc_ps4% /Fo "%workdir%\ps_dlss_stab_flowmotion.cso"    "d3d11\ps_dlss_stabilize.hlsl" /DPASS=1
 %fxc_ps4% /Fo "%workdir%\ps_dlss_stab_stabilize.cso"     "d3d11\ps_dlss_stabilize.hlsl" /DPASS=2
+%fxc_ps4% /Fo "%workdir%\ps_dlss_stab_sharp.cso"         "d3d11\ps_dlss_stabilize.hlsl" /DPASS=2 /DSHARP=1
 %fxc_ps4% /Fo "%workdir%\ps_dlss_stab_snapmotion.cso"    "d3d11\ps_dlss_stabilize.hlsl" /DPASS=3
 
 %fxc_ps4% /Fo "%workdir%\ps_dlss_compose_diff.cso"      "d3d11\ps_dlss_compose.hlsl" /DPASS=0

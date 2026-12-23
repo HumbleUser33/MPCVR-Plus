@@ -223,6 +223,7 @@
 #define IDF_CS_11_NET_DOWN              1978
 #define IDF_CS_11_NET_UP                1979
 #define IDF_CS_11_NET_JOIN              1980
+#define IDF_PS_11_DLSS_STAB_SHARP       1981
 // EchoStorm's motion estimate and its FlowFix (Source/FrameGen/echo), numbered as the
 // frame generation branch numbers them
 #define IDF_CS_11_ECHO_LUMA             2100
