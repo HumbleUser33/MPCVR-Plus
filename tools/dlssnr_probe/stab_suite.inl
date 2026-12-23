@@ -18,7 +18,8 @@
 // filter embeds them, next to these passes on the same pictures and the same
 // network output, and redraws every fifth picture once more: its rows must
 // measure what the rows above them measure, and every redraw must show exactly
-// what its picture showed.
+// what its picture showed. Then the network's own redraw (CheckNetworkRedraw): a picture
+// it has seen given to it again, with the vectors it came with and with them stilled.
 
 #include "DLSS/DlssStabilizer.h"
 
@@ -48,7 +49,7 @@ public:
 	                ID3D11RenderTargetView* confidence, UINT width, UINT height);
 	void Stabilize(ID3D11DeviceContext* ctx, ID3D11ShaderResourceView* current, ID3D11ShaderResourceView* network,
 	               ID3D11ShaderResourceView* history, ID3D11ShaderResourceView* motion,
-	               ID3D11ShaderResourceView* previous, ID3D11ShaderResourceView* confidence,
+	               ID3D11ShaderResourceView* confidence,
 	               ID3D11RenderTargetView* historyOut, ID3D11RenderTargetView* colorOut,
 	               UINT width, UINT height, const Params& p);
 
@@ -196,7 +197,7 @@ void CStabilizerPasses::FlowMotion(ID3D11DeviceContext* ctx, const CDlssOpticalF
 
 void CStabilizerPasses::Stabilize(ID3D11DeviceContext* ctx, ID3D11ShaderResourceView* current, ID3D11ShaderResourceView* network,
                                   ID3D11ShaderResourceView* history, ID3D11ShaderResourceView* motion,
-                                  ID3D11ShaderResourceView* previous, ID3D11ShaderResourceView* confidence,
+                                  ID3D11ShaderResourceView* confidence,
                                   ID3D11RenderTargetView* historyOut, ID3D11RenderTargetView* colorOut,
                                   UINT width, UINT height, const Params& p)
 {
@@ -205,7 +206,7 @@ void CStabilizerPasses::Stabilize(ID3D11DeviceContext* ctx, ID3D11ShaderResource
 		p.reset ? 1.0f : 0.0f, p.outputMode ? 1.0f : 0.0f, 0, 0
 	};
 	Draw(ctx, m_ps[2], { historyOut, colorOut }, width, height,
-	     { current, network, history, motion, previous, confidence }, constants, std::size(constants));
+	     { current, network, history, motion, nullptr, confidence }, constants, std::size(constants));
 }
 
 struct StabSequence {
@@ -378,6 +379,152 @@ static void CheckFlowFrame(ID3D11Device* dev, ID3D11DeviceContext* ctx, CStabili
 	}
 }
 
+// A field of vectors (RG16F, W x H) as the bits it holds.
+static bool ReadVectorBits(ID3D11Device* dev, ID3D11DeviceContext* ctx, ID3D11Texture2D* tex, std::vector<uint32_t>& out)
+{
+	out.clear();
+	if (!tex) {
+		return false;
+	}
+	D3D11_TEXTURE2D_DESC desc = {};
+	tex->GetDesc(&desc);
+	desc.Usage = D3D11_USAGE_STAGING;
+	desc.BindFlags = 0;
+	desc.MiscFlags = 0;
+	desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+	CComPtr<ID3D11Texture2D> stage;
+	D3D11_MAPPED_SUBRESOURCE mr = {};
+	if (FAILED(dev->CreateTexture2D(&desc, nullptr, &stage))) {
+		return false;
+	}
+	ctx->CopyResource(stage, tex);
+	if (FAILED(ctx->Map(stage, 0, D3D11_MAP_READ, 0, &mr))) {
+		return false;
+	}
+	out.resize((size_t)desc.Width * desc.Height);
+	for (UINT y = 0; y < desc.Height; y++) {
+		memcpy(&out[(size_t)y * desc.Width], (const BYTE*)mr.pData + (size_t)y * mr.RowPitch, 4 * (size_t)desc.Width);
+	}
+	ctx->Unmap(stage, 0);
+	return true;
+}
+
+// The network run once more on a picture it has seen, as every redraw of the renderer does
+// (the statistics, a window sized, a setting changed on a pause): its history is that picture
+// by then, and the vectors that brought it the picture before fetch it from one motion too
+// far. On a pan, every fourth picture evaluated twice, the second time with its vectors as
+// they were, with them stilled (CMotionStage::Still, what DlssNRPass gives) and with none:
+// how far the second output is from the first, beside the network's whole effect. And the
+// stage's own part: zeros where they were stilled, the same vectors to the bit after.
+static void CheckNetworkRedraw(ID3D11Device* dev, ID3D11DeviceContext* ctx, CDlssNR& dlss, CStabilizerPasses& passes,
+                               const std::vector<float>& background, int BW, int BH, const CDlssNR::Params& params,
+                               Tex2D_t& texIn, Tex2D_t& texOut, ID3D11Texture2D* stage)
+{
+	const int W = (int)texIn.desc.Width, H = (int)texIn.desc.Height;
+	enum { Own, Stilled, None, Ways };
+	CMotionStage motion;
+	CMotionStage::Output out;
+	out.kind = CMotionStage::Kind::Cleaned;
+	out.width = W;
+	out.height = H;
+	if (FAILED(motion.Create(dev, ctx, W, H, passes.InputLayout(), passes.VertexShader(), passes.SamplerPoint(),
+	                         passes.SamplerLinear(), CDlssStabilizer::ForDlssNR(0)))
+	    || !motion.HasFlow() || FAILED(motion.Want(0, out))) {
+		Check(false, "the network's redraw: Optical Flow");
+		return;
+	}
+	CMotionStage::Work work;
+	work.bClean = true;
+	CDlssNR::Guides guides;
+	guides.pMVec = motion.SlotTexture(0);
+
+	Out("\nThe network run again on a picture it has seen, every fourth of a pan: mean |Y - Y(the first time)| beside its whole\n");
+	Out("effect, |Y - Y(input)|, with the picture's own vectors, with them stilled as the renderer gives them, and with none.\n");
+	Out("  %-22s %12s %12s %12s %12s\n", "pan, px/frame", "effect", "own vectors", "stilled", "none");
+	const float pans[][2] = { { 3.0f, 1.0f }, { 12.0f, 4.0f } };
+	bool bZeros = true, bSame = true;
+	for (const auto& pan : pans) {
+		double effect = 0, apart[Ways] = {};
+		int redraws = 0;
+		bool bRan = true;
+		for (int way = 0; way < Ways && bRan; way++) {
+			motion.Reset();
+			dlss.ReleaseFeature();
+			bRan = dlss.SetGuides(guides) && dlss.CreateFeature(texIn.pTexture, texOut.pTexture, W, H, params);
+			dlss.RequestReset();
+			std::vector<float> rgba, yIn, yFirst, yAgain;
+			std::vector<HALF> half(4 * (size_t)W * H);
+			redraws = 0;
+			for (int t = 0; t < 24 && bRan; t++) {
+				WindowRgba(background, BW, BH, 400.0f - pan[0] * t, 200.0f - pan[1] * t, W, H, rgba);
+				Rng r(0xC0FFEEu + (uint32_t)t * 7919u);
+				for (size_t i = 0; i < rgba.size(); i += 4) {
+					const float n = r.Gauss() * (1.2f / 255);
+					for (int k = 0; k < 3; k++) {
+						rgba[i + k] = std::round(std::clamp(rgba[i + k] + n, 0.0f, 1.0f) * 255) / 255;
+					}
+				}
+				DirectX::PackedVector::XMConvertFloatToHalfStream(half.data(), sizeof(HALF), rgba.data(), sizeof(float), rgba.size());
+				ctx->UpdateSubresource(texIn.pTexture, 0, nullptr, half.data(), 4 * sizeof(HALF) * W, 0);
+				motion.Measure(ctx, texIn.pShaderResource, work);
+				motion.Vectors(ctx, 0, out);
+				bRan = dlss.Evaluate(params);
+				if (!bRan || t < 11 || t % 4 != 3) {
+					continue;
+				}
+				ctx->CopyResource(stage, texOut.pTexture);
+				bRan = ReadLumaHalf(ctx, stage, W, H, yFirst);
+				std::vector<uint32_t> before, stilled, after;
+				if (way == Stilled) {
+					bRan = bRan && ReadVectorBits(dev, ctx, motion.SlotTexture(0), before);
+					motion.Still(ctx, 0);
+					bRan = bRan && ReadVectorBits(dev, ctx, motion.SlotTexture(0), stilled);
+				} else if (way == None) {
+					dlss.SetGuides(CDlssNR::Guides{});
+				}
+				bRan = bRan && dlss.Evaluate(params);
+				ctx->CopyResource(stage, texOut.pTexture);
+				bRan = bRan && ReadLumaHalf(ctx, stage, W, H, yAgain);
+				if (way == Stilled) {
+					bRan = bRan && ReadVectorBits(dev, ctx, motion.Vectors(ctx, 0, out), after);
+					bZeros = bZeros && std::all_of(stilled.begin(), stilled.end(), [](uint32_t v) { return v == 0; });
+					bSame = bSame && before == after && before != stilled;
+				} else if (way == None) {
+					dlss.SetGuides(guides);
+				}
+				if (!bRan) {
+					continue;
+				}
+				double d = 0;
+				for (size_t p = 0; p < yFirst.size(); p++) {
+					d += std::abs(yAgain[p] - yFirst[p]);
+				}
+				apart[way] += d / yFirst.size();
+				redraws++;
+				if (way == Own) {
+					LumaHalfFromFloat(rgba, W, H, yIn);
+					double e = 0;
+					for (size_t p = 0; p < yFirst.size(); p++) {
+						e += std::abs(yFirst[p] - yIn[p]);
+					}
+					effect += e / yFirst.size();
+				}
+			}
+			apart[way] /= std::max(redraws, 1);
+			effect /= way == Own ? std::max(redraws, 1) : 1;
+		}
+		Check(bRan && redraws, "the network's redraw: evaluated");
+		char name[32];
+		snprintf(name, sizeof(name), "(%g, %g)", pan[0], pan[1]);
+		Out("  %-22s %12.5f %12.5f %12.5f %12.5f\n", name, effect, apart[Own], apart[Stilled], apart[None]);
+		Check(apart[Stilled] < apart[Own], "the network's redraw: nearer its picture with the vectors stilled");
+	}
+	Check(bZeros, "the network's redraw: the stilled vectors are zero");
+	Check(bSame, "the network's redraw: and the same to the bit when asked for again");
+	dlss.SetGuides(CDlssNR::Guides{});
+	dlss.ReleaseFeature();
+}
+
 static int RunStab(ID3D11Device* dev, ID3D11DeviceContext* ctx, CDlssNR& dlss, const wchar_t* imagePath, int frames, bool strong, bool port)
 {
 	const int W = 1920, H = 1080, BW = 2400, BH = 1350;
@@ -453,7 +600,7 @@ static int RunStab(ID3D11Device* dev, ID3D11DeviceContext* ctx, CDlssNR& dlss, c
 		CDlssStabilizer cleaned;   // DLSS Super Resolution's vectors, given to the network
 		std::vector<BYTE> shownBytes, redrawBytes;
 		Tex2D_t texIn, texOut, motionTex;
-		Target confTex, history[2], finalTex, prevInput;
+		Target confTex, history[2], finalTex;
 		CComPtr<ID3D11RenderTargetView> motionTarget;
 		CComPtr<ID3D11Texture2D> stage;
 
@@ -473,8 +620,7 @@ static int RunStab(ID3D11Device* dev, ID3D11DeviceContext* ctx, CDlssNR& dlss, c
 				&& MakeTarget(dev, W, H, false, confTex, DXGI_FORMAT_R8_UNORM)
 				&& MakeTarget(dev, W, H, false, history[0], DXGI_FORMAT_R16G16B16A16_FLOAT)
 				&& MakeTarget(dev, W, H, false, history[1], DXGI_FORMAT_R16G16B16A16_FLOAT)
-				&& MakeTarget(dev, W, H, false, finalTex, DXGI_FORMAT_R16G16B16A16_FLOAT)
-				&& MakeTarget(dev, W, H, false, prevInput, DXGI_FORMAT_R16G16B16A16_FLOAT);
+				&& MakeTarget(dev, W, H, false, finalTex, DXGI_FORMAT_R16G16B16A16_FLOAT);
 			Check(texturesOk, "textures");
 			const bool flowOk = flow.Init(dev, ctx, w2, h2, options);
 			Check(flowOk, "Optical Flow at 960x540, grid 4");
@@ -735,10 +881,9 @@ static int RunStab(ID3D11Device* dev, ID3D11DeviceContext* ctx, CDlssNR& dlss, c
 							const Target& read = history[historyIndex];
 							const Target& write = history[1 - historyIndex];
 							passes.Stabilize(ctx, texIn.pShaderResource, texOut.pShaderResource, read.srv, motionTex.pShaderResource,
-							                 prevInput.srv, confTex.srv, write.rtv, finalTex.rtv, W, H, sp);
+							                 confTex.srv, write.rtv, finalTex.rtv, W, H, sp);
 							historyIndex = 1 - historyIndex;
 							historyValid = true;
-							ctx->CopyResource(prevInput.tex, texIn.pTexture);
 							shown = finalTex.tex;
 						}
 
@@ -941,6 +1086,9 @@ static int RunStab(ID3D11Device* dev, ID3D11DeviceContext* ctx, CDlssNR& dlss, c
 			dlss.SetGuides(CDlssNR::Guides{});
 			stabilizer.Release();
 			cleaned.Release();
+			if (port) {
+				CheckNetworkRedraw(dev, ctx, dlss, passes, background, BW, BH, params, texIn, texOut, stage);
+			}
 			fclose(g_report);
 			g_report = nullptr;
 			printf("\n  written to %s\n", reportName);
@@ -984,9 +1132,9 @@ static int RunStabBench(ID3D11Device* dev, ID3D11DeviceContext* ctx)
 	// twice as slow and their p95 three times, from one run to the next.
 	const int kWarm = 32, kFrames = 64, kDistinct = 4;
 	g_report = fopen("temporal_results_stabbench.txt", "w");
-	Out("\nCDlssStabilizer cost -- GPU time from timestamp queries around PrepareMotion (motion) and Stabilize (the\n");
-	Out("stabilize pass and the input copy), and the CPU time of both calls together. NVIDIA Optical Flow's own work\n");
-	Out("lands in the motion column. Each picture waits for the previous one to finish, so no stall is counted.\n");
+	Out("\nCDlssStabilizer cost -- GPU time from timestamp queries around PrepareMotion (motion) and Stabilize (its one\n");
+	Out("pass), and the CPU time of both calls together. NVIDIA Optical Flow's own work lands in the motion column.\n");
+	Out("Each picture waits for the previous one to finish, so no stall is counted.\n");
 	Out("Moving pictures, %d warm-up frames, then %d measured.\n\n", kWarm, kFrames);
 	Out("  %-10s %-38s %10s %10s %10s %10s %10s %10s\n", "size", "motion", "motion GPU", "stab GPU", "GPU total", "GPU p95", "CPU mean", "CPU p95");
 

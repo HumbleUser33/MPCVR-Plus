@@ -24,6 +24,7 @@
 #include <d3d11.h>
 #include <initializer_list>
 #include <string>
+#include "../GpuPass.h"
 
 // CEdgeAegis: Veyra's Edge Aegis, its FlowRefine and FlowFill (Shaders/d3d11/cs_motion_edge.hlsl
 // says what they do), on the vectors EchoFG is given: refined along the edges by matching the two
@@ -71,14 +72,9 @@ public:
 	const std::wstring& Status() const { return m_status; }
 
 private:
-	struct Tex {
-		CComPtr<ID3D11Texture2D> pTex;
-		CComPtr<ID3D11ShaderResourceView> pSrv;
-		CComPtr<ID3D11UnorderedAccessView> pUav;
-		HRESULT Create(ID3D11Device* pDevice, UINT width, UINT height, DXGI_FORMAT format);
-		void Release() { pUav.Release(); pSrv.Release(); pTex.Release(); }
-	};
+	using Tex = CComputeTex;
 
+	void ReleaseTextures();
 	bool EnsureHalf(UINT width, UINT height);
 	void Passes(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pCur, ID3D11ShaderResourceView* pForward,
 		ID3D11ShaderResourceView* pBackward, ID3D11ShaderResourceView* pLumaCur, ID3D11ShaderResourceView* pLumaPrev,
@@ -96,6 +92,7 @@ private:
 	Tex m_refined;   // RGBA16F: the vector chosen, how well it matches, how far it flows back
 	Tex m_out;       // RG16F
 	Tex m_merged;    // RG16F: Merge's, RunMerged
+	Tex m_mergeLumaCur, m_mergeLumaPrev;   // R16F: the two pictures' luma as Merge compares them
 	// At half resolution: the picture now and both lumas, the two fields, Refine's and Fill's.
 	UINT m_halfW = 0, m_halfH = 0;
 	Tex m_halfPicture, m_halfLumaCur, m_halfLumaPrev, m_halfForward, m_halfBackward, m_halfRefined, m_halfOut;

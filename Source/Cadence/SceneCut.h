@@ -21,6 +21,7 @@
 #include <atlbase.h>
 #include <d3d11.h>
 #include <cstdint>
+#include "../GpuPass.h"
 
 class CSceneCut
 {
@@ -41,7 +42,7 @@ public:
 
 	// 1 when picture id opens a shot, 0 when not, -1 when the GPU has not said yet (or the
 	// picture was not measured). state, when given, gets the detector's 16 values.
-	int Read(ID3D11DeviceContext* pContext, uint64_t id, float* state = nullptr);
+	int Read(ID3D11DeviceContext* pContext, uint64_t id, float* state = nullptr) { return m_Read.Read(pContext, id, state); }
 
 	// The detector's own thresholds (cs_dlss_scene_cut.hlsl), the stabilizer's.
 	static constexpr float kHistogram   = 0.20f;
@@ -52,36 +53,22 @@ public:
 	static constexpr float kLightRatio  = 30.0f;
 
 private:
-	struct Tex {
-		CComPtr<ID3D11Texture2D> pTex;
-		CComPtr<ID3D11ShaderResourceView> pSrv;
-		CComPtr<ID3D11UnorderedAccessView> pUav;
-		HRESULT Create(ID3D11Device* pDevice, UINT width, UINT height, DXGI_FORMAT format);
-		void Release() { pUav.Release(); pSrv.Release(); pTex.Release(); }
-	};
 	bool Ensure(ID3D11Device* pDevice, UINT w, UINT h);
 	void ReleaseTextures();
 
-	static constexpr int kSlots = 3;
-	struct Slot {
-		CComPtr<ID3D11Buffer> pStaging;
-		uint64_t id = 0;
-		bool bPending = false;
-	};
-
 	CComPtr<ID3D11ComputeShader> m_pCSLuma, m_pCSSums, m_pCSCut;
 	CComPtr<ID3D11Buffer> m_pLumaConstants, m_pCutConstants;
+	CComPtr<ID3D11SamplerState> m_pLinear;            // clamped: the frame's means, and the sums' gathers
 	CComPtr<ID3D11Buffer> m_pState;
 	CComPtr<ID3D11UnorderedAccessView> m_pStateUav;
 	CComPtr<ID3D11Texture2D> m_pGlobal;               // 1 x 1, zero: no global motion
 	CComPtr<ID3D11ShaderResourceView> m_pGlobalSrv;
-	Tex m_frame[2];                                   // this picture's frame and the one before's (R8)
-	Tex m_sums[2];                                    // PASS 1's per group (RGBA32F)
-	Slot m_slots[kSlots];
+	CComputeTex m_frame[2];                           // this picture's frame and the one before's (R8)
+	CComputeTex m_sums[2];                            // PASS 1's per group (RGBA32F)
+	CStateReadback m_Read;                            // the last pictures' answers
 	UINT m_w = 0, m_h = 0;                            // the pictures'
 	UINT m_fw = 0, m_fh = 0, m_factor = 1;            // the frames', and picture pixels per frame pixel
 	int m_current = 0;
-	int m_nextSlot = 0;
 	bool m_bHaveLast = false;
 	bool m_bStale = true;                             // the state is cleared before the next use
 };

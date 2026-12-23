@@ -172,16 +172,22 @@ HRESULT CDX11VideoProcessor::DlssNRPass(Tex2D_t* pInputTexture, const CRect& rSr
 		return hr;
 	}
 
+	// Whether the network has seen this picture already, asked before a new stabilizer says it
+	// has not.
+	const bool bNetworkRedraw = !m_bDlssNewPicture;
+
 	// The stabilizer steadies the network's effect after it runs; DLSSNR.ControlMask
 	// strips the effect instead (tools/dlssnr_probe --teffect). Its motion is the shared
 	// stage's, measured on new pictures only (MeasureMotion), and a redraw is steadied
 	// against the same history again.
 	bool bStabilize = false;
 	if (m_iDlssNRStabilizer > 0) {
-		if (!m_DlssStabilizer.MatchesSteadying(w, h)) {
+		// At a working size below the picture's, the composition takes the steadied change by
+		// itself, and the stabilizer makes no picture.
+		if (!m_DlssStabilizer.MatchesSteadying(w, h, !bReduce)) {
 			const bool bWasCreated = m_DlssStabilizer.IsCreated();
 			const HRESULT hrStab = m_DlssStabilizer.CreateSteadying(m_pDevice, w, h,
-				m_pVSimpleInputLayout, m_pVS_Simple, m_pSamplerPoint, m_pSamplerLinear);
+				m_pVSimpleInputLayout, m_pVS_Simple, m_pSamplerPoint, m_pSamplerLinear, !bReduce);
 			if (SUCCEEDED(hrStab)) {
 				m_bDlssNewPicture = true; // a new stabilizer has to see this picture
 			}
@@ -208,13 +214,15 @@ HRESULT CDX11VideoProcessor::DlssNRPass(Tex2D_t* pInputTexture, const CRect& rSr
 	ID3D11ShaderResourceView* pMotion = nullptr;
 	ID3D11ShaderResourceView* pConfidence = nullptr;
 	ID3D11Texture2D* pVectors = nullptr;
+	CMotionStage::Output raw;
+	bool bRawStilled = false;
 	if (m_MotionStage.IsCreated()) {
-		CMotionStage::Output raw;
 		raw.kind = CMotionStage::Kind::Raw;
 		raw.width = w;
 		raw.height = h;
 		raw.place = m_motionPlaceNR;
 		CMotionStage::Output cleaned = raw;
+		raw.bConfidence = bStabilize;
 		cleaned.kind = CMotionStage::Kind::Cleaned;
 		cleaned.bCut = false;
 		const bool bRawVectors = m_iMotionNR == MOTION_VEC_Raw;
@@ -239,6 +247,14 @@ HRESULT CDX11VideoProcessor::DlssNRPass(Tex2D_t* pInputTexture, const CRect& rSr
 		pVectors = bRawVectors ? m_MotionStage.SlotTexture(kMotionNRRaw) : m_MotionStage.Vectors(m_pDeviceContext, kMotionNRVectors, cleaned);
 		if (!bStabilize) {
 			pConfidence = nullptr;
+		}
+		// A redraw: the network's own history is this picture, and the vectors that brought it
+		// the picture before would have it fetched from one motion too far. Zero rather than
+		// none: without any the network gives less of its effect, and the picture would change
+		// on a pause (--tstabport measures both).
+		if (bNetworkRedraw && pVectors) {
+			m_MotionStage.Still(m_pDeviceContext, slot);
+			bRawStilled = bRawVectors && bStabilize;
 		}
 	}
 	if (pVectors != m_pDlssNRVectorsGiven) {
@@ -276,6 +292,10 @@ HRESULT CDX11VideoProcessor::DlssNRPass(Tex2D_t* pInputTexture, const CRect& rSr
 	m_tracePasses |= CPacingTrace::DlssNR | (m_DlssNR.HasMotionVectors() ? CPacingTrace::NRVectors : 0)
 		| ((bStabilize && m_MotionStage.HasFlow()) ? CPacingTrace::NRFlow : 0);
 
+	if (bRawStilled) {
+		// The stabilizer's too, which warps the history of the picture before: drawn again.
+		m_MotionStage.Vectors(m_pDeviceContext, kMotionNRRaw, raw, &pConfidence);
+	}
 	if (bStabilize) {
 		m_DlssStageTimes.Begin(m_pDeviceContext, CGpuStageTimes::NRStabilize);
 		m_DlssStabilizer.Stabilize(m_pDeviceContext, m_TexDlssIn.pShaderResource, m_TexDlssOut.pShaderResource,
@@ -290,8 +310,11 @@ HRESULT CDX11VideoProcessor::DlssNRPass(Tex2D_t* pInputTexture, const CRect& rSr
 	// its own size: it keeps its own detail and grain (tools/dlssnr_probe --tnrscale).
 	if (bReduce) {
 		m_DlssStageTimes.Begin(m_pDeviceContext, CGpuStageTimes::NRCompose);
-		m_DlssCompose.Compose(m_pDeviceContext, pPicture->pShaderResource, m_TexDlssIn.pShaderResource,
-			(*ppResult)->pShaderResource);
+		if (bStabilize) {
+			m_DlssCompose.ComposeEffect(m_pDeviceContext, pPicture->pShaderResource, m_DlssStabilizer.GetEffect());
+		} else {
+			m_DlssCompose.Compose(m_pDeviceContext, pPicture->pShaderResource, m_TexDlssIn.pShaderResource, m_TexDlssOut.pShaderResource);
+		}
 		m_DlssStageTimes.End(m_pDeviceContext, CGpuStageTimes::NRCompose);
 		*ppResult = m_DlssCompose.GetResult();
 	}

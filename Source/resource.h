@@ -148,8 +148,8 @@
 #define IDF_PS_11_CONVOL_SPLINE36_Y     1913
 #define IDF_PS_9_CONVOL_SPLINE36_X      1914
 #define IDF_PS_9_CONVOL_SPLINE36_Y      1915
-// PASS n of ps_dlss_compose.hlsl. The filter embeds 0, 7 and 8, the passes it runs;
-// tools/dlssnr_probe embeds every one, for the methods it measures them against.
+// PASS n of ps_dlss_compose.hlsl. The filter embeds 0, 7, 8 and 9 (1959, below), the passes it
+// runs; tools/dlssnr_probe embeds every one, for the methods it measures them against.
 #define IDF_PS_11_DLSS_COMPOSE_0        1916
 #define IDF_PS_11_DLSS_COMPOSE_1        1917
 #define IDF_PS_11_DLSS_COMPOSE_2        1918
@@ -199,6 +199,7 @@
 // RIFE's input and output on Direct3D 12 (Source/FrameGen/rife)
 #define IDF_CS_12_RIFE_PACK             1957
 #define IDF_CS_12_RIFE_UNPACK           1958
+#define IDF_PS_11_DLSS_COMPOSE_9        1959
 // Deblocking on the codec's own grid, and by the network, whose weights are the last
 // (Source/Clean/Deblock.cpp)
 #define IDF_CS_11_GRID_MEASURE1         1960
@@ -237,9 +238,7 @@
 #define IDF_CS_11_ECHO_SYNTH_HYP2       2117
 #define IDF_CS_11_ECHO_SYNTH_HOLES      2118
 #define IDF_CS_11_ECHO_SYNTH_SYNTH      2119
-#define IDF_CS_11_ECHO_SYNTH_MARKPREP   2120
-#define IDF_CS_11_ECHO_SYNTH_MARKLARGE  2121
-#define IDF_CS_11_ECHO_SYNTH_MARKUPDATE 2122
+// 2120 to 2122: EchoStorm's marks in the frame generation branch, which the filter leaves out
 #define IDF_CS_11_ECHO_SYNTH_GRAINSTAT  2123
 // Edge Aegis, Veyra's FlowRefine and FlowFill on EchoFG's vectors (Source/FrameGen/EdgeAegis.cpp)
 #define IDF_CS_11_EDGE_REFINE           2124
@@ -252,6 +251,8 @@
 // OccFG, a frame generator of its own, measured on the bench and not in the filter: EchoFG's analysis, its
 // own drawing (Source/FrameGen/occ/OccSynth11.cpp; tools/dlssnr_probe/FG_BENCH.md says what it measured)
 #define IDF_CS_11_OCC_SYNTH             2131
+// EchoFG again: an HDR picture's SDR view
+#define IDF_CS_11_ECHO_SYNTH_MAKEVIEW   2132
 #define IDC_EDIT1                       1001
 #define IDC_EDIT2                       1002
 #define IDC_EDIT_DISPLAYMAX             1003

@@ -22,7 +22,7 @@
 
 #include <initializer_list>
 #include "DX11Helper.h"
-#include "DlssPass.h"
+#include "GpuPass.h"
 
 // CDlssCompose
 //
@@ -38,7 +38,9 @@
 // The filter runs Difference: 53.7 dB from the full-size result at 75 % and 48.2 at 50 %
 // on a 4K film frame, where the picture left alone is 42.6 and the output enlarged
 // 46.6 and 42.4, with the grain lost. Joint came within 0.13 dB of it either way for the
-// same cost; Guided took the grain away. The filter embeds Difference's passes only.
+// same cost; Guided took the grain away. The filter embeds Difference's passes only. Where
+// the stabilizer runs it holds that change by itself, and it is read from there
+// (ComposeEffect) rather than taken apart from the picture it was added to.
 
 class CDlssCompose
 {
@@ -80,6 +82,9 @@ public:
 	void Compose(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pPicture,
 		ID3D11ShaderResourceView* pNetworkInput, ID3D11ShaderResourceView* pNetworkOutput,
 		const Tuning& tuning = Tuning());
+	// Method::Difference, with the change given as it is, at the working size: the
+	// stabilizer's (CDlssStabilizer::GetEffect).
+	void ComposeEffect(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pPicture, ID3D11ShaderResourceView* pEffect);
 
 	Tex2D_t* GetResult() { return &m_TexResult; }
 
@@ -90,7 +95,7 @@ private:
 		std::initializer_list<ID3D11RenderTargetView*> targets, UINT width, UINT height,
 		std::initializer_list<ID3D11ShaderResourceView*> inputs, const float* constants, size_t count);
 
-	CComPtr<ID3D11PixelShader> m_pPS[9];   // PASS 0 to 8 of ps_dlss_compose.hlsl, those the method needs
+	CComPtr<ID3D11PixelShader> m_pPS[10];  // PASS 0 to 9 of ps_dlss_compose.hlsl, those the method needs
 	CQuadPass                  m_Pass;   // the constants and the quad every pass draws with
 
 	Target  m_ReduceX;                     // RGBA16F, reduced across: workW x fullH

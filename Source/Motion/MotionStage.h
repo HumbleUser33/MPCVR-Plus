@@ -25,7 +25,7 @@
 #include <string>
 #include "DX11Helper.h"
 #include "DLSS/DlssOpticalFlow.h"
-#include "DLSS/DlssPass.h"
+#include "GpuPass.h"
 #include "Cadence/SceneCut.h"
 
 // CMotionStage
@@ -148,6 +148,8 @@ public:
 		bool bCut = false;        // every vector leaves the picture on a cut (raw ones through a view)
 		bool bShared = true;      // shared with the DLSS device
 		Place place;
+		bool bConfidence = false; // with the raw kinds, the trust in them beside them (Vectors' ppConfidence), which only
+		                          // the stabilizer reads: a byte a pixel, and its write
 		bool operator==(const Output&) const = default;
 	};
 	static constexpr int kSlots = 6;   // consumers at once, each in a slot of its own
@@ -190,11 +192,15 @@ public:
 	// The consumer in slot's vectors for the last new picture, drawn the first time they
 	// are asked for after it and kept for its redraws; a slot asked with another Output
 	// gets them made anew. Null while Optical Flow is not running. Zero where no flow
-	// exists yet. ppConfidence: with Kind::Raw, the trust in them (R8, its size).
+	// exists yet. ppConfidence: with Output::bConfidence, the trust in them (R8, its size).
 	ID3D11Texture2D* Vectors(ID3D11DeviceContext* pContext, int slot, const Output& output,
 		ID3D11ShaderResourceView** ppConfidence = nullptr);
 	// The slot made for output now, its vectors zero, without drawing anything.
 	HRESULT Want(int slot, const Output& output) { return (slot >= 0 && slot < kSlots) ? EnsureSlot(m_slots[slot], output) : E_INVALIDARG; }
+	// The slot's vectors made zero, and drawn again for the same picture when Vectors is next
+	// asked for them, the same to the bit: for a network that is run on its last picture once
+	// more, whose own history is that picture already.
+	void Still(ID3D11DeviceContext* pContext, int slot);
 	// What the slot holds, as it is: null while Optical Flow is not running.
 	ID3D11Texture2D* SlotTexture(int slot) const { return (m_bFlow && slot >= 0 && slot < kSlots) ? m_slots[slot].tex.pTexture.p : nullptr; }
 	ID3D11ShaderResourceView* SlotConfidence(int slot) const { return (slot >= 0 && slot < kSlots) ? m_slots[slot].confidence.pShaderResource.p : nullptr; }
@@ -208,7 +214,7 @@ public:
 	// blocks to it in flow pixels, w the number of blocks; [1] x and y the zoom and rotation
 	// about the centre, flow pixels at half the frame's height, zero unless
 	// FlowSettings::globalModel (cs_dlss_global_refine.hlsl). Null otherwise.
-	ID3D11Texture2D* GetGlobalMotion() const { return m_pGlobalMotion; }
+	ID3D11Texture2D* GetGlobalMotion() const { return m_GlobalMotion.pTex; }
 	// With Work::bCut, what cs_dlss_scene_cut.hlsl said of the last new picture: R32F, [0]
 	// 1 on a cut, [1] the histogram distance, [2] the residual, [3] its ratio to the
 	// pictures before, [14] the median correlation, [15] the share of groups it is over.
@@ -236,7 +242,7 @@ private:
 		Output output;
 		Tex2D_t tex;                                   // RG16F
 		CComPtr<ID3D11RenderTargetView> pTarget;
-		Target confidence;                             // R8, Kind::Raw and RawBack
+		Target confidence;                             // R8, Kind::Raw and RawBack, where it was asked for
 		uint64_t drawnFor = 0;                         // the picture they were drawn for; 0: none yet
 	};
 
@@ -262,18 +268,15 @@ private:
 	CComPtr<ID3D11PixelShader> m_pPSBlockMotion;
 	CComPtr<ID3D11PixelShader> m_pPSView;
 	CComPtr<ID3D11ComputeShader>       m_pCSGlobalMotion;
-	CComPtr<ID3D11Texture2D>           m_pGlobalMotion;       // RGBA32F 2x1, see GetGlobalMotion
-	CComPtr<ID3D11ShaderResourceView>  m_pGlobalMotionView;
-	CComPtr<ID3D11UnorderedAccessView> m_pGlobalMotionTarget;
+	CComputeTex                        m_GlobalMotion;        // RGBA32F 2x1, see GetGlobalMotion
 	CComPtr<ID3D11ComputeShader>       m_pCSRefineStep;       // FlowSettings::globalRefine: its two passes
 	CComPtr<ID3D11ComputeShader>       m_pCSRefineSolve;
 	CComPtr<ID3D11ComputeShader>       m_pCSRefineBlur;       // FlowSettings::globalBlur
-	CComPtr<ID3D11Texture2D>           m_pRefineFrame[3];     // R32F, flow size: the two frames blurred, and one direction of it
-	CComPtr<ID3D11ShaderResourceView>  m_pRefineFrameView[3];
-	CComPtr<ID3D11UnorderedAccessView> m_pRefineFrameTarget[3];
-	CComPtr<ID3D11Texture2D>           m_pRefinePartial[4];   // RGBA32F, a pixel per 16 x 16 group of the flow frame;
-	CComPtr<ID3D11ShaderResourceView>  m_pRefinePartialView[4];   // the last two for FlowSettings::globalModel
-	CComPtr<ID3D11UnorderedAccessView> m_pRefinePartialTarget[4];
+	CComputeTex                        m_RefineFrame[3];      // R32F, flow size: the two frames blurred, by turns, and one direction of it
+	int      m_iBlurred = 0;                                  // m_RefineFrame's that was blurred last
+	uint64_t m_blurredFor = 0;                                // and the picture it is, of m_pictures; 0: none
+	CComputeTex                        m_RefinePartial[4];    // RGBA32F, a pixel per 16 x 16 group of the flow frame;
+	                                                          // the last two for FlowSettings::globalModel
 	CComPtr<ID3D11ComputeShader>       m_pCSSceneSums;        // the cut test: its two passes
 	CComPtr<ID3D11ComputeShader>       m_pCSSceneCut;
 	CComPtr<ID3D11Buffer>              m_pCutState;           // R32F x 16, see GetCutState
@@ -283,14 +286,7 @@ private:
 	bool m_bGlobalStale = true;                               // the same for the global motion: its zoom is the next one's start
 	bool m_bCutMeasured = false;
 	bool m_bCleaned = false;                                  // the last new picture's blocks were drawn (PASS 4)
-	struct CutSlot {
-		CComPtr<ID3D11Buffer> pStaging;
-		uint64_t id = 0;
-		bool bPending = false;
-	};
-	static constexpr int kCutSlots = 3;
-	CutSlot m_cutSlots[kCutSlots];
-	int m_nextCutSlot = 0;
+	CStateReadback m_CutRead;                                 // the last pictures' answers, for ReadCut
 	CSceneCut m_CutOnly;                                      // where Optical Flow does not run
 	CQuadPass                  m_Pass;   // the constants and the quad every pass draws with
 

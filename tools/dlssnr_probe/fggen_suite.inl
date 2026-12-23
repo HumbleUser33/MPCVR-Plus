@@ -11,13 +11,15 @@
 // made, the generator's own, without the copies between the APIs the filter would add.
 //
 //   --tfggen [--fggens vfg,echo,...] [--fgsize 1080|2160] [--fgstep 2|4] [--fgsource sr|raw|combined|...]
-//            [--fgvfgmode 0|1|2] [--fggrain 1|2] [--fgfiltercells] [--fgechograin 1]
+//            [--fgvfgmode 0|1|2] [--fggrain 1|2] [--fgfiltercells] [--fgcells 1|2|4] [--fgcellvectors] [--fgechograin 1]
 //            [--fgoccmodes 7,3,..] [--fgocctau 60,..] [--fgocckappa 8,..] [--fgoccramp 20,..] [--fgocccap 1,..]
 //            [--fgsave N [--fgsavefrom M] [--fgsavefields]] [--fgpairlog]
 //
 // --fggrain gives the sources and the generators the film with a film grain on every picture (1
 // as --tfgmotion's film grain, 2 its heavy one), the truth staying the clean picture; --fgfiltercells
-// gives EchoFG and OccFG the cells the filter's frame maker does, 4 pixels above 2560 wide;
+// gives EchoFG and OccFG the cells the filter's frame maker does, 4 pixels above 2560 wide, and
+// --fgcells those named; --fgcellvectors, with --fgsource raw, gives EchoFG its vectors drawn at
+// its cells' size, as the filter does, instead of the pictures';
 // --fgechograin 1 gives EchoFG the renderer's grain matching; --fgsave N saves the pictures made of N
 // pairs as BMP, from the M-th with --fgsavefrom, and with --fgsavefields the pair itself, the
 // picture after it and the fields given as raw floats (fg_field_v|w|n|nb_<pair>.f32, two a pixel),
@@ -153,13 +155,14 @@ public:
 // alike; --fgechograin 1 is the renderer's grain matching). It makes the pictures of a pair as
 // the filter does, the pair's passes run for the first and kept for the next (CEchoSynth11's
 // pairKey), and a twin makes each from nothing: the two must be the same to the byte, and the
-// note says how many were. The first picture of a pair is timed from nothing, the others from
-// the passes kept: the GPU time is what each costs in turn. bFresh (echofresh): every pass every
+// note says how many were. The first picture of a pair is timed from nothing, but for the SDR
+// view of an HDR picture before, which the pair before left, and the others from the passes kept:
+// the GPU time is what each costs in turn. bFresh (echofresh): every pass every
 // picture, as EchoFG made them before it kept any, for its GPU time.
 class CFgEcho : public IFgGenerator
 {
 public:
-	CFgEcho(bool bFilterCells, bool bFresh, float grain) : m_bFilterCells(bFilterCells), m_bFresh(bFresh), m_grain(grain) {}
+	CFgEcho(bool bFilterCells, UINT cells, bool bFresh, float grain) : m_bFilterCells(bFilterCells), m_cells(cells), m_bFresh(bFresh), m_grain(grain) {}
 	const char* Name() const override { return m_bFresh ? "EchoFG, every pass" : "EchoFG"; }
 	std::string Note() const override
 	{
@@ -177,7 +180,7 @@ public:
 	bool Make(ID3D11Device* dev, ID3D11DeviceContext* ctx, const FgPair& p, float t, int index, int, std::vector<uint8_t>& out, double& ms, std::string& error) override
 	{
 		if (m_W != p.W || m_H != p.H) {
-			const UINT cells = m_bFilterCells && p.W > 2560 ? 4 : 2;
+			const UINT cells = m_cells ? m_cells : m_bFilterCells && p.W > 2560 ? 4 : 2;
 			m_synth = std::make_unique<CEchoSynth11>();
 			m_synth->SetAnalysisScale(cells);
 			m_twin.reset();
@@ -197,16 +200,24 @@ public:
 			m_H = p.H;
 		}
 		const uint32_t encoding = p.bHdr ? 2 : 0;
-		auto make = [&](CEchoSynth11& synth, uint64_t key) {
-			return synth.Make(ctx, p.beforeView, p.nowView, p.vectors, m_uav, t, encoding, 203.0f, 0.6f, m_grain, key);
+		// The two pictures' names, as the filter counts them: the picture before is most often the
+		// last pair's picture now.
+		if (p.pairId != m_pairId) {
+			m_beforeId = !p.bReset && p.before == m_nowBytes ? m_nowId : ++m_named;
+			m_nowBytes = p.now;
+			m_pairId = p.pairId;
+		}
+		auto make = [&](CEchoSynth11& synth, uint64_t key, uint64_t beforeId, uint64_t nowId) {
+			return synth.Make(ctx, p.beforeView, p.nowView, p.vectors, m_uav, t, encoding, 203.0f, 0.6f, m_grain, key, beforeId, nowId);
 		};
 		bool ok = true;
 		int calls = 0;
 		ms = GpuMs(dev, ctx, 1, [&] {
 			if (index == 1) {
 				m_synth->Forget();
+				m_nowId = ++m_named;
 			}
-			ok = make(*m_synth, m_bFresh ? 0 : p.pairId);
+			ok = m_bFresh ? make(*m_synth, 0, 0, 0) : make(*m_synth, p.pairId, m_beforeId, m_nowId);
 			calls++;
 		});
 		if (ms >= 0) {
@@ -222,7 +233,7 @@ public:
 			// As many as were timed, two of them to warm up: the grain's seed counts the pictures.
 			bool twinOk = true;
 			for (int c = 0; c < calls; c++) {
-				twinOk = make(*m_twin, 0) && twinOk;
+				twinOk = make(*m_twin, 0, 0, 0) && twinOk;
 			}
 			std::vector<uint8_t> fresh;
 			if (twinOk && ReadTexture(dev, ctx, m_out.pTexture, 4, fresh)) {
@@ -248,12 +259,16 @@ public:
 	}
 
 private:
-	bool m_bFilterCells, m_bFresh;
+	bool m_bFilterCells;
+	UINT m_cells;
+	bool m_bFresh;
 	float m_grain;
 	std::unique_ptr<CEchoSynth11> m_synth, m_twin;
 	Tex2D_t m_out;
 	CComPtr<ID3D11UnorderedAccessView> m_uav;
 	int m_W = 0, m_H = 0;
+	uint64_t m_named = 0, m_beforeId = 0, m_nowId = 0, m_pairId = 0;
+	const std::vector<uint8_t>* m_nowBytes = nullptr;
 	int m_checked = 0, m_differing = 0, m_after = 0, m_afterDiffering = 0;
 	double m_firstMs = 0, m_laterMs = 0;   // GPU times, the first picture of a pair's and the others'
 	int m_firstTimed = 0, m_laterTimed = 0;
@@ -2568,6 +2583,8 @@ struct FgGenOptions {
 	std::vector<COccSynth11::Rule> occ;   // OccFG's rows, one a rule
 	int grain = 0;                        // 1 film grain, 2 heavy film grain
 	bool bFilterCells = false;            // EchoFG and OccFG in the cells the filter gives them
+	UINT cells = 0;                       // EchoFG in cells of this many pixels; 0: of 2, or as bFilterCells says
+	bool bCellVectors = false;            // the raw vectors drawn at EchoFG's cells' size
 	float echoGrain = 0.0f;               // EchoFG's grain matching: 1 as the renderer has it, 0 none
 	int saveFrom = 1;                     // --fgsavefrom M: --fgsave's pairs from the M-th on
 	bool bPairLog = false;                // --fgpairlog: each pair's uncovered PSNR, a line a pair
@@ -2626,10 +2643,10 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 	auto wants = [&](const wchar_t* g) { return gens.empty() || (L"," + gens + L",").find(std::wstring(L",") + g + L",") != std::wstring::npos; };
 	generators.push_back(std::make_unique<CFgBlend>());
 	if (wants(L"echo")) {
-		generators.push_back(std::make_unique<CFgEcho>(opt.bFilterCells, false, opt.echoGrain));
+		generators.push_back(std::make_unique<CFgEcho>(opt.bFilterCells, opt.cells, false, opt.echoGrain));
 	}
 	if (!gens.empty() && wants(L"echofresh")) {   // (only when asked for: the filter no longer makes them so)
-		generators.push_back(std::make_unique<CFgEcho>(opt.bFilterCells, true, opt.echoGrain));
+		generators.push_back(std::make_unique<CFgEcho>(opt.bFilterCells, opt.cells, true, opt.echoGrain));
 	}
 	if (!gens.empty() && wants(L"occ")) {   // (only when asked for: not a generator of the filter's)
 		for (const COccSynth11::Rule& rule : opt.occ) {
@@ -2802,6 +2819,15 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 					fp.Run(ctx, CFgPasses::Upscale, { nullptr, nullptr, p.backward }, upBack.uav, 0, c);
 					p.backward = upBack.srv;
 				}
+			}
+			if (opt.bCellVectors && source == SrcRaw && src.bFlow && mW == gW) {
+				// The same measurement (the filter's stage), drawn at the cells' size.
+				const UINT cells = opt.cells ? opt.cells : opt.bFilterCells && gW > 2560 ? 4 : 2;
+				CMotionStage::Output o;
+				o.width = (gW + cells - 1) / cells;
+				o.height = (gH + cells - 1) / cells;
+				o.bShared = false;
+				p.vectors = src.View(dev, src.filterStage.Vectors(ctx, 3, o));
 			}
 			p.bReset = n == 1;
 			p.pairId = ++pairSerial;

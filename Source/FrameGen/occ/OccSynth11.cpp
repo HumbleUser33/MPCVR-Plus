@@ -35,7 +35,9 @@ struct Constants {
 	uint32_t encoding;
 	float white;
 	uint32_t scale;
-	float soft, marks, grain;
+	float soft;
+	uint32_t cellVectors;   // none: OccFG's rules read the field a pixel at a time
+	float grain;
 	uint32_t seed;
 };
 static_assert(sizeof(Constants) == 60);
@@ -49,7 +51,7 @@ struct RuleConstants {
 static_assert(sizeof(RuleConstants) == 32);
 
 // EchoFG's entry points, for the profile hook: CEchoSynth11::Entry's numbers.
-constexpr int kEchoEntry[] = { 0, 1, 2, 3, 4, 5, 6, 7, 12 };
+constexpr int kEchoEntry[] = { 0, 1, 2, 3, 4, 5, 6, 7, 9 };
 
 } // namespace
 
@@ -98,6 +100,9 @@ bool COccSynth11::Init(ID3D11Device* pDevice)
 	if (SUCCEEDED(hr)) {
 		constants(32, m_pRule);
 	}
+	if (SUCCEEDED(hr) && !m_views.Init(pDevice)) {
+		hr = E_FAIL;
+	}
 	if (SUCCEEDED(hr)) {
 		D3D11_SAMPLER_DESC desc = {};
 		desc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
@@ -120,6 +125,7 @@ void COccSynth11::ReleaseBuffers()
 		m_pBufUav[b].Release();
 		m_pBuf[b].Release();
 	}
+	m_views.ReleaseViews();
 	m_w = m_h = m_aw = m_ah = 0;
 	m_pairKey = 0;
 }
@@ -127,6 +133,7 @@ void COccSynth11::ReleaseBuffers()
 void COccSynth11::Release()
 {
 	ReleaseBuffers();
+	m_views.Release();
 	for (auto& cs : m_pCS) {
 		cs.Release();
 	}
@@ -190,6 +197,16 @@ bool COccSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* 
 	// would be dropped from the passes that read it.
 	pContext->OMSetRenderTargets(0, nullptr, nullptr);
 
+	// The two pictures as EchoFG's passes see them, an HDR one's view drawn for every picture made:
+	// the bench names none.
+	const float white = whiteNits > 0.0f ? whiteNits : 80.0f;
+	ID3D11ShaderResourceView* const pictures[2] = { pBefore, pNow };
+	const uint64_t ids[2] = {};
+	ID3D11ShaderResourceView* views[2] = {};
+	if (!m_views.Get(pContext, pictures, ids, m_w, m_h, encoding, white, views)) {
+		return false;
+	}
+
 	uint32_t flags = rule.flags;
 	if (!pBackward) {
 		flags &= ~(uint32_t)kBackward;
@@ -210,10 +227,10 @@ bool COccSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* 
 		flags &= ~(uint32_t)kSideCheck;
 	}
 	const bool bCheck = (flags & kSideCheck) != 0;
-	ID3D11ShaderResourceView* srvs[9] = { pBefore, pNow, pMotion, (flags & kBackward) ? pBackward : nullptr,
+	ID3D11ShaderResourceView* srvs[11] = { pBefore, pNow, pMotion, (flags & kBackward) ? pBackward : nullptr,
 		bNextField ? pNext : nullptr, (flags & kPrev) ? pPrev : nullptr,
 		bCheck && bNextField ? pNextBack : nullptr, bCheck && (flags & kPrev) ? pPrevBack : nullptr,
-		(flags & kLayerCam) ? pCamera : nullptr };
+		(flags & kLayerCam) ? pCamera : nullptr, views[0], views[1] };
 	ID3D11UnorderedAccessView* uavs[kBuffers + 1] = {};
 	for (int b = 0; b < kBuffers; b++) {
 		uavs[b] = m_pBufUav[b];
@@ -227,12 +244,12 @@ bool COccSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* 
 
 	const UINT gx = (m_aw + 7) / 8, gy = (m_ah + 7) / 8, fx = (m_w + 7) / 8, fy = (m_h + 7) / 8;
 	const bool bGrain = grain > 0.001f && encoding == 0u;
-	const float white = whiteNits > 0.0f ? whiteNits : 80.0f;
 	++m_seed;
 	float now = 0.5f;   // the pair's passes run at the middle, as CEchoSynth11's
 	auto dispatch = [&](ID3D11ComputeShader* cs, int hookEntry, uint32_t mode, uint32_t phase, float k, bool bFull) {
+		const bool bGroups16 = cs == m_pCS[GrainStat];   // its groups are of 16 x 16 cells
 		const Constants c = { m_aw, m_ah, m_w, m_h, mode, phase, now, k, encoding, white, m_scale,
-			std::clamp(soften, 0.0f, 1.0f), 0.0f, bGrain ? std::clamp(grain, 0.0f, 1.0f) : 0.0f, m_seed };
+			std::clamp(soften, 0.0f, 1.0f), 0, bGrain ? std::clamp(grain, 0.0f, 1.0f) : 0.0f, m_seed };
 		D3D11_MAPPED_SUBRESOURCE mapped = {};
 		if (FAILED(pContext->Map(m_pConstants, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
 			return false;
@@ -243,7 +260,7 @@ bool COccSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* 
 		if (s_passHook) {
 			s_passHook(pContext, hookEntry, false);
 		}
-		pContext->Dispatch(bFull ? fx : gx, bFull ? fy : gy, 1);
+		pContext->Dispatch(bGroups16 ? (m_aw + 15) / 16 : bFull ? fx : gx, bGroups16 ? (m_ah + 15) / 16 : bFull ? fy : gy, 1);
 		if (s_passHook) {
 			s_passHook(pContext, hookEntry, true);
 		}
@@ -304,7 +321,7 @@ bool COccSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* 
 		m_pairKey = 0;
 	}
 
-	ID3D11ShaderResourceView* noSrv[9] = {};
+	ID3D11ShaderResourceView* noSrv[11] = {};
 	ID3D11UnorderedAccessView* noUav[kBuffers + 1] = {};
 	ID3D11Buffer* noCb[2] = {};
 	pContext->CSSetShaderResources(0, (UINT)std::size(noSrv), noSrv);

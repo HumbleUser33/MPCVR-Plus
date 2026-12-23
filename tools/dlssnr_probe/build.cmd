@@ -50,7 +50,7 @@ fxc /nologo /O2 /T ps_4_0 /Fo ps_dlss_stab_flowframe.cso "%SH%\ps_dlss_stabilize
 fxc /nologo /O2 /T ps_4_0 /Fo ps_dlss_stab_flowmotion.cso "%SH%\ps_dlss_stabilize.hlsl" /DPASS=1 >NUL || EXIT /B 1
 fxc /nologo /O2 /T ps_4_0 /Fo ps_dlss_stab_stabilize.cso "%SH%\ps_dlss_stabilize.hlsl" /DPASS=2 >NUL || EXIT /B 1
 fxc /nologo /O2 /T ps_4_0 /Fo ps_dlss_stab_snapmotion.cso "%SH%\ps_dlss_stabilize.hlsl" /DPASS=3 >NUL || EXIT /B 1
-fxc /nologo /O2 /T ps_4_0 /Fo ps_dlss_stab_blockmotion.cso "%SH%\ps_dlss_stabilize.hlsl" /DPASS=4 >NUL || EXIT /B 1
+fxc /nologo /O2 /T ps_5_0 /Fo ps_dlss_stab_blockmotion.cso "%SH%\ps_dlss_stabilize.hlsl" /DPASS=4 >NUL || EXIT /B 1
 fxc /nologo /O2 /T cs_5_0 /Fo cs_dlss_global_motion.cso "%SH%\cs_dlss_global_motion.hlsl" >NUL || EXIT /B 1
 fxc /nologo /O2 /T cs_5_0 /Fo cs_dlss_global_step.cso "%SH%\cs_dlss_global_refine.hlsl" /DPASS=1 >NUL || EXIT /B 1
 fxc /nologo /O2 /T cs_5_0 /Fo cs_dlss_global_solve.cso "%SH%\cs_dlss_global_refine.hlsl" /DPASS=2 >NUL || EXIT /B 1
@@ -66,6 +66,7 @@ fxc /nologo /O2 /T ps_4_0 /Fo ps_dlss_compose_aby.cso "%SH%\ps_dlss_compose.hlsl
 fxc /nologo /O2 /T ps_4_0 /Fo ps_dlss_compose_guided.cso "%SH%\ps_dlss_compose.hlsl" /DPASS=6 >NUL || EXIT /B 1
 fxc /nologo /O2 /T ps_4_0 /Fo ps_dlss_compose_reducex.cso "%SH%\ps_dlss_compose.hlsl" /DPASS=7 >NUL || EXIT /B 1
 fxc /nologo /O2 /T ps_4_0 /Fo ps_dlss_compose_reducey.cso "%SH%\ps_dlss_compose.hlsl" /DPASS=8 >NUL || EXIT /B 1
+fxc /nologo /O2 /T ps_4_0 /Fo ps_dlss_compose_effect.cso "%SH%\ps_dlss_compose.hlsl" /DPASS=9 >NUL || EXIT /B 1
 REM The cadence slips: their scene cut frame, and EchoStorm's motion and synthesis.
 fxc /nologo /O2 /T cs_5_0 /Fo cs_scene_cut_luma.cso "%SH%\cs_scene_cut_luma.hlsl" >NUL || EXIT /B 1
 fxc /nologo /O2 /T cs_5_0 /Fo cs_grid_measure1.cso "%SH%\cs_deblock_grid.hlsl" /DPASS=0 /DCHANNELS=1 >NUL || EXIT /B 1
@@ -81,7 +82,7 @@ fxc /nologo /O2 /T cs_5_0 /Fo cs_net_last3.cso "%SH%\cs_deblock_net.hlsl" /DPASS
 FOR %%p IN (0 1 2 3 4 5) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_flow%%p.cso "%SH%\cs_echo_flow.hlsl" /DPASS=%%p >NUL || EXIT /B 1
 FOR %%e IN (Luma TileMode Decide Apply) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_fix_%%e.cso "%SH%\cs_echo_flowfix.hlsl" /E %%e >NUL || EXIT /B 1
 fxc /nologo /O2 /T ps_4_0 /Fo ps_motion_view.cso "%SH%\ps_motion_view.hlsl" >NUL || EXIT /B 1
-FOR %%e IN (Clear Err0 Box5 ErrA Splat Hyp1 Hyp2 Holes Synth MarkPrep MarkLarge MarkUpdate GrainStat) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_synth_%%e.cso "%SH%\cs_echo_synth.hlsl" /E %%e >NUL || EXIT /B 1
+FOR %%e IN (Clear Err0 Box5 ErrA Splat Hyp1 Hyp2 Holes Synth GrainStat MakeView) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_synth_%%e.cso "%SH%\cs_echo_synth.hlsl" /E %%e >NUL || EXIT /B 1
 FOR %%e IN (Luma Refine Fill Down VecDown Up Merge) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_motion_edge_%%e.cso "%SH%\cs_motion_edge.hlsl" /E %%e >NUL || EXIT /B 1
 fxc /nologo /O2 /T cs_5_0 /Fo cs_occ_synth.cso "%SH%\cs_occ_synth.hlsl" /E OccSynth >NUL || EXIT /B 1
 FOR %%e IN (pack unpack) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_rife_%%e.cso "%SH%\..\d3d12\cs_rife_%%e.hlsl" >NUL || EXIT /B 1

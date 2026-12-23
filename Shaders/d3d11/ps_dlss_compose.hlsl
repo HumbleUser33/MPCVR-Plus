@@ -6,7 +6,8 @@
 // the source keeps its own fine detail and grain, and the network's change reaches it
 // down to the detail the working size holds. Three ways of carrying it back, measured
 // against the network run at the full size (tools/dlssnr_probe --tnrscale). The filter
-// runs PASS 0 with the reduction, and embeds those three; the bench embeds them all:
+// runs PASS 0 with the reduction, or PASS 9 for it where the stabilizer runs, and embeds
+// those four; the bench embeds them all:
 //
 //   PASS 0  the change, out - in at the working size, enlarged by Catmull-Rom and added
 //           to the picture; with plain set, the network's output enlarged alone, which
@@ -24,6 +25,8 @@
 //     PASS 6  the picture: a and b enlarged bilinearly, a * picture + b
 //   PASS 7  the reduction, across: Lanczos, as the Downscaling list's best measured
 //   PASS 8  the reduction, down
+//   PASS 9  PASS 0 where the stabilizer has the change by itself, in its history: read
+//           once, where it was added to the network's input and taken apart again
 //
 // Every texture is read with Load at integer positions, clamped at the edges: the
 // sizes are known and no sampler state has a say in the result.
@@ -73,7 +76,27 @@ float4 CatmullRom(float t)
                    0.5 * t3 - 0.5 * t2);
 }
 
-#if (PASS == 0 || PASS == 1)
+#if (PASS == 9)
+
+// tex0 the picture, tex1 the change at the working size.
+float4 main(PS_INPUT input) : SV_Target
+{
+    const float2 pw = input.Pos.xy * (workSize / fullSize) - 0.5;   // in working pixels
+    const int2 base = int2(floor(pw));
+    const float2 f = pw - base;
+    const float4 picture = At(tex0, int2(input.Pos.xy), fullSize);
+    const float4 wx = CatmullRom(f.x);
+    const float4 wy = CatmullRom(f.y);
+    float3 sum = 0;
+    [unroll] for (int j = 0; j < 4; j++) {
+        [unroll] for (int i = 0; i < 4; i++) {
+            sum += wx[i] * wy[j] * At(tex1, base + int2(i - 1, j - 1), workSize).rgb;
+        }
+    }
+    return float4(picture.rgb + sum, picture.a);
+}
+
+#elif (PASS == 0 || PASS == 1)
 
 // tex0 the picture, tex1 the network's input, tex2 its output.
 float4 main(PS_INPUT input) : SV_Target

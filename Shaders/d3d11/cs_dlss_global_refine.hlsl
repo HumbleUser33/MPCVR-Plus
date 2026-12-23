@@ -91,6 +91,8 @@ RWTexture2D<float4> partialD     : register(u3);   // and gx r, gy r, z r, r r
 // where z and r are the gradient's share along the zoom and the rotation at the pixel:
 // z = g . d, r = g . (-d.y, d.x), the columns the similarity adds to the system.
 
+SamplerState edge : register(s0);   // clamps; its filter is not used
+
 groupshared float4 sumA[256];
 groupshared float4 sumB[256];
 groupshared float4 sumC[256];
@@ -98,15 +100,13 @@ groupshared float4 sumD[256];
 
 float Last(float2 q, int2 last)
 {
-	// Bilinear at a position in pixels, centres at +0.5, from Loads.
+	// Bilinear at a position in pixels, centres at +0.5, weighed here from the four texels one
+	// Gather brings: asked for at the corner they share, half a texel from any other four.
 	const float2 f = q - 0.5;
-	const int2 i0 = (int2)floor(f);
-	const float2 t = f - (float2)i0;
-	const float a = frameLast.Load(int3(clamp(i0, int2(0, 0), last), 0));
-	const float b = frameLast.Load(int3(clamp(i0 + int2(1, 0), int2(0, 0), last), 0));
-	const float c = frameLast.Load(int3(clamp(i0 + int2(0, 1), int2(0, 0), last), 0));
-	const float d = frameLast.Load(int3(clamp(i0 + int2(1, 1), int2(0, 0), last), 0));
-	return lerp(lerp(a, b, t.x), lerp(c, d, t.x), t.y);
+	const float2 i0 = floor(f);
+	const float2 t = f - i0;
+	const float4 g = frameLast.Gather(edge, (i0 + 1.0) / float2(last + 1));
+	return lerp(lerp(g.w, g.z, t.x), lerp(g.x, g.y, t.x), t.y);
 }
 
 [numthreads(16, 16, 1)]

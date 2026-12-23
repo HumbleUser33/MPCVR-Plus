@@ -445,7 +445,8 @@ So the stabilizer works **after** the network and never touches its inputs
    picture pixels each way, and each counts in it for the part it covers. The stabilizer always
    takes the raw vectors, which it was measured with. The history is moved along the vectors, so moving areas are steadied too. A
    vector is trusted according to its forward/backward consistency, its matching cost, and
-   how well the previous input, moved along it, matches the current one; where trust falls,
+   how well the previous input's luma, kept in the history's alpha and moved along it, matches
+   the current one; where trust falls,
    the network's output for that picture is used as it is.
 
    If Optical Flow cannot start (a GPU older than RTX 20, an old driver), nothing is
@@ -529,8 +530,8 @@ on 21 November 2026, when 2/3 was added:
 Full. The cleaned vectors cost 0.4 to 0.8 ms at 1080p and 0.8 to 2.4 ms at 2160p below Full:
 the global motion, its refinement and the block passes, the same DLSS SR runs on its own picture.
 
-The CPU side stays under half a millisecond: nothing waits for the GPU. Memory: about 95 MB
-at 1080p — the history, two input copies and the result at the working size — and 375 MB at
+The CPU side stays under half a millisecond: nothing waits for the GPU. Memory: about 62 MB
+at 1080p — the history and the result at the working size, and the vectors — and 242 MB at
 2160p, plus the Optical Flow engine's own buffers. With the stabilizer at 0, its history is
 not allocated and it does not run; Optical Flow still measures, for the network's vectors.
 
@@ -4129,7 +4130,7 @@ falls and those pixels get the network's output for that picture alone. The clam
 mistake within the local range of the effect.
 
 **Memory.** ~500 MB of VRAM at 1080p for DLSS, more at higher resolutions, plus a 159 MB
-module resident while the session is up. The stabilizer adds about 95 MB at 1080p and 375 MB
+module resident while the session is up. The stabilizer adds about 62 MB at 1080p and 242 MB
 at 2160p, plus what the Optical Flow engine allocates.
 
 **Cost.** Two CPU stalls per frame for the cross-device synchronisation, plus the network

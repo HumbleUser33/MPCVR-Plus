@@ -227,7 +227,6 @@ bool OccLayerMotion(float2 q, float2 lean, out float2 ub) {
         const float3 moved = (1.0 - t) * tA.SampleLevel(sLin, (q + t * F + 0.5) / float2(fsize), 0).rgb + t * tC.SampleLevel(sLin, (q - (1.0 - t) * F + 0.5) / float2(fsize), 0).rgb;
         float w = saturate((doubt - 30.0) / 90.0) * 0.8 * soft;
         const float3 mixed = (1.0 - t) * tA.SampleLevel(sLin, (q + 0.5) / float2(fsize), 0).rgb + t * tC.SampleLevel(sLin, (q + 0.5) / float2(fsize), 0).rgb;
-        if (marks > 0.5 && HeldAt(p)) w = 1.0;
         float3 res = lerp(moved, mixed, w);
         float repl = 0.0;
         {
@@ -309,7 +308,6 @@ bool OccLayerMotion(float2 q, float2 lean, out float2 ub) {
     const float3 moved = (1.0 - t) * OccFrameA(q + t * F) + t * OccFrameC(q - (1.0 - t) * F);
     float w = saturate((doubt2 - 30.0) / 90.0) * 0.8 * soft;
     const float3 mixed = (1.0 - t) * OccFrameA(q) + t * OccFrameC(q);
-    if (marks > 0.5 && HeldAt(p)) w = 1.0;
     float3 res = lerp(moved, mixed, w);
     // seen from one: that frame along its vector, with no lean toward the mix (the mix is the ghost)
     if (one > 0.0) {

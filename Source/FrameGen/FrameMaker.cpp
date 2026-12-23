@@ -552,8 +552,14 @@ bool CFrameMaker::EnsurePairMotion(ID3D11DeviceContext* pContext)
 	if (m_source == Source::EchoStorm) {
 		m_PairFlow.Release();
 	} else {
+		// The way back and the costs are there to clean the vectors, to check them and to trust
+		// them: taken raw, nobody reads either, and the engine is not asked for them.
+		CMotionStage::FlowSettings flow = m_pairFlow;
+		if (m_source == Source::OpticalFlow) {
+			flow.bidirectional = flow.cost = false;
+		}
 		// Nothing when it matches, nor again at a size it could not make.
-		m_PairFlow.Create(m_pDevice, pContext, w, h, m_pInputLayout, m_pVertexShader, m_pSamplerPoint, m_pSamplerLinear, m_pairFlow);
+		m_PairFlow.Create(m_pDevice, pContext, w, h, m_pInputLayout, m_pVertexShader, m_pSamplerPoint, m_pSamplerLinear, flow);
 	}
 	if (m_source == Source::EchoStorm || !m_PairFlow.HasFlow()) {
 		return m_EchoFlow.Init(m_pDevice) && m_EchoFlow.Ensure(m_pDevice, w, h);
@@ -700,7 +706,7 @@ bool CFrameMaker::Make(ID3D11DeviceContext* pContext, const float t, const int i
 	}
 	const uint64_t pairKey = (m_motion == Motion::Stage && !motionName) ? 0 : m_synthName;
 	const bool bMade = motion && m_Synth.Make(pContext, Before(), Last(), motion, m_madeUav[index], t,
-		encoding, kWhiteNits, kSoften, encoding == 0 ? kGrain : 0.0f, pairKey);
+		encoding, kWhiteNits, kSoften, encoding == 0 ? kGrain : 0.0f, pairKey, m_pair - 1, m_pair);
 	if (bTime) {
 		pContext->End(m_pTiming[2]);
 		pContext->End(m_pTiming[0]);

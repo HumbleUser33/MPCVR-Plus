@@ -20,7 +20,9 @@ struct Constants {
 	uint32_t encoding;
 	float white;
 	uint32_t scale;
-	float soft, marks, grain;
+	float soft;
+	uint32_t cellVectors;
+	float grain;
 	uint32_t seed;
 };
 static_assert(sizeof(Constants) == 60);
@@ -28,6 +30,117 @@ static_assert(sizeof(Constants) == 60);
 } // namespace
 
 void (*CEchoSynth11::s_passHook)(ID3D11DeviceContext*, int, bool) = nullptr;
+
+bool CEchoViews::Init(ID3D11Device* pDevice)
+{
+	if (m_pCS) {
+		return true;
+	}
+	HRESULT hr = GpuPass::LoadShader(pDevice, IDF_CS_11_ECHO_SYNTH_MAKEVIEW, &m_pCS);
+	if (SUCCEEDED(hr)) {
+		hr = GpuPass::CreateConstants(pDevice, 64, &m_pConstants);
+	}
+	if (FAILED(hr)) {
+		Release();
+		return false;
+	}
+	m_pDevice = pDevice;
+	return true;
+}
+
+void CEchoViews::ReleaseViews()
+{
+	for (View& v : m_view) {
+		v = View{};
+	}
+	m_w = m_h = 0;
+}
+
+void CEchoViews::Release()
+{
+	ReleaseViews();
+	m_pCS.Release();
+	m_pConstants.Release();
+	m_pDevice.Release();
+}
+
+bool CEchoViews::Get(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* const pictures[2], const uint64_t ids[2],
+	const uint32_t w, const uint32_t h, const uint32_t encoding, const float white, ID3D11ShaderResourceView* views[2])
+{
+	if (encoding == 0u) {
+		if (m_w) {
+			ReleaseViews();   // an SDR picture now: nothing reads them
+		}
+		views[0] = pictures[0];
+		views[1] = pictures[1];
+		return true;
+	}
+	if (!m_pCS) {
+		return false;
+	}
+	if (w != m_w || h != m_h || !m_view[1].tex.pUav) {
+		ReleaseViews();
+		for (View& v : m_view) {
+			if (FAILED(v.tex.Create(m_pDevice, w, h, DXGI_FORMAT_R10G10B10A2_UNORM))) {
+				ReleaseViews();
+				return false;
+			}
+		}
+		m_w = w;
+		m_h = h;
+	}
+	if (encoding != m_encoding || white != m_white) {
+		m_view[0].id = m_view[1].id = 0;
+		m_encoding = encoding;
+		m_white = white;
+	}
+	// A picture whose view is there keeps its place; one that has none takes the place left.
+	int at[2] = { -1, -1 };
+	for (int p = 0; p < 2; p++) {
+		for (int v = 0; v < 2 && ids[p] && at[p] < 0; v++) {
+			at[p] = m_view[v].id == ids[p] ? v : -1;
+		}
+	}
+	const bool bDraw[2] = { at[0] < 0, at[1] < 0 };
+	if (bDraw[0]) {
+		at[0] = bDraw[1] ? 0 : 1 - at[1];
+	}
+	if (bDraw[1]) {
+		at[1] = 1 - at[0];
+	}
+	for (int p = 0; p < 2; p++) {
+		if (bDraw[p]) {
+			View& v = m_view[at[p]];
+			v.id = 0;
+			Constants c = {};
+			c.fw = w;
+			c.fh = h;
+			c.encoding = encoding;
+			c.white = white;
+			if (!GpuPass::WriteConstants(pContext, m_pConstants, &c, sizeof(c))) {
+				return false;
+			}
+			pContext->CSSetShader(m_pCS, nullptr, 0);
+			pContext->CSSetConstantBuffers(0, 1, &m_pConstants.p);
+			pContext->CSSetShaderResources(0, 1, &pictures[p]);
+			pContext->CSSetUnorderedAccessViews(13, 1, &v.tex.pUav.p, nullptr);
+			if (CEchoSynth11::s_passHook) {
+				CEchoSynth11::s_passHook(pContext, CEchoSynth11::MakeView, false);
+			}
+			pContext->Dispatch((w + 7) / 8, (h + 7) / 8, 1);
+			if (CEchoSynth11::s_passHook) {
+				CEchoSynth11::s_passHook(pContext, CEchoSynth11::MakeView, true);
+			}
+			ID3D11ShaderResourceView* noSrv = nullptr;
+			ID3D11UnorderedAccessView* noUav = nullptr;
+			pContext->CSSetShaderResources(0, 1, &noSrv);
+			pContext->CSSetUnorderedAccessViews(13, 1, &noUav, nullptr);
+			v.id = ids[p];
+		}
+		views[p] = m_view[at[p]].tex.pSrv;
+	}
+	return true;
+}
 
 bool CEchoSynth11::Init(ID3D11Device* pDevice)
 {
@@ -41,32 +154,20 @@ bool CEchoSynth11::Init(ID3D11Device* pDevice)
 	static const UINT ids[EntryCount] = {
 		IDF_CS_11_ECHO_SYNTH_CLEAR, IDF_CS_11_ECHO_SYNTH_ERR0, IDF_CS_11_ECHO_SYNTH_BOX5, IDF_CS_11_ECHO_SYNTH_ERRA,
 		IDF_CS_11_ECHO_SYNTH_SPLAT, IDF_CS_11_ECHO_SYNTH_HYP1, IDF_CS_11_ECHO_SYNTH_HYP2, IDF_CS_11_ECHO_SYNTH_HOLES,
-		IDF_CS_11_ECHO_SYNTH_SYNTH, IDF_CS_11_ECHO_SYNTH_MARKPREP, IDF_CS_11_ECHO_SYNTH_MARKLARGE, IDF_CS_11_ECHO_SYNTH_MARKUPDATE,
-		IDF_CS_11_ECHO_SYNTH_GRAINSTAT
+		IDF_CS_11_ECHO_SYNTH_SYNTH, IDF_CS_11_ECHO_SYNTH_GRAINSTAT
 	};
 	HRESULT hr = S_OK;
 	for (int e = 0; e < EntryCount && SUCCEEDED(hr); e++) {
-		LPVOID data = nullptr;
-		DWORD size = 0;
-		hr = GetDataFromResource(data, size, ids[e]);
-		if (SUCCEEDED(hr)) {
-			hr = pDevice->CreateComputeShader(data, size, nullptr, &m_pCS[e]);
-		}
+		hr = GpuPass::LoadShader(pDevice, ids[e], &m_pCS[e]);
 	}
 	if (SUCCEEDED(hr)) {
-		D3D11_BUFFER_DESC desc = {};
-		desc.ByteWidth = 64;
-		desc.Usage = D3D11_USAGE_DYNAMIC;
-		desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-		desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-		hr = pDevice->CreateBuffer(&desc, nullptr, &m_pConstants);
+		hr = GpuPass::CreateConstants(pDevice, 64, &m_pConstants);
+	}
+	if (SUCCEEDED(hr) && !m_views.Init(pDevice)) {
+		hr = E_FAIL;
 	}
 	if (SUCCEEDED(hr)) {
-		D3D11_SAMPLER_DESC desc = {};
-		desc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-		desc.AddressU = desc.AddressV = desc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-		desc.MaxLOD = D3D11_FLOAT32_MAX;
-		hr = pDevice->CreateSamplerState(&desc, &m_pLinear);
+		hr = GpuPass::CreateLinearClamp(pDevice, &m_pLinear);
 	}
 	if (FAILED(hr)) {
 		Release();
@@ -83,6 +184,7 @@ void CEchoSynth11::ReleaseBuffers()
 		m_pBufUav[b].Release();
 		m_pBuf[b].Release();
 	}
+	m_views.ReleaseViews();
 	m_w = m_h = m_aw = m_ah = 0;
 	m_pairKey = 0;
 }
@@ -90,6 +192,7 @@ void CEchoSynth11::ReleaseBuffers()
 void CEchoSynth11::Release()
 {
 	ReleaseBuffers();
+	m_views.Release();
 	for (auto& cs : m_pCS) {
 		cs.Release();
 	}
@@ -120,6 +223,9 @@ bool CEchoSynth11::Ensure(ID3D11Device* pDevice, const uint32_t w, const uint32_
 	uav.Buffer.NumElements = aw * ah;
 	HRESULT hr = S_OK;
 	for (int b = 0; b < kBuffers && SUCCEEDED(hr); b++) {
+		if (b == kNoBuffer) {
+			continue;
+		}
 		hr = pDevice->CreateBuffer(&desc, nullptr, &m_pBuf[b]);
 		if (SUCCEEDED(hr)) {
 			hr = pDevice->CreateUnorderedAccessView(m_pBuf[b], &uav, &m_pBufUav[b]);
@@ -140,7 +246,8 @@ bool CEchoSynth11::Ensure(ID3D11Device* pDevice, const uint32_t w, const uint32_
 
 bool CEchoSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pBefore, ID3D11ShaderResourceView* pNow,
 	ID3D11ShaderResourceView* pMotion, ID3D11UnorderedAccessView* pOut, const float t,
-	const uint32_t encoding, const float whiteNits, const float soften, const float grain, const uint64_t pairKey)
+	const uint32_t encoding, const float whiteNits, const float soften, const float grain, const uint64_t pairKey,
+	const uint64_t beforeId, const uint64_t nowId)
 {
 	if (!IsReady() || !m_pBuf[0] || !pContext || !pBefore || !pNow || !pMotion || !pOut) {
 		return false;
@@ -149,7 +256,31 @@ bool CEchoSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView*
 	// would be dropped from the passes that read it.
 	pContext->OMSetRenderTargets(0, nullptr, nullptr);
 
-	ID3D11ShaderResourceView* srvs[4] = { pBefore, pNow, pMotion, nullptr };
+	const float white = whiteNits > 0.0f ? whiteNits : 80.0f;
+	ID3D11ShaderResourceView* const pictures[2] = { pBefore, pNow };
+	const uint64_t ids[2] = { beforeId, nowId };
+	ID3D11ShaderResourceView* views[2] = {};
+	if (!m_views.Get(pContext, pictures, ids, m_w, m_h, encoding, white, views)) {
+		return false;
+	}
+
+	// The vectors a pixel each, or a cell each.
+	uint32_t cellVectors = 0;
+	if (m_scale > 1) {
+		CComPtr<ID3D11Resource> pResource;
+		pMotion->GetResource(&pResource);
+		CComQIPtr<ID3D11Texture2D> pField(pResource);
+		if (pField) {
+			D3D11_TEXTURE2D_DESC desc = {};
+			pField->GetDesc(&desc);
+			cellVectors = desc.Width == m_aw && desc.Height == m_ah ? 1 : 0;
+		}
+	}
+
+	// t3 to t8 are OccFG's.
+	ID3D11ShaderResourceView* srvs[11] = { pBefore, pNow, pMotion };
+	srvs[9] = views[0];
+	srvs[10] = views[1];
 	ID3D11UnorderedAccessView* uavs[kBuffers + 1] = {};
 	for (int b = 0; b < kBuffers; b++) {
 		uavs[b] = m_pBufUav[b];
@@ -162,25 +293,21 @@ bool CEchoSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView*
 
 	const UINT gx = (m_aw + 7) / 8, gy = (m_ah + 7) / 8, fx = (m_w + 7) / 8, fy = (m_h + 7) / 8;
 	const bool bGrain = grain > 0.001f && encoding == 0u;
-	const float white = whiteNits > 0.0f ? whiteNits : 80.0f;
 	++m_seed;
 	float now = 0.5f;   // the pair's passes run at the middle, as CEchoSynth's
 	// Direct3D 11 orders a dispatch after the one before that wrote the same views: every
 	// pass reads what the one before wrote without a barrier of its own.
 	auto pass = [&](Entry e, uint32_t mode, uint32_t phase, float k, bool bFull = false) {
 		const Constants c = { m_aw, m_ah, m_w, m_h, mode, phase, now, k, encoding, white, m_scale,
-			std::clamp(soften, 0.0f, 1.0f), 0.0f, bGrain ? std::clamp(grain, 0.0f, 1.0f) : 0.0f, m_seed };
-		D3D11_MAPPED_SUBRESOURCE mapped = {};
-		if (FAILED(pContext->Map(m_pConstants, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+			std::clamp(soften, 0.0f, 1.0f), cellVectors, bGrain ? std::clamp(grain, 0.0f, 1.0f) : 0.0f, m_seed };
+		if (!GpuPass::WriteConstants(pContext, m_pConstants, &c, sizeof(c))) {
 			return false;
 		}
-		memcpy(mapped.pData, &c, sizeof(c));
-		pContext->Unmap(m_pConstants, 0);
 		pContext->CSSetShader(m_pCS[e], nullptr, 0);
 		if (s_passHook) {
 			s_passHook(pContext, e, false);
 		}
-		pContext->Dispatch(bFull ? fx : gx, bFull ? fy : gy, 1);
+		pContext->Dispatch(e == GrainStat ? (m_aw + 15) / 16 : bFull ? fx : gx, e == GrainStat ? (m_ah + 15) / 16 : bFull ? fy : gy, 1);
 		if (s_passHook) {
 			s_passHook(pContext, e, true);
 		}
@@ -230,7 +357,7 @@ bool CEchoSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView*
 		m_pairKey = 0;
 	}
 
-	ID3D11ShaderResourceView* noSrv[4] = {};
+	ID3D11ShaderResourceView* noSrv[11] = {};
 	ID3D11UnorderedAccessView* noUav[kBuffers + 1] = {};
 	ID3D11Buffer* noCb = nullptr;
 	pContext->CSSetShaderResources(0, (UINT)std::size(noSrv), noSrv);

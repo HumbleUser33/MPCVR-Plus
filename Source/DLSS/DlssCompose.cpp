@@ -63,19 +63,14 @@ HRESULT CDlssCompose::Create(ID3D11Device* pDevice, UINT fullW, UINT fullH, UINT
 	// The reduction always; the passes of the method only.
 	std::vector<int> passes = { 7, 8 };
 	switch (method) {
-	case Method::Plain:
-	case Method::Difference: passes.push_back(0); break;
+	case Method::Plain:      passes.push_back(0); break;
+	case Method::Difference: passes.insert(passes.end(), { 0, 9 }); break;
 	case Method::Joint:      passes.push_back(1); break;
 	case Method::Guided:     passes.insert(passes.end(), { 2, 3, 4, 5, 6 }); break;
 	}
 	HRESULT hr = S_OK;
 	for (const int pass : passes) {
-		LPVOID data = nullptr;
-		DWORD size = 0;
-		hr = GetDataFromResource(data, size, IDF_PS_11_DLSS_COMPOSE_0 + pass);
-		if (SUCCEEDED(hr)) {
-			hr = pDevice->CreatePixelShader(data, size, nullptr, &m_pPS[pass]);
-		}
+		hr = GpuPass::LoadShader(pDevice, pass == 9 ? IDF_PS_11_DLSS_COMPOSE_9 : IDF_PS_11_DLSS_COMPOSE_0 + pass, &m_pPS[pass]);
 		if (FAILED(hr)) {
 			DLog(L"CDlssCompose::Create() : PASS {} failed with error {}", pass, HR2Str(hr));
 			Release();
@@ -197,6 +192,17 @@ void CDlssCompose::Compose(ID3D11DeviceContext* pContext, ID3D11ShaderResourceVi
 			{ pPicture, m_AB[0].pShaderResource, m_AB[1].pShaderResource }, &c.fullW, count);
 		break;
 	}
+}
+
+void CDlssCompose::ComposeEffect(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pPicture, ID3D11ShaderResourceView* pEffect)
+{
+	if (!IsCreated() || !pPicture || !pEffect) {
+		return;
+	}
+	Constants c = {};
+	c.fullW = (float)m_fullW; c.fullH = (float)m_fullH;
+	c.workW = (float)m_workW; c.workH = (float)m_workH;
+	Draw(pContext, m_pPS[9], { m_pResultTarget }, m_fullW, m_fullH, { pPicture, pEffect }, &c.fullW, sizeof(c) / sizeof(float));
 }
 
 void CDlssCompose::Draw(ID3D11DeviceContext* pContext, ID3D11PixelShader* pShader,

@@ -58,20 +58,19 @@ Texture2D<float4>   globalMotion : register(t2);   // 2x1, [0] the translation: 
 RWTexture2D<float4> sumsA        : register(u0);   // per group: sum e^2, sum |gradient|^2, pixels
 RWTexture2D<float4> sumsB        : register(u1);   // per group: sum dn^2, dl^2, dn dl
 
+SamplerState edge : register(s0);   // clamps; its filter is not used
+
 groupshared float4 sum0[256];
 groupshared float  sum1[256];
 
 float Last(float2 q, int2 last)
 {
-	// Bilinear at a position in pixels, centres at +0.5, from Loads: as cs_dlss_global_refine.hlsl.
+	// Bilinear at a position in pixels, centres at +0.5: as cs_dlss_global_refine.hlsl.
 	const float2 f = q - 0.5;
-	const int2 i0 = (int2)floor(f);
-	const float2 t = f - (float2)i0;
-	const float a = frameLast.Load(int3(clamp(i0, int2(0, 0), last), 0));
-	const float b = frameLast.Load(int3(clamp(i0 + int2(1, 0), int2(0, 0), last), 0));
-	const float c = frameLast.Load(int3(clamp(i0 + int2(0, 1), int2(0, 0), last), 0));
-	const float d = frameLast.Load(int3(clamp(i0 + int2(1, 1), int2(0, 0), last), 0));
-	return lerp(lerp(a, b, t.x), lerp(c, d, t.x), t.y);
+	const float2 i0 = floor(f);
+	const float2 t = f - i0;
+	const float4 g = frameLast.Gather(edge, (i0 + 1.0) / float2(last + 1));
+	return lerp(lerp(g.w, g.z, t.x), lerp(g.x, g.y, t.x), t.y);
 }
 
 [numthreads(16, 16, 1)]

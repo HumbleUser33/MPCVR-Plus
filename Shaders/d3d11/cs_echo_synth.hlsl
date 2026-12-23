@@ -8,7 +8,7 @@
 // compiled with the filter, each with /E (Shaders/compile_shaders.cmd), where EchoStorm
 // compiles them when it starts. The code is EchoStorm's, out of the C++ string it was kept
 // in, but for the direct draw (Direct), which needs the motion measured the other way
-// round as well and is not used.
+// round as well and is not used, and the marks, below.
 //
 // Given the frame before (a), this frame (c) and the vectors (a pixel of c to where it was
 // in a: c(x) ~ a(x + v)), for each time t: each cell's match error; the vectors splatted
@@ -16,9 +16,11 @@
 // onto a's cells and reversed, a second hypothesis; per cell the one whose two moved
 // samples agree better; holes filled from the nearest reached cell that fits; and the
 // frame drawn at its own size from the 2x2 nearest cells' vectors, leaning toward the
-// plain mix of the two frames where the motion is doubtful. Marks (a read-out that stays
-// while the picture moves) are held as the plain mix; grain matching gives the frame made
-// back the noise the blend took away (SDR only).
+// plain mix of the two frames where the motion is doubtful. Grain matching gives the frame
+// made back the noise the blend took away (SDR only). EchoStorm also holds marks (a read-out
+// that stays while the picture moves) as the plain mix, on a count kept from pair to pair:
+// the filter never kept one, and every pixel still looked the nine cells around it up for a
+// mark that could not be there. Their passes and that test are out.
 
 #include "echo_hdr.hlsli"
 
@@ -27,6 +29,10 @@
 Texture2D<float4> tA : register(t0);
 Texture2D<float4> tC : register(t1);
 Texture2D<float2> tV : register(t2);
+// The two pictures as the matching sees them: themselves in SDR, and of an HDR one its SDR view, drawn once a picture (MakeView). Every sample was turned to it where it was
+// taken, ten a pixel of every picture made. (t3 to t8 are cs_occ_synth.hlsl's.)
+Texture2D<float4> tAv : register(t9);
+Texture2D<float4> tCv : register(t10);
 RWStructuredBuffer<uint> bE0 : register(u0);    // the match error of each cell of c; later the moved pair's disagreement of hypothesis 1
 RWStructuredBuffer<uint> bEa0 : register(u1);   // the match error of each cell of a (the reversed vectors); later hypothesis 2's disagreement
 RWStructuredBuffer<uint> bK1 : register(u2);    // the splat keys: onto the time of the frame made, from c
@@ -38,16 +44,16 @@ RWStructuredBuffer<uint> bV3 : register(u7);
 RWStructuredBuffer<uint> bB : register(u8);     // the 5x5 mean of c's match error (what the splats from c compete on)
 RWStructuredBuffer<uint> bB2 : register(u9);    // the same for a's
 RWStructuredBuffer<uint> bFL : register(u10);   // which hypothesis a cell took: 0 none, 1 from c, 2 from a, 3 filled from a neighbour
-RWStructuredBuffer<uint> bMK : register(u11);    // the marks: a cell's count (bits 0-3) and whether it is held now (bit 8), kept from pair to pair
+// (u11 was the marks' count)
 RWStructuredBuffer<uint> bG : register(u12);    // grain matching: the noise floor of the pair (high-pass variance, in levels squared), a float a cell
 RWTexture2D<float4> uOut : register(u13);
 SamplerState sLin : register(s0);
-cbuffer C : register(b0) { uint2 size; uint2 fsize; uint mode; uint phase; float t; float k; uint encoding; float white; uint scale; float soft; float marks; float grain; uint seed; };
+cbuffer C : register(b0) { uint2 size; uint2 fsize; uint mode; uint phase; float t; float k; uint encoding; float white; uint scale; float soft; uint cellVectors; float grain; uint seed; };
 
 static const uint kEmpty = 0xFFFFFFFF;
 float3 View(float3 c) { return ToSdr(c, encoding, white); }
-float3 SmpA(float2 p) { return View(tA.SampleLevel(sLin, (p + 0.5) / float2(fsize), 0).rgb); }
-float3 SmpC(float2 p) { return View(tC.SampleLevel(sLin, (p + 0.5) / float2(fsize), 0).rgb); }
+float3 SmpA(float2 p) { return tAv.SampleLevel(sLin, (p + 0.5) / float2(fsize), 0).rgb; }
+float3 SmpC(float2 p) { return tCv.SampleLevel(sLin, (p + 0.5) / float2(fsize), 0).rgb; }
 uint Pack(float2 v) { return f32tof16(v.x) | (f32tof16(v.y) << 16); }
 float2 Unpack(uint u) { return float2(f16tof32(u & 0xFFFF), f16tof32(u >> 16)); }
 uint Idx(int2 p) { return uint(p.y) * size.x + uint(p.x); }
@@ -56,8 +62,18 @@ float Lev(float3 d) { return (abs(d.x) + abs(d.y) + abs(d.z)) * 255.0; }
 float2 Cen(int2 a) { return float2(a * int(scale)) + 0.5 * float(int(scale) - 1); }   // a cell's centre, in the frames' pixels
 float2 VecAt(int2 a) {                                                                  // the estimate's vector for a cell: the mean over its pixels
     float2 s = float2(0, 0);
-    [loop] for (uint y = 0; y < scale; ++y) [loop] for (uint x = 0; x < scale; ++x) s += tV[min(uint2(a) * scale + uint2(x, y), fsize - 1)];
-    return s / float(scale * scale);
+    [branch] if (cellVectors != 0u) s = tV[a] * float(scale);                             // or the cell's own, in cells: a field drawn at the cells' size
+    else {
+        [loop] for (uint y = 0; y < scale; ++y) [loop] for (uint x = 0; x < scale; ++x) s += tV[min(uint2(a) * scale + uint2(x, y), fsize - 1)];
+        s /= float(scale * scale);
+    }
+    return s;
+}
+
+// tA's SDR view, for tAv or tCv
+[numthreads(8, 8, 1)] void MakeView(uint3 id : SV_DispatchThreadID) {
+    if (id.x >= fsize.x || id.y >= fsize.y) return;
+    uOut[id.xy] = float4(View(tA.Load(int3(id.xy, 0)).rgb), 1.0);
 }
 
 // Grain matching. A frame made from two real ones averages their noise (a game's grain, snow, particles, a neural pass's noise) away, so the noise would pulse between the real and
@@ -65,24 +81,30 @@ float2 VecAt(int2 a) {                                                          
 // texture are skipped; what differs between the frames, so a clean still picture has none), and the frame made gets noise for what the blend removed: with the weights (1-t) and t of two independent noises the variance left is (1-t)^2 + t^2.
 float Ly(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)) * 255.0; }
 float HpAt(Texture2D<float4> tex, float2 q) {   // luma (SDR view) minus the mean of its four neighbours
-    float3 c0 = View(tex.SampleLevel(sLin, (q + 0.5) / float2(fsize), 0).rgb);
-    float l = Ly(View(tex.SampleLevel(sLin, (q + 0.5 + float2(-1, 0)) / float2(fsize), 0).rgb)) + Ly(View(tex.SampleLevel(sLin, (q + 0.5 + float2(1, 0)) / float2(fsize), 0).rgb))
-            + Ly(View(tex.SampleLevel(sLin, (q + 0.5 + float2(0, -1)) / float2(fsize), 0).rgb)) + Ly(View(tex.SampleLevel(sLin, (q + 0.5 + float2(0, 1)) / float2(fsize), 0).rgb));
+    float3 c0 = tex.SampleLevel(sLin, (q + 0.5) / float2(fsize), 0).rgb;
+    float l = Ly(tex.SampleLevel(sLin, (q + 0.5 + float2(-1, 0)) / float2(fsize), 0).rgb) + Ly(tex.SampleLevel(sLin, (q + 0.5 + float2(1, 0)) / float2(fsize), 0).rgb)
+            + Ly(tex.SampleLevel(sLin, (q + 0.5 + float2(0, -1)) / float2(fsize), 0).rgb) + Ly(tex.SampleLevel(sLin, (q + 0.5 + float2(0, 1)) / float2(fsize), 0).rgb);
     return Ly(c0) - 0.25 * l;
 }
-[numthreads(8, 8, 1)] void GrainStat(uint3 id : SV_DispatchThreadID) {
+// A cell's sixteen points lie 6 and 2 pixels either side of its centre (whole pixels: a sample between two pixels would blend away the very noise being measured), and those
+// are points of the cells around it too, on one lattice: a cell apart, in cells of 1, 2 and 4. So each point of a group's cells is taken once, into the group's memory, where
+// each cell took its own hundred and sixty samples. Groups of 16x16 cells: twice as wide as the other passes'.
+groupshared float gHp[28 * 28];   // the lattice under a group: 28, 22 or 19 points a side
+[numthreads(16, 16, 1)] void GrainStat(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID, uint gi : SV_GroupIndex) {
+    const int s = int(scale), n = 16 + 12 / s, first = 6 / s;   // the lattice's points before the group's first cell
+    [loop] for (uint k = gi; k < uint(n * n); k += 256) {
+        const int2 l = int2(gid.xy * 16 + uint2(k % uint(n), k / uint(n))) - first;
+        const float2 q = float2(l * s - (s == 4 ? 1 : 0));
+        const float d = HpAt(tAv, q) - HpAt(tCv, q);
+        gHp[k] = 0.5 * d * d;   // (what differs between the two frames in the high-pass band: independent noise gives twice its variance, a still, clean picture gives nothing)
+    }
+    GroupMemoryBarrierWithGroupSync();
     if (id.x >= size.x || id.y >= size.y) return;
-    const float2 c = floor(Cen(int2(id.xy)));   // (whole pixels: a sample between two pixels would blend away the very noise being measured)
+    const int step = 4 / s;   // 4 pixels
     float lowest = 1e30;
-    [loop] for (int g = 0; g < 4; ++g) {   // four groups of 2x2 samples, 4 pixels apart, over the 16x16 window
-        const float2 o = float2((g & 1) * 8 - 8, (g >> 1) * 8 - 8);
-        float e = 0;
-        [loop] for (int j = 0; j < 2; ++j) [loop] for (int x = 0; x < 2; ++x) {
-            const float2 q = c + o + float2(x, j) * 4.0 + 2.0;
-            const float a = HpAt(tA, q), b = HpAt(tC, q);
-            e += 0.5 * (a - b) * (a - b);   // (what differs between the two frames in the high-pass band: independent noise gives twice its variance, a still, clean picture gives nothing)
-        }
-        lowest = min(lowest, e * 0.25);
+    [unroll] for (int g = 0; g < 4; ++g) {   // four groups of 2x2 points, 4 pixels apart, over the 16x16 window
+        const int at = (int(tid.y) + (g >> 1) * 2 * step) * n + int(tid.x) + (g & 1) * 2 * step;
+        lowest = min(lowest, (gHp[at] + gHp[at + step] + gHp[at + step * n] + gHp[at + step * n + step]) * 0.25);
     }
     bG[Idx(int2(id.xy))] = asuint(lowest);
 }
@@ -228,67 +250,28 @@ float Agree(int2 p, float2 u) {   // the moved pair's disagreement around a cell
     bK1[i] = asuint(best / 9.0);   // (nine samples summed)
 }
 
-// ---- marks (a HUD that stays put over a picture that moves)
-// MarkPrep: per cell, the vector where the two real frames differ (the moving part of the picture) and a weight of one there; into bV3 (half2) and bB2 (float)
-float CenterDiff(int2 p) { const float2 c = Cen(p); return Lev(SmpC(c) - SmpA(c)); }
-[numthreads(8, 8, 1)] void MarkPrep(uint3 id : SV_DispatchThreadID) {
-    OOB
-    const bool moving = CenterDiff(p) >= 12.0;
-    bV3[i] = Pack(moving ? VecAt(p) : float2(0, 0));
-    bB2[i] = asuint(moving ? 1.0 : 0.0);
-}
-// MarkLarge: the picture at large around each cell: the weighted mean of those vectors over 21 x 21 cells (every second one), none where less than 15 % moves; into bE0 (half2)
-[numthreads(8, 8, 1)] void MarkLarge(uint3 id : SV_DispatchThreadID) {
-    OOB
-    float2 sum = float2(0, 0); float wsum = 0;
-    [loop] for (int j = -10; j <= 10; j += 2) [loop] for (int x = -10; x <= 10; x += 2) {
-        const uint n = Idx(clamp(p + int2(x, j), int2(0, 0), int2(size) - 1));
-        const float w = asfloat(bB2[n]);
-        sum += Unpack(bV3[n]) * w; wsum += w;
-    }
-    bE0[i] = Pack(wsum > 17.0 ? sum / wsum : float2(0, 0));   // (121 samples: 15 % is about 18)
-}
-// MarkUpdate: the counts. Alike in both frames while the picture at large moves here, and drawn by its way (half of it each side) the cell would come out clearly
-// another colour: up by two (to 12); where the picture moves and it does not stay: down by one. Bit 8: held now (a counted-up cell the later frame has the same).
-[numthreads(8, 8, 1)] void MarkUpdate(uint3 id : SV_DispatchThreadID) {
-    OOB
-    const float2 c = Cen(p);
-    const float2 large = Unpack(bE0[i]);
-    const bool big = dot(large, large) > 2.25;
-    const float diff = CenterDiff(p);
-    uint count = bMK[i] & 15u;
-    if (big) {
-        const bool alike = diff < 6.0;
-        const bool changed = Lev(SmpA(c - 0.5 * large) - SmpA(c)) > 60.0 || Lev(SmpC(c + 0.5 * large) - SmpC(c)) > 60.0;
-        count = (alike && changed) ? min(count + 2u, 12u) : (count > 0u ? count - 1u : 0u);
-    }
-    bMK[i] = count | ((count >= 4u && diff < 42.0) ? 256u : 0u);
-}
-
-// is this pixel held as a mark: one of the (up to) 3 x 3 cells around its cell is held and the later frame has the pixel the same, within a looser tolerance
-bool HeldAt(int2 pixel) {
-    const int2 a0 = int2(floor((float2(pixel) - 0.5 * float(int(scale) - 1)) / float(scale)));
-    bool near = false;
-    [loop] for (int j = 0; j < 3; ++j) [loop] for (int x = 0; x < 3; ++x) {
-        const int2 a = clamp(a0 + int2(x, j) - 1, int2(0, 0), int2(size) - 1);
-        near = near || (bMK[Idx(a)] & 256u) != 0u;
-    }
-    return near && Lev(SmpC(float2(pixel)) - SmpA(float2(pixel))) < 60.0;
-}
-
 // the frame, at the frames' size: of the (up to) 2x2 nearest cells, the vector under which the moved pair agrees best here
 [numthreads(8, 8, 1)] void Synth(uint3 id : SV_DispatchThreadID) {
     if (id.x >= fsize.x || id.y >= fsize.y) return;
     const int2 p = int2(id.xy);
     const float2 q = float2(p);
     const int2 a0 = int2(floor((q - 0.5 * float(int(scale) - 1)) / float(scale)));
-    const int n = scale == 1u ? 1 : 2;
+    const int n = scale == 1u ? 1 : 4;
     float2 F = float2(0, 0); float best = 1e30, doubt = 0;
-    [loop] for (int j = 0; j < n; ++j) [loop] for (int x = 0; x < n; ++x) {
-        const int2 a = clamp(a0 + int2(x, j), int2(0, 0), int2(size) - 1);
-        const float2 u = Unpack(bV1[Idx(a)]);
-        const float e = Lev(SmpA(q + t * u) - SmpC(q - (1.0 - t) * u));
-        if (e < best) { best = e; F = u; doubt = asfloat(bK1[Idx(a)]); }
+    uint tried[4] = { 0u, 0u, 0u, 0u };
+    [unroll] for (int x = 0; x < 4; ++x) {
+        if (x >= n) continue;
+        const uint a = Idx(clamp(a0 + int2(x & 1, x >> 1), int2(0, 0), int2(size) - 1));
+        const uint packed = bV1[a];
+        // a vector already tried, as where the picture stands still, disagrees as much as it did: the first keeps the place
+        bool again = false;
+        [unroll] for (int b = 0; b < x; ++b) again = again || tried[b] == packed;
+        tried[x] = packed;
+        [branch] if (!again) {
+            const float2 u = Unpack(packed);
+            const float e = Lev(SmpA(q + t * u) - SmpC(q - (1.0 - t) * u));
+            if (e < best) { best = e; F = u; doubt = asfloat(bK1[a]); }
+        }
     }
     // a dead zone: a vector of a fraction of a pixel is the estimate's noise on a picture that stands still (grain, shimmer), and moving by it only blurs; it fades in between 0.5 and 2 pixels
     F *= smoothstep(0.5, 2.0, length(F));
@@ -296,14 +279,16 @@ bool HeldAt(int2 pixel) {
     const float3 moved = (1.0 - t) * tA.SampleLevel(sLin, (q + t * F + 0.5) / float2(fsize), 0).rgb + t * tC.SampleLevel(sLin, (q - (1.0 - t) * F + 0.5) / float2(fsize), 0).rgb;
     // where the cell's motion is doubtful (the moved pair disagrees: wrong vectors, covered or uncovered things) the frame leans toward the plain mix of the two frames, as far as `soft` allows:
     // a ghost where the motion is not known instead of pieces in the wrong place (docs/own-generator-plan.md, "bi+conf": +0.1 to +0.2 dB, more the faster the motion)
-    float w = saturate((doubt - 30.0) / 90.0) * 0.8 * soft;
-    const float3 mixed = (1.0 - t) * tA.SampleLevel(sLin, (q + 0.5) / float2(fsize), 0).rgb + t * tC.SampleLevel(sLin, (q + 0.5) / float2(fsize), 0).rgb;
-    if (marks > 0.5 && HeldAt(p)) w = 1.0;   // a mark (a read-out that stays while the picture moves): the plain mix, not dragged along with the picture
+    const float w = saturate((doubt - 30.0) / 90.0) * 0.8 * soft;
     // a replacement, not a movement: a pixel of a static place (menus, text, read-outs) that is one thing in a and another in c, and that no movement explains (the moved pair disagrees
     // too). Blended it shows both at once (letters morphing into the next ones); a game shows one or the other, so the nearer in time is taken whole.
-    float3 res = lerp(moved, mixed, w);
+    float3 res = moved;
+    [branch] if (w > 0.0) {
+        const float3 mixed = (1.0 - t) * tA.SampleLevel(sLin, (q + 0.5) / float2(fsize), 0).rgb + t * tC.SampleLevel(sLin, (q + 0.5) / float2(fsize), 0).rgb;
+        res = lerp(moved, mixed, w);
+    }
     float repl = 0.0;
-    {
+    [branch] if (best > 150.0) {
         const float dAC = Lev(SmpA(q) - SmpC(q));
         const float still = saturate(2.0 - length(F));
         repl = saturate((best - 150.0) / 100.0) * saturate((dAC - 250.0) / 200.0) * still;
