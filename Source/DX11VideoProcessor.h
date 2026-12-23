@@ -673,6 +673,8 @@ private:
 	bool FgPresent(const CPresentSchedule::Plan& f, CComPtr<ID3D11Texture2D>& pBackBuffer, bool bTrace, CPacingTrace::Picture row);
 	// How many pictures may wait for a refresh: one, and the frames the frame generation keeps
 	// ahead (CPresentSchedule::FrameQueue).
+	UINT PresentInterval(const CPresentSchedule::Plan& plan) const;
+	void StallForTest();
 	void SetFrameLatency(UINT frames);
 	UINT m_frameLatency = 1;
 	UINT m_flipBuffers = 0;                    // the flip model's, of this swap chain,

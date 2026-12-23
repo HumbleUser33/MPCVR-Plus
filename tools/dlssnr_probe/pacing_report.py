@@ -58,6 +58,8 @@ HELD, VBLANK, FIELD2, NOT_PRESENTED, VP, RTX_HDR, HDR, EXCLUSIVE, SCHEDULED, REP
     1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024)
 DLSS_NR, NR_FLOW, NR_DETECTOR, NR_VECTORS, DLSS_SR, SKIPPED = 2048, 4096, 8192, 16384, 32768, 65536
 VP_AFTER_NR, SCENE_CUT = 131072, 262144
+# How the last picture shown went on the screen, as DXGI said.
+COMPOSED, OVERLAY, DIRECT_FLIP = 524288, 1048576, 2097152
 # The cadence slips (CPresentSchedule::SetCadenceSlips): a picture made between two for the
 # refresh a forced slip adds, a slip taken on a cut, one forced for want of a cut, and a
 # picture the slips' own detector called a cut.
@@ -225,6 +227,7 @@ def report(qpf, notes, rows, skip_s, max_rows, plot):
         ", exclusive" if flags & EXCLUSIVE else "",
         ", wait for vblank" if flags & VBLANK else "",
         ", held by render ahead" if flags & HELD else (", scheduled" if flags & SCHEDULED else "")))
+    print("  on the screen: " + modes(presented, qpf))
 
     sync, onscreen, latency, phase, draw, vwait, block, lead, wait = [], [], [], [], [], [], [], [], []
     refreshes, unknown = [], 0
@@ -336,6 +339,16 @@ def report(qpf, notes, rows, skip_s, max_rows, plot):
               + ", ".join("%d: %d" % (k, v) for k, v in sorted(counts.items())))
     print("  from the Present call to the screen, ms                              : " + stats(wait))
     print("  Present called this long after a refresh, ms                         : " + stats(phase))
+    # Against where the schedule puts the call: a third of a refresh after a blank, 15 ms at most
+    # (CPresentSchedule::kCallPhase), for the pictures the GPU was done with by then.
+    ideal = min(period * ms / 3.0, 15.0)
+    late = [p - ideal for r, p in zip(presented, phase)
+            if r["flags"] & SCHEDULED and r["tickGpuDone"] and (r["tickPresentCall"] - r["tickGpuDone"]) * ms > 1.0]
+    if late:
+        print("  and past the moment chosen for it, the GPU done, ms                  : " + stats(late)
+              + ", over 2 ms: %d of %d" % (sum(1 for v in late if v > 2.0), len(late)))
+    if unknown:
+        print("  presented and never seen on the screen: %d" % unknown)
     print("  sample taken this long before its time, ms                           : " + stats(lead))
     print("  drawing, ms                                                          : " + stats(draw))
     if vwait:
@@ -359,6 +372,22 @@ def report(qpf, notes, rows, skip_s, max_rows, plot):
     if plot:
         text_plot(timeline, presented, qpf)
     print()
+
+
+def modes(rows, qpf):
+    """The pictures by how the system put them on the screen, and each time that changed."""
+    names = ((COMPOSED, "composed with the desktop"), (OVERLAY, "on a plane of its own"), (DIRECT_FLIP, "flipped"))
+    counts, changes, last = {}, [], None
+    for r in rows:
+        mode = next((n for f, n in names if r["flags"] & f), "not said")
+        counts[mode] = counts.get(mode, 0) + 1
+        if last is not None and mode != last:
+            changes.append("%.1f s %s" % ((r["tickPresentCall"] - rows[0]["tickPresentCall"]) / qpf, mode))
+        last = mode
+    text = ", ".join("%s %d" % (m, c) for m, c in sorted(counts.items(), key=lambda v: -v[1]))
+    if changes:
+        text += "; %d change(s): " % len(changes) + ", ".join(changes[:8]) + (" ..." if len(changes) > 8 else "")
+    return text
 
 
 def expected_step(frame_ms, period_ms):

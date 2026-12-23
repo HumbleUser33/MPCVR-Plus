@@ -3832,6 +3832,7 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 	}
 
 	RecoverDlssNR();
+	StallForTest();
 
 	// GPU time of each step, only while the statistics show it. A new sample has had
 	// its set opened before it was copied, where the chroma pre-pass runs
@@ -3977,7 +3978,8 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 			nFrames = field ? m_PresentSchedule.ChooseFrames(tickNow, tickDue, frameMs, m_fgFrames, kMaxFrames) : 0;
 			tickPictureDue = tickDue;
 			plan = nFrames > 0 ? m_fgFrames[nFrames - 1] : m_PresentSchedule.Choose(tickNow, tickDue, frameMs, drawMs);
-			SetFrameLatency(nFrames > 0 ? 1 + m_PresentSchedule.FrameQueue() : 1);
+			// One picture waits at a time; two where the second may take the first's place.
+			SetFrameLatency(nFrames > 0 ? 1 + m_PresentSchedule.FrameQueue() : 2 - PresentInterval(plan));
 			CadenceUpdateAhead();
 			// A second field belongs to its sample, and the sample is all that can be left out.
 			if (plan.bSkipNext && !m_bDoubleFrames) {
@@ -4133,7 +4135,7 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 
 	m_tickPresentCall = GetPreciseTick();
 	g_bPresent = true;
-	hr = m_pDXGISwapChain1->Present(1, 0);
+	hr = m_pDXGISwapChain1->Present(PresentInterval(plan), 0);
 	g_bPresent = false;
 	DLogIf(FAILED(hr), L"CDX11VideoProcessor::Render() : Present() failed with error {}", HR2Str(hr));
 

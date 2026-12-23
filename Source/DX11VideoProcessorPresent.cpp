@@ -143,6 +143,48 @@ void CDX11VideoProcessor::RenewSwapChainIfStuck()
 	UpdateStatsPresent();
 }
 
+// The sync interval of a picture the schedule chose a refresh for: 1, or 0 where
+// MPCVR_PRESENT_INTERVAL=0 is in the environment. The schedule presents one picture a refresh
+// by itself, so that 1 adds one thing only: a picture whose refresh the system missed keeps its
+// place, and the next one waits for it. With 0 the next takes that place, the late one never
+// shown, and one hitch is had where there were two. Never where the swap chain owns the screen,
+// which could tear, nor for the frame generation's, whose frames wait in turn for theirs.
+UINT CDX11VideoProcessor::PresentInterval(const CPresentSchedule::Plan& plan) const
+{
+	static const bool s_bReplace = [] {
+		wchar_t value[8] = {};
+		return GetEnvironmentVariableW(L"MPCVR_PRESENT_INTERVAL", value, (DWORD)std::size(value)) == 1 && value[0] == L'0';
+	}();
+	return (s_bReplace && plan.bValid && !plan.bFrame && !m_bExclusiveScreen) ? 0u : 1u;
+}
+
+// A test's aid, MPCVR_GPU_STALL=<pictures>,<copies>: every so many pictures the GPU is given so
+// many copies of the picture before it, which holds it up as a system that misses a refresh does
+// -- when it is asked to, and not once in twenty minutes.
+void CDX11VideoProcessor::StallForTest()
+{
+	static const std::pair<unsigned, unsigned> s_stall = [] {
+		wchar_t value[32] = {};
+		unsigned every = 0, copies = 0;
+		if (GetEnvironmentVariableW(L"MPCVR_GPU_STALL", value, (DWORD)std::size(value))) {
+			swscanf_s(value, L"%u,%u", &every, &copies);
+		}
+		return std::make_pair(every, copies);
+	}();
+	static unsigned s_pictures = 0;
+	if (!s_stall.first || ++s_pictures % s_stall.first) {
+		return;
+	}
+	static Tex2D_t s_from, s_to;
+	if (SUCCEEDED(s_from.CheckCreate(m_pDevice, DXGI_FORMAT_R16G16B16A16_FLOAT, 3840, 2160, Tex2D_Default))
+			&& SUCCEEDED(s_to.CheckCreate(m_pDevice, DXGI_FORMAT_R16G16B16A16_FLOAT, 3840, 2160, Tex2D_Default))) {
+		for (unsigned i = 0; i < s_stall.second; i++) {
+			m_pDeviceContext->CopyResource(s_to.pTexture, s_from.pTexture);
+		}
+		m_PacingTrace.Note(L"test: the GPU held up");
+	}
+}
+
 // The wait between a picture being drawn and the moment chosen to present it. The GPU
 // finishes the picture meanwhile, and how long it took from the sample arriving tells
 // how early the next ones have to be asked for.

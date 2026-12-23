@@ -1090,7 +1090,7 @@ bool CDX11VideoProcessor::CadencePresentMade(const CPresentSchedule::Plan& plan,
 
 	m_tickPresentCall = GetPreciseTick();
 	g_bPresent = true;
-	const HRESULT hr = m_pDXGISwapChain1->Present(1, 0);
+	const HRESULT hr = m_pDXGISwapChain1->Present(PresentInterval(made), 0);
 	g_bPresent = false;
 	const uint64_t tickReturn = GetPreciseTick();
 	DLogIf(FAILED(hr), L"CDX11VideoProcessor::CadencePresentMade() : Present() failed with error {}", HR2Str(hr));
