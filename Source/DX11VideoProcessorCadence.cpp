@@ -801,7 +801,6 @@ bool CDX11VideoProcessor::FgPresentFrames(const int n, CComPtr<ID3D11Texture2D>&
 		m_fgGpuFree = std::min(m_fgGpuFree, tickGpuDone);
 		const double drawMs = (double)(tickGpuDone - (long long)m_tickSampleStart) / ticksPerMs;
 		m_fgDrawMs = m_fgDrawMs > 0 ? m_fgDrawMs + (drawMs - m_fgDrawMs) * 0.2 : drawMs;
-		TimeNRWorkingSize(drawMs);
 	}
 	m_fgHeldRife = -1;
 	int made = 0;

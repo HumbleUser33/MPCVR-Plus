@@ -109,11 +109,11 @@ static std::wstring ScaleText(int value)
 	return value == DLSSNR_SCALE_AUTO ? std::wstring(L"Auto") : std::format(L"{}%", value);
 }
 
-// A value's notch, the last one, Auto, for a value that has none.
+// A value's notch; for one that has none, written by hand in the registry, the nearest there is.
 static int NotchPos(const std::span<const int> notches, const int value)
 {
-	const auto at = std::find(notches.begin(), notches.end(), value);
-	return (int)(at == notches.end() ? notches.size() - 1 : at - notches.begin());
+	const auto at = std::min_element(notches.begin(), notches.end(), [value](const int a, const int b) { return std::abs(a - value) < std::abs(b - value); });
+	return (int)(at - notches.begin());
 }
 
 static int NotchAt(const std::span<const int> notches, const int pos)
@@ -606,8 +606,8 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		L"Size at which the network works, as a percentage of the picture. Its cost follows the number "
 		"of pixels: lower is much faster, for 4K video on mid-range cards. Only the network works "
 		"smaller: the picture keeps its own resolution.\n"
-		"Auto, recommended: the largest size this card has the time for on the film playing, found in "
-		"its first second. Needs render ahead (100% without). The statistics show the size chosen." },
+		"Auto, recommended: 100%, and smaller if the film loses pictures on this card, found in its "
+		"first seconds. Needs render ahead (100% without). The statistics show the size chosen." },
 	{ IDC_BUTTON3,
 		L"Restores the recommended DLSS settings: the network's, the stabilizer's and 'Apply after "
 		"upscaling' (off), with DLSS SR's preset and DLAA box (Scaling tab) and the Picture cleaner's "

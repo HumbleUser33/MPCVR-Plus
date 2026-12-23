@@ -99,6 +99,30 @@ private:
 	int m_late = 0;
 };
 
+// CGpuSpan
+//
+// What a stretch of a context's work takes the GPU from its first command to its last, whatever it
+// waits for in between -- another device's queue, the video processor's engine -- and whether or not
+// anybody waited for it to end: read some pictures later.
+class CGpuSpan
+{
+public:
+	void Begin(ID3D11Device* pDevice, ID3D11DeviceContext* pContext);
+	void End(ID3D11DeviceContext* pContext);        // nothing where none is open
+	double Read(ID3D11DeviceContext* pContext);     // the latest one done since the last call, ms; negative, none
+	void Release();
+
+private:
+	static constexpr int kSets = 6;
+	struct Set {
+		CComPtr<ID3D11Query> pDisjoint, pFirst, pLast;
+		bool bPending = false;
+	};
+	Set m_sets[kSets];
+	int m_open = -1;
+	int m_next = 0;       // the set to begin with next, and so the oldest
+};
+
 // CNRWorkingSize
 //
 // DLSS 5 NR's working size at Auto (Settings_t::iDlssNRWorkingScale). The network costs in
@@ -106,51 +130,65 @@ private:
 // picture that takes longer to draw than a frame of the film lasts costs the next one: at the full
 // size half of a 4K film's pictures were left out. The viewer had to find by hand what fits.
 //
-// So the first pictures are timed: the network on its own queue, and the whole from the sample
-// arriving to the GPU being done with it, whose difference is what the rest of the chain takes.
-// The size is the largest, in steps of 5 %, that with the rest and the pictures made for the frame
-// generation stays under kShare of a frame. That is decided once, and once more if what was chosen
-// proves too much; then never again for the film, so that it cannot swing: a change makes the
-// network start over, and some seven pictures go undrawn. What a card takes for a pixel is kept
-// for as long as the process lives, and the size with the film's own: the next film starts at it.
+// It is made smaller only for a film that loses pictures, which is seen and not foreseen: a card
+// that keeps up is left by its driver at the clock that takes, and its times then say it is almost
+// too slow. A card that loses pictures is at its full clock, and its times are to be believed: the
+// network's on its own queue and the whole picture's on the renderer's (CGpuSpan) give what the
+// rest of the chain takes, and the size is the largest, in steps of 5 %, that with the rest and the
+// pictures made for the frame generation stays under kShare of a frame; one step less at least.
+// The film is watched for its first ten seconds or so and the size changed kChanges times at most:
+// then it does not move, so that it cannot swing nor a moment's load shrink it for good. A change
+// makes the network start over, and some seven pictures go undrawn. What a card takes for a pixel
+// is kept for as long as the process lives, and the size with the film's own: the next film starts
+// at it.
 class CNRWorkingSize
 {
 public:
-	static constexpr int kSkip = 8;          // pictures not timed at first: the GPU finds its clock, and render ahead its lead
-	static constexpr int kPictures = 12;     // then timed, for their medians
+	static constexpr int kSkip = 12;         // pictures not counted at first and after a change: render ahead finds its lead
+	static constexpr int kFirst = 12;        // then a first look, which a film that loses half its pictures needs no more for
+	static constexpr int kWatch = 48;        // and longer ones, for one that loses a few
+	static constexpr int kWatches = 4;
+	static constexpr int kChanges = 4;
+	static constexpr int kLostIn = 32;       // more than one in so many, and two at least
 	static constexpr double kShare = 0.85;   // at 0.9, a 4K film lost four pictures in a hundred (README-DLSS5.md, the table by size)
+	static constexpr double kLeadMs = 2.0;   // from the sample arriving to the GPU's first command, which the span does not see
 	static constexpr int kRaise = 10;        // not larger for less than this, which would hardly show
 	static constexpr int kMin = 50, kMax = 100, kStep = 5;   // DLSSNR_SCALE_*
 
-	// The picture the network is for and how long a frame lasts, 0 where the drawing is not timed (no
-	// render ahead): 100 then. Nothing is done when they are the ones it has, nor for a longer frame of
-	// the same picture, a film whose fields come and go. True: Percent changed.
-	bool SetFilm(UINT w, UINT h, double frameMs);
-	// The chain has changed: timed again, from the size it is at.
+	// The picture the network is for and how long a frame lasts, 0 where nothing is to be chosen (no
+	// render ahead): 100 then. Nothing is done when they are the ones it has. bPicture: a picture says
+	// so, and not the film's type alone; a longer frame after one is then a film whose fields come and
+	// go, and is left. True: Percent changed.
+	bool SetFilm(UINT w, UINT h, double frameMs, bool bPicture);
+	// The chain has changed: watched again, from the size it is at, which may grow too.
 	void Again();
 	int Percent() const { return m_percent; }
-	bool Settled() const { return m_round >= kRounds; }
-	// A new picture the GPU was seen done with: its drawing, the network's part of it, and what else
-	// the GPU does in a frame's time. True: Percent changed, and the network is to be made again.
-	bool Add(double drawMs, double networkMs, double madeMs);
+	bool Settled() const { return m_bSettled; }
+	// A new picture drawn: the latest times known, the whole's and the network's, negative where not;
+	// what else the GPU does in a frame's time; and the pictures lost since the film began. True:
+	// Percent changed, and the network is to be made again.
+	bool Add(double spanMs, double networkMs, double madeMs, unsigned lost);
 
 	static int Fit(double msPerMPixel, double othersMs, double frameMs, UINT w, UINT h);
 	static void Forget();                    // what the process keeps, for the bench
 
 private:
-	static constexpr int kRounds = 2;
-
-	void Begin();
+	void Begin(bool bRaise);
+	void Look();
 	void Keep() const;
 
 	UINT m_w = 0, m_h = 0;
 	double m_frameMs = 0;
+	bool m_bPicture = false;                 // m_frameMs is a picture's word
 	int m_percent = 100;
-	int m_round = kRounds;
+	bool m_bSettled = true;
+	bool m_bRaise = false;                   // it may grow, at the first look
 	int m_skip = 0;
-	int m_count = 0;
-	double m_draw[kPictures] = {};
-	double m_network[kPictures] = {};
+	int m_looks = 0;                         // done since the last change
+	int m_changes = 0;
+	int m_count = 0;                         // pictures in this look
+	unsigned m_lostBefore = 0;
+	std::vector<double> m_span, m_network;   // this look's
 };
 
 // Sleeps to about a millisecond whatever the system timer resolution, through a

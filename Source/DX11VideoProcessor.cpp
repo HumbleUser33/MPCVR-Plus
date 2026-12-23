@@ -843,6 +843,7 @@ void CDX11VideoProcessor::ReleaseDevice()
 	m_bDlssSRActive = false;
 	m_bDlaaAfterActive = false;
 	m_DlssStageTimes.Release();
+	m_NRSpan.Release();
 	m_pVPTimingProbe.Release();
 	m_PictureDone.Release();
 	CadenceRelease();
@@ -2963,8 +2964,13 @@ HRESULT CDX11VideoProcessor::ProcessSample(IMediaSample* pSample)
 		m_DlssStageTimes.BeginFrame(m_pDevice, m_pDeviceContext, rtStart);
 	}
 
+	if (NRSizeWatched()) {
+		m_NRSpan.Begin(m_pDevice, m_pDeviceContext);
+	}
+
 	HRESULT hr = CopySample(pSample);
 	if (FAILED(hr)) {
+		m_NRSpan.End(m_pDeviceContext);
 		m_DlssStageTimes.EndFrame(m_pDeviceContext);
 		m_RenderStats.failed++;
 		return hr;
@@ -2972,6 +2978,7 @@ HRESULT CDX11VideoProcessor::ProcessSample(IMediaSample* pSample)
 
 	// always Render(1) a frame after CopySample()
 	hr = Render(1, rtStart);
+	WatchNRWorkingSize();
 	if (FAILED(hr)) {
 	}
 	m_pFilter->m_DrawStats.Add(GetPreciseTick());
@@ -3704,6 +3711,7 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 	CadenceAfterDraw(pDrawTarget, field && frameStartTime != INVALID_TIME);
 
 	m_DlssStageTimes.EndFrame(m_pDeviceContext);   // nothing to do when no set is open
+	m_NRSpan.End(m_pDeviceContext);                // nor here
 
 	DrawOverlays(pDrawTarget, hr);
 
@@ -5622,8 +5630,8 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 	// DLSS 5 NR's working size at Auto stands on what the rest of the chain takes, which has
 	// perhaps changed: timed again.
 	if (m_iDlssNRWorkingScale == DLSSNR_SCALE_AUTO && m_DlssNRPictureSize.cx) {
-		m_bNRResize = m_NRWorkingSize.SetFilm((UINT)m_DlssNRPictureSize.cx, (UINT)m_DlssNRPictureSize.cy, NRFrameMs()) || m_bNRResize;
 		m_NRWorkingSize.Again();
+		m_bNRResize = m_NRWorkingSize.SetFilm((UINT)m_DlssNRPictureSize.cx, (UINT)m_DlssNRPictureSize.cy, NRFrameMs(), false) || m_bNRResize;
 	}
 
 	UpdateStatsStatic();

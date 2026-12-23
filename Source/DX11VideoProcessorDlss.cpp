@@ -124,20 +124,29 @@ double CDX11VideoProcessor::NRFrameMs() const
 	return m_bDlssRenderAhead ? rtFrame / 10000.0 / (m_bDoubleFrames ? 2 : 1) : 0.0;
 }
 
-// The working size at Auto: what this picture took, from the sample arriving to the GPU being done
-// with it. The pictures made for the frame generation are the GPU's too, in the same frame's time.
-void CDX11VideoProcessor::TimeNRWorkingSize(const double drawMs)
+// The working size at Auto, a new picture having been drawn: its times as far as they are known, and
+// what the film has lost, left out undrawn or drawn and not shown, by the renderer and by its base class.
+void CDX11VideoProcessor::WatchNRWorkingSize()
 {
-	if (m_iDlssNRWorkingScale != DLSSNR_SCALE_AUTO || !m_bDlssNRActive || !(m_tracePasses & CPacingTrace::DlssNR)) {
+	if (!NRSizeWatched() || !(m_tracePasses & CPacingTrace::DlssNR) || m_pFilter->m_filterState != State_Running) {
 		return;
+	}
+	if (const double ms = m_NRSpan.Read(m_pDeviceContext); ms > 0) {
+		m_dNRSpanMs = ms;
 	}
 	const double frameMs = NRFrameMs();
 	double madeMs = 0;
-	if (const int every = FgEvery(); every > 0 && m_dRefreshPeriodMs > 0 && m_FrameMaker.TimedCount()) {
-		madeMs = frameMs / (m_dRefreshPeriodMs * every) * m_FrameMaker.MadeMs();
+	if (const int every = FgEvery(); every > 0 && m_dRefreshPeriodMs > 0) {
+		// The pictures made are the GPU's too, once what one takes is known and a generator too slow
+		// for the screen has been left (FgJudge).
+		if (m_FrameMaker.TimedCount() < (m_FrameMaker.MakesVfg() ? 9 : 3)) {
+			return;
+		}
+		madeMs = std::max(frameMs / (m_dRefreshPeriodMs * every) - 1.0, 0.0) * m_FrameMaker.MadeMs();
 	}
-	const bool bFilm = m_NRWorkingSize.SetFilm((UINT)m_DlssNRPictureSize.cx, (UINT)m_DlssNRPictureSize.cy, frameMs);
-	if (bFilm || m_NRWorkingSize.Add(drawMs, m_DlssNR.LastTiming().gpuMs, madeMs)) {
+	const unsigned lost = m_PresentSchedule.DroppedCount() + (unsigned)m_pFilter->m_DrawStats.m_dropped;
+	if (m_NRWorkingSize.SetFilm((UINT)m_DlssNRPictureSize.cx, (UINT)m_DlssNRPictureSize.cy, frameMs, true)
+			|| m_NRWorkingSize.Add(m_dNRSpanMs, m_DlssNR.LastTiming().gpuMs, madeMs, lost)) {
 		m_bNRResize = true;
 	}
 }
@@ -153,10 +162,22 @@ void CDX11VideoProcessor::ResizeDlssNR()
 	if (m_iDlssNRWorkingScale != DLSSNR_SCALE_AUTO || !m_bDlssNRActive) {
 		return;
 	}
+	m_DlssNR.SetGuides(CDlssNR::Guides{});   // of the size before: the next pass gives its own
+	m_pDlssNRVectorsGiven = nullptr;
 	m_DlssNR.ReleaseFeature();
 	m_DlssNRTimes.Reset();
-	UpdateDlssNRTextures();
+	m_dNRSpanMs = -1;
+	if (!UpdateDlssNRTextures() || !m_bDlssNRActive) {
+		// The size before worked: as after a pass that failed, the session is started again shortly.
+		if (m_nDlssNRRecoveries < kDlssNRRecoveries) {
+			m_nDlssNRRecoveries++;
+			m_tickDlssNRRecover = GetPreciseTick() + 2 * GetPreciseTicksPerSecondI();
+		}
+	}
 	m_bDlssNewPicture = true;
+	if (m_PacingTrace.Enabled()) {
+		m_PacingTrace.Note(std::format(L"DLSS 5 NR's working size: Auto takes {} %", NRWorkingScale()));
+	}
 	UpdateStatsStatic();
 }
 
@@ -1378,7 +1399,7 @@ bool CDX11VideoProcessor::UpdateDlssNRTextures()
 		// the pixels it is given.
 		UINT ww = w, wh = h;
 		if (m_iDlssNRWorkingScale == DLSSNR_SCALE_AUTO) {
-			m_NRWorkingSize.SetFilm(w, h, NRFrameMs());
+			m_NRWorkingSize.SetFilm(w, h, NRFrameMs(), false);
 		}
 		CDlssCompose::WorkingSize(w, h, NRWorkingScale(), ww, wh);
 		const bool bReduce = (ww != w || wh != h);

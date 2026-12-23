@@ -516,7 +516,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		} else {
 			who = m_FrameMaker.OwnName();
 			if (m_FrameMaker.SteppedOffOcc()) {
-				who += L" (OccFGv2 is too slow here)";
+				who += L" (OccFGv2 has no time here)";
 			} else if (bRife) {
 				const std::wstring why = m_FrameMaker.RifeStatus();
 				who += std::format(L" (RIFE {})", why.empty() ? std::wstring(L"not started") : why);

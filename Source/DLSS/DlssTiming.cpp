@@ -44,11 +44,14 @@ struct NRKnown {
 };
 NRKnown s_nrKnown;
 
-double MedianOf(const double* values, const int count)
+// Negative where there is none.
+double MedianOf(std::vector<double> values)
 {
-	std::vector<double> sorted(values, values + count);
-	std::sort(sorted.begin(), sorted.end());
-	return sorted[count / 2];
+	if (values.empty()) {
+		return -1.0;
+	}
+	std::sort(values.begin(), values.end());
+	return values[(values.size() - 1) / 2];
 }
 
 // Two frames' lasting the same: 23.976 and 24 fps are.
@@ -82,11 +85,21 @@ void CNRWorkingSize::Forget()
 	s_nrKnown.percent = 0;
 }
 
-void CNRWorkingSize::Begin()
+void CNRWorkingSize::Begin(const bool bRaise)
 {
-	m_round = m_frameMs > 0 ? 0 : kRounds;
+	m_bSettled = m_frameMs <= 0;
+	m_bRaise = bRaise;
+	m_changes = 0;
+	m_looks = 0;
 	m_skip = kSkip;
+	Look();
+}
+
+void CNRWorkingSize::Look()
+{
 	m_count = 0;
+	m_span.clear();
+	m_network.clear();
 }
 
 void CNRWorkingSize::Keep() const
@@ -98,14 +111,17 @@ void CNRWorkingSize::Keep() const
 	s_nrKnown.percent = m_percent;
 }
 
-bool CNRWorkingSize::SetFilm(const UINT w, const UINT h, const double frameMs)
+bool CNRWorkingSize::SetFilm(const UINT w, const UINT h, const double frameMs, const bool bPicture)
 {
-	if (w == m_w && h == m_h && (frameMs > 0) == (m_frameMs > 0) && (SameFrame(frameMs, m_frameMs) || frameMs > m_frameMs)) {
+	if (w == m_w && h == m_h && (frameMs > 0) == (m_frameMs > 0)
+			&& (SameFrame(frameMs, m_frameMs) || (m_bPicture && frameMs > m_frameMs))) {
+		m_bPicture = m_bPicture || (bPicture && SameFrame(frameMs, m_frameMs));
 		return false;
 	}
 	m_w = w;
 	m_h = h;
 	m_frameMs = frameMs;
+	m_bPicture = bPicture;
 	const int before = m_percent;
 	m_percent = kMax;
 	if (frameMs > 0) {
@@ -116,49 +132,142 @@ bool CNRWorkingSize::SetFilm(const UINT w, const UINT h, const double frameMs)
 			m_percent = Fit(s_nrKnown.msPerMPixel, s_nrKnown.othersMs, frameMs, w, h);
 		}
 	}
-	Begin();
+	Begin(true);
 	return m_percent != before;
 }
 
 void CNRWorkingSize::Again()
 {
-	Begin();
+	m_bPicture = false;   // the fields may have gone for good
+	Begin(true);
 }
 
-bool CNRWorkingSize::Add(const double drawMs, const double networkMs, const double madeMs)
+bool CNRWorkingSize::Add(const double spanMs, const double networkMs, const double madeMs, const unsigned lost)
 {
-	if (Settled() || networkMs <= 0 || drawMs <= 0 || !m_w || !m_h) {
+	if (m_bSettled || !m_w || !m_h) {
 		return false;
 	}
 	if (m_skip > 0) {
 		m_skip--;
+		m_lostBefore = lost;
 		return false;
 	}
-	m_draw[m_count] = drawMs;
-	m_network[m_count] = networkMs;
-	if (++m_count < kPictures) {
+	if (lost < m_lostBefore) {
+		m_lostBefore = lost;   // counted from nought again, after a seek
+		Look();
+	}
+	if (spanMs > 0) {
+		m_span.push_back(spanMs);
+	}
+	if (networkMs > 0) {
+		m_network.push_back(networkMs);
+	}
+	if (++m_count < (m_looks ? kWatch : kFirst)) {
 		return false;
 	}
-	const double network = MedianOf(m_network, kPictures);
-	const double rate = network / MPixels(m_w, m_h, m_percent);
-	const double others = std::max(MedianOf(m_draw, kPictures) - network, 0.0) + std::max(madeMs, 0.0);
-	{
-		const std::lock_guard hold(s_nrKnown.lock);
-		s_nrKnown.msPerMPixel = rate;
-		s_nrKnown.othersMs = others;
+
+	const unsigned gone = lost - m_lostBefore;
+	const bool bLoses = gone >= 2 && gone * kLostIn > m_count + gone;
+	const double network = MedianOf(m_network), span = MedianOf(m_span);
+	int want = m_percent;
+	if (network > 0 && span > 0) {
+		const double rate = network / MPixels(m_w, m_h, m_percent);
+		const double others = std::max(span - network, 0.0) + kLeadMs + std::max(madeMs, 0.0);
+		const int fit = Fit(rate, others, m_frameMs, m_w, m_h);
+		if (bLoses) {
+			want = std::min(fit, m_percent - kStep);
+			const std::lock_guard hold(s_nrKnown.lock);   // at its full clock: what it takes is known
+			s_nrKnown.msPerMPixel = rate;
+			s_nrKnown.othersMs = others;
+		} else if (m_bRaise && fit >= m_percent + kRaise) {
+			want = fit;
+		}
+	} else if (bLoses) {
+		want = m_percent - 2 * kStep;   // nothing timed here: by what is lost alone
 	}
-	// Larger only the first time, and for a size that shows: what was kept, or what the chain was
-	// before it changed, may have been too small. Smaller, either time.
-	const int fit = Fit(rate, others, m_frameMs, m_w, m_h);
-	const bool bChange = fit < m_percent || (m_round == 0 && fit >= m_percent + kRaise);
-	m_round = bChange ? m_round + 1 : kRounds;
-	m_skip = kSkip;
-	m_count = 0;
+	want = std::clamp(want, kMin, kMax);
+	const bool bChange = want != m_percent && m_changes < kChanges;
+	m_bRaise = false;
+	m_lostBefore = lost;
+	Look();
 	if (bChange) {
-		m_percent = fit;
+		m_percent = want;
+		m_changes++;
+		m_looks = 0;
+		m_skip = kSkip;
+	} else if (++m_looks > kWatches) {
+		m_bSettled = true;
 	}
 	Keep();
 	return bChange;
+}
+
+// CGpuSpan
+
+void CGpuSpan::Begin(ID3D11Device* pDevice, ID3D11DeviceContext* pContext)
+{
+	Set& set = m_sets[m_next];
+	if (m_open >= 0 || set.bPending) {
+		return;
+	}
+	if (!set.pLast) {
+		D3D11_QUERY_DESC desc = { D3D11_QUERY_TIMESTAMP_DISJOINT, 0 };
+		pDevice->CreateQuery(&desc, &set.pDisjoint);
+		desc.Query = D3D11_QUERY_TIMESTAMP;
+		pDevice->CreateQuery(&desc, &set.pFirst);
+		pDevice->CreateQuery(&desc, &set.pLast);
+	}
+	if (!set.pDisjoint || !set.pFirst || !set.pLast) {
+		return;
+	}
+	pContext->Begin(set.pDisjoint);
+	pContext->End(set.pFirst);
+	m_open = m_next;
+}
+
+void CGpuSpan::End(ID3D11DeviceContext* pContext)
+{
+	if (m_open < 0) {
+		return;
+	}
+	Set& set = m_sets[m_open];
+	pContext->End(set.pLast);
+	pContext->End(set.pDisjoint);
+	set.bPending = true;
+	m_next = (m_open + 1) % kSets;
+	m_open = -1;
+}
+
+double CGpuSpan::Read(ID3D11DeviceContext* pContext)
+{
+	double ms = -1.0;
+	for (int i = 0; i < kSets; i++) {
+		Set& set = m_sets[(m_next + i) % kSets];   // the oldest first
+		if (!set.bPending) {
+			continue;
+		}
+		D3D11_QUERY_DATA_TIMESTAMP_DISJOINT disjoint = {};
+		UINT64 first = 0, last = 0;
+		if (pContext->GetData(set.pDisjoint, &disjoint, sizeof(disjoint), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK
+				|| pContext->GetData(set.pFirst, &first, sizeof(first), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK
+				|| pContext->GetData(set.pLast, &last, sizeof(last), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) {
+			break;
+		}
+		set.bPending = false;
+		if (!disjoint.Disjoint && disjoint.Frequency && last >= first) {
+			ms = (double)(last - first) * 1000.0 / (double)disjoint.Frequency;
+		}
+	}
+	return ms;
+}
+
+void CGpuSpan::Release()
+{
+	for (Set& set : m_sets) {
+		set = {};
+	}
+	m_open = -1;
+	m_next = 0;
 }
 
 // CRollingMs

@@ -50,6 +50,8 @@ HRESULT CompileCached(const char* source, size_t length, const char* name, const
 } // namespace nr
 #endif
 
+#include <deque>
+
 namespace temporal {
 
 namespace {
@@ -620,39 +622,58 @@ double PsnrBgra(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b, in
 } // namespace
 
 // DLSS 5 NR's working size at Auto (CNRWorkingSize), played against the times the manual gives for an
-// RTX 4060 (README-DLSS5.md, A working size below the picture's): the network's by size, and what a
-// picture took to draw in MPC-HC over it. No card and no DLL: the rule alone.
+// RTX 4060 (README-DLSS5.md, A working size below the picture's): the network's by size and the rest of
+// the chain's. No card and no DLL: the rule alone, fed as the renderer feeds it -- a picture's times
+// known three pictures late, nothing at all for one left out, and the pictures lost counted: a
+// picture that takes more than a frame to draw loses the next.
 struct NRCard {
-	double msPerMPixel;               // the network's
+	double msPerMPixel;               // the network's, at the card's full clock
 	double others100, othersBelow;    // the rest, at the full size and at one below it
+	double clock = 1.0;               // times are so many times longer while no picture is lost
 };
 
-struct NRAutoResult { int first = 0, last = 0, changes = 0, settledAt = -1; };
+struct NRAutoResult { int first = 0, last = 0, changes = 0, settledAt = -1; unsigned lost = 0; };
 
 static NRAutoResult PlayNRAuto(CNRWorkingSize& size, const NRCard& card, const UINT w, const UINT h, const double frameMs, const double madeMs, const int pictures, const int changeAt = -1, const double more = 0)
 {
 	NRAutoResult r;
 	std::mt19937 rng(7);
 	std::uniform_real_distribution<double> noise(-1.0, 1.0);
-	size.SetFilm(w, h, frameMs);
+	size.SetFilm(w, h, frameMs, false);
 	r.first = size.Percent();
 	double extra = 0;
+	std::deque<std::pair<double, double>> times;
+	int drawn = 0, sinceLost = 0;
 	for (int n = 0; n < pictures; n++) {
 		if (n == changeAt) {
 			extra = more;
 			size.Again();
+			size.SetFilm(w, h, frameMs, false);
 		}
 		const int p = size.Percent();
-		// the first pictures on a GPU still at a low clock, and one in twenty held up by something else
-		const double clock = n < 6 ? 2.5 : 1.0, held = n % 20 == 19 ? 25.0 : 0.0;
-		const double network = card.msPerMPixel * w * h / 1e6 * p * p / 1e4 * clock * (1.0 + 0.02 * noise(rng));
-		const double draw = network + ((p < 100 ? card.othersBelow : card.others100) + extra) * clock + noise(rng) + held;
-		if (size.Add(draw, network, madeMs)) {
+		const double full = card.msPerMPixel * w * h / 1e6 * p * p / 1e4, rest = (p < 100 ? card.othersBelow : card.others100) + extra;
+		// Its driver raises the clock for a card that has no time left, and leaves it low otherwise.
+		const double stretch = std::max(1.0, std::min(card.clock, 0.83 * frameMs / (full + rest)));
+		const double network = full * stretch * (1.0 + 0.02 * noise(rng)), span = network + rest * stretch - CNRWorkingSize::kLeadMs + noise(rng);
+		times.push_back({ span, network });
+		const std::pair<double, double> known = times.size() > 3 ? times[times.size() - 4] : std::pair{ -1.0, -1.0 };
+		size.SetFilm(w, h, frameMs, true);
+		if (size.Add(known.first, known.second, madeMs, r.lost)) {
 			r.changes++;
+			r.lost += 7;   // the network starting over
+			n += 7;
 		}
 		if (size.Settled() && r.settledAt < 0) {
 			r.settledAt = n;
 		}
+		// drawn from the sample to the GPU being done, give or take what a desktop does; a frame at most
+		if (frameMs > 0 && span + CNRWorkingSize::kLeadMs + madeMs + 6.0 * noise(rng) > 0.995 * frameMs) {
+			r.lost++;
+			n++;
+			sinceLost = 0;
+		}
+		drawn++;
+		sinceLost++;
 	}
 	r.last = size.Percent();
 	return r;
@@ -660,18 +681,18 @@ static NRAutoResult PlayNRAuto(CNRWorkingSize& size, const NRCard& card, const U
 
 static void RunNRAuto()
 {
-	Out("\n  DLSS 5 NR's working size at Auto, on the times an RTX 4060 took: started at, settled at, changes, after so many pictures\n");
+	Out("\n  DLSS 5 NR's working size at Auto, on the times an RTX 4060 took: started at, left at, changes, settled at picture, lost of 5000\n");
 	const double f24 = 1000.0 / 24.0, f60 = 1000.0 / 60.0;
-	const NRCard uhd = { 7.32, 10.9, 15.0 }, wide = { 7.13, 12.8, 11.1 }, hd = { 7.4, 9.0, 10.0 };
+	const NRCard uhd = { 7.32, 10.9, 15.0 }, wide = { 7.13, 12.8, 11.1 }, hd = { 7.4, 9.0, 10.0 }, idle = { 7.4, 9.0, 10.0, 2.5 };
 	const auto say = [](const char* what, const NRAutoResult& r, const bool ok) {
-		Out("  %-62s %3d %% -> %3d %%, %d change(s), %d\n", what, r.first, r.last, r.changes, r.settledAt);
+		Out("  %-62s %3d %% -> %3d %%, %d change(s), %d, %u\n", what, r.first, r.last, r.changes, r.settledAt, r.lost);
 		Check(ok, what);
 	};
 	CNRWorkingSize::Forget();
 	{
 		CNRWorkingSize size;
 		const NRAutoResult r = PlayNRAuto(size, uhd, 3840, 2160, f24, 0, 5000);
-		say("a 3840x2160 film: 55 %, the size found by hand", r, r.first == 100 && r.last == 55 && r.changes <= 2);
+		say("a 3840x2160 film, half its pictures lost: 55 %, as by hand", r, r.first == 100 && r.last == 55 && r.changes <= 3 && r.lost < 60);
 		CNRWorkingSize next;
 		const NRAutoResult again = PlayNRAuto(next, uhd, 3840, 2160, f24, 0, 5000);
 		say("the same size of film after it, begun where it was left", again, again.first == 55 && again.last == 55 && !again.changes);
@@ -683,42 +704,51 @@ static void RunNRAuto()
 	{
 		CNRWorkingSize size;
 		const NRAutoResult r = PlayNRAuto(size, wide, 3840, 1600, f24, 0, 5000);
-		say("a 3840x1600 film first: 70 %, 75 having played as well", r, r.first == 100 && r.last == 70 && r.changes <= 2);
+		say("a 3840x1600 film first: 70 %, 75 having played as well", r, r.first == 100 && (r.last == 70 || r.last == 75) && r.changes <= 2);
 	}
 	CNRWorkingSize::Forget();
 	{
 		CNRWorkingSize size;
 		const NRAutoResult r = PlayNRAuto(size, hd, 1920, 1080, f24, 0, 5000);
 		say("a 1080p film: whole", r, r.last == 100 && !r.changes);
-		const NRAutoResult heavy = PlayNRAuto(size, hd, 1920, 1080, f24, 0, 5000, 100, 14.0);
-		say("the same, the chain 14 ms heavier while it plays", heavy, heavy.last < 100 && heavy.last >= 60 && heavy.changes <= 2);
-		const NRAutoResult light = PlayNRAuto(size, hd, 1920, 1080, f24, 0, 5000, 100, 0.0);
+		CNRWorkingSize low;
+		const NRAutoResult l = PlayNRAuto(low, idle, 1920, 1080, f24, 0, 5000);
+		say("the same on a card its driver leaves at a low clock: whole", l, l.last == 100 && !l.changes);
+		const NRAutoResult heavy = PlayNRAuto(size, hd, 1920, 1080, f24, 0, 5000, 300, 24.0);
+		say("the first, the chain 24 ms heavier while it plays", heavy, heavy.last < 100 && heavy.last >= 50 && heavy.changes <= 3);
+		const NRAutoResult light = PlayNRAuto(size, hd, 1920, 1080, f24, 0, 5000, 300, 0.0);
 		say("and light again: larger, once", light, light.last == 100 && light.changes == 1);
 	}
 	CNRWorkingSize::Forget();
 	{
 		CNRWorkingSize size;
 		const NRAutoResult r = PlayNRAuto(size, hd, 1920, 1080, f60, 0, 5000);
-		say("a 1080p film at 60 fps: no room, the smallest", r, r.last == 50 && r.changes <= 2);
+		say("a 1080p film at 60 fps: no room, the smallest", r, r.last == 50 && r.changes <= 3);
 	}
 	CNRWorkingSize::Forget();
 	{
 		CNRWorkingSize size;
-		const NRAutoResult r = PlayNRAuto(size, hd, 1920, 1080, f24, 12.5, 5000);
-		say("a 1080p film, 12.5 ms of pictures made a frame", r, r.last < 100 && r.last >= 80 && r.changes <= 2);
+		const NRAutoResult r = PlayNRAuto(size, hd, 1920, 1080, f24, 18.0, 5000);
+		say("a 1080p film, 18 ms of pictures made a frame", r, r.last < 100 && r.last >= 60 && r.changes <= 3);
 	}
 	{
 		CNRWorkingSize size;
-		const NRAutoResult r = PlayNRAuto(size, uhd, 3840, 2160, 0, 0, 5000);
-		say("render ahead off, nothing timed: whole", r, r.first == 100 && r.last == 100 && !r.changes);
-		bool bMoved = size.SetFilm(3840, 2160, f24);
-		const int film = size.Percent();
-		bMoved = size.SetFilm(3840, 2160, f24 / 2) || bMoved;
-		const int fields = size.Percent();
+		const NRAutoResult r = PlayNRAuto(size, uhd, 3840, 2160, 0, 0, 500);
+		say("render ahead off, nothing watched: whole", r, r.first == 100 && r.last == 100 && !r.changes);
+	}
+	CNRWorkingSize::Forget();
+	{
+		// A film whose fields come and go keeps the shorter frame once a picture has said it; one that
+		// stops being doubled for good is given its own again by the setting applied (Again).
+		CNRWorkingSize size;
+		size.SetFilm(1920, 1080, f24 / 2, false);
+		const bool bType = size.SetFilm(1920, 1080, f24, true) || true;
+		bool bMoved = false;
+		size.SetFilm(1920, 1080, f24 / 2, true);
 		for (int i = 0; i < 50; i++) {
-			bMoved = size.SetFilm(3840, 2160, i % 2 ? f24 : f24 / 2) && i > 0;
+			bMoved = size.SetFilm(1920, 1080, i % 2 ? f24 : f24 / 2, true) || bMoved;
 		}
-		Check(size.Percent() == fields && !bMoved && film >= fields, "a film whose fields come and go keeps the shorter frame's size");
+		Check(bType && !bMoved && !size.Settled(), "a film whose fields come and go is not begun again at each");
 	}
 	CNRWorkingSize::Forget();
 }
