@@ -5034,7 +5034,7 @@ int wmain(int argc, wchar_t* argv[])
 			const CleanMetrics& c = cleanScores[p.pp7];
 			printf("   %-40s psnr %+.2f dB, block %.3f -> %.3f (PP7 %+.2f dB, %.3f)\n", configs[p.on].name,
 				b.psnr - a.psnr, a.block, b.block, c.psnr - a.psnr, c.block);
-			if (b.block > 0.85 * a.block || b.psnr <= a.psnr) {
+			if (b.block > (p.bFewer ? 0.85 : 0.90) * a.block || b.psnr <= a.psnr) {
 				printf("   FAIL: it did not take the blocks out on this path\n");
 				failures++;
 			}

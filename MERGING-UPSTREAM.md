@@ -166,6 +166,9 @@ notice its absence.
 | The statistics laid out as the pipeline, each step with its GPU time | `Source/DX11VideoProcessorStats.cpp` (`GetStatsText`), `Source/DLSS/DlssTiming.cpp` | `playback_test --file <film> --only 4`, `--afternr` |
 | mpv prescalers: FSRCNNX 8/16, RAVU-zoom, ArtCNN, Anime4K, the AR entries | `Source/Upscale/`, `Source/DX11VideoProcessorMpv.cpp`, `Shaders/mpv/` | `--tmpvport`, `--tupscale`, `--scalers` |
 | Chroma: Jinc (EWA), libplacebo's EWA Lanczos Sharp (the default), EWA Ginseng and EWA Lanczos4 Sharpest, RAVU-zoom, FSRCNNX 8 AR | `Source/Shaders.cpp` (`kEwaKernels`), `Source/DX11VideoProcessorMpv.cpp` | `--tchroma`, `--chroma`, `--chroma10`, `--chroma --ewa [--upscale]` |
+| The artifact removal on the decoded planes: debanding, and four deblockings -- on the codec's grid, our own network, PP7 and SPP | `Source/Clean/`, `Source/DX11VideoProcessorClean.cpp`, `Shaders/d3d11/cs_deblock*.hlsl`, `cs_deband.hlsl`, `Source/res/deblock_net.bin` (made by `tools/dlssnr_probe/deblock_net`) | `--tclean`, `playback_test --clean` |
+| Hiding a channel's logo | `Source/Logo/`, `Source/DX11LogoHider.cpp`, `Shaders/d3d11/cs_logo_*.hlsl` | `--tlogo`, `playback_test --logo` |
+| The sharpening of the picture as it is shown, and the moving dither | `Source/DX11VideoProcessorSharpen.cpp`, `Shaders/d3d11/ps_sharpen.hlsl` | `--tsharpen`, `--tdither` |
 | 4:4:4 pre-pass ("Use this method instead of the video processor's chroma upsampling") | `Source/DX11VideoProcessorMpv.cpp`, `Source/Shaders.cpp` | `shader444_test`, `--chroma10`, `vp444_probe` |
 | The flip model kept on a window (no more freeze) | `Source/DX11VideoProcessor.cpp` | `playback_test --toggle`, `--switch` |
 | Every setting applied while the film plays | `Source/VideoRenderer.cpp`, `DX11VideoProcessor.cpp` | `--toggle`, `--switch`, `--gpu` |
@@ -188,8 +191,9 @@ notice its absence.
   rarely (`46ed311` is the one change since 0.10.7). `playback_test` reads the steps by name
   and prints them under its old labels, so the report stays comparable.
 - **What is ours alone lives in files of ours.** The parts of `CDX11VideoProcessor` upstream
-  has nothing of are in `DX11VideoProcessorDlss.cpp`, `...Mpv.cpp`, `...Present.cpp` and
-  `...Stats.cpp`; `DX11VideoProcessor.cpp` keeps upstream's code with ours grafted in where
+  has nothing of are in `DX11VideoProcessorDlss.cpp`, `...Mpv.cpp`, `...Present.cpp`,
+  `...Cadence.cpp`, `...Clean.cpp`, `...HdrCurve.cpp`, `...Sharpen.cpp` and `...Stats.cpp`;
+  `DX11VideoProcessor.cpp` keeps upstream's code with ours grafted in where
   it has to be. Moving them out on 25 October 2026 took 1 812 of the 3 071 lines we had
   added to upstream's file out of it, and its contact points with ours from 181 to 140. A
   trial merge with upstream as fetched that day still gave the same 7 conflicts there, all
@@ -197,7 +201,11 @@ notice its absence.
   A new function of ours goes in one of those files, and a helper of upstream's that it
   needs is declared in `DX11VideoProcessorShared.h`, not copied. `VideoRenderer.cpp` is kept
   the same way: the settings, the presets and the keys are in `VideoRendererSettings.cpp`,
-  the HDR curve's tune in `VideoRendererHdrTune.cpp`.
+  the HDR curve's tune in `VideoRendererHdrTune.cpp`. In December 2026 our parts of
+  `Configure`, `UpdateTexures`, `Process` and `Render` followed, each a function called where
+  the text was, and the settings: of upstream 0.11.1's files, `DX11VideoProcessor.cpp` went
+  from 1 939 lines of ours to 1 334, `VideoRenderer.cpp` from 1 415 to 520 and `PropPage.cpp`
+  from 271 to none.
 - **A compute pass sets no render target of its own.** If the caller has just drawn into a
   texture the pass reads, that texture is still bound as a render target and Direct3D
   silently drops its shader resource view: the pass reads zeros. It cost a black picture

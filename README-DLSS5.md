@@ -3739,7 +3739,7 @@ until the Picture cleaner took them to the Detail tab; a line in the box says wh
 
 | Setting | Default | What it does |
 |---|---|---|
-| Deblocking | Off | Takes out the 8x8 blocks and the ringing of MPEG-2 and XviD-like sources, on the decoded planes before anything converts or resizes the picture. *PP7 (light)* or *SPP (for a powerful GPU)*, which takes the blocks out further and keeps more of the picture for three times the GPU time. See *Deblocking and debanding*. Progressive video. Steps aside on a film RTX Video Super Resolution takes, and the line under the two says so; until December 2026 it greyed as soon as Super Resolution was chosen. Greyed without Direct3D 11 |
+| Deblocking | Off | Takes out the 8x8 blocks and the ringing of MPEG-2 and XviD-like sources, on the decoded planes before anything converts or resizes the picture. *On the codec's grid (sharp)*, which touches nothing where the picture shows no grid; *Neural network (sharp)*, which repairs the picture and keeps its grain; *PP7 (soft)* and *SPP (soft)*, which take out more of the blocks and soften the picture. See *Deblocking and debanding*. Progressive video. Steps aside on a film RTX Video Super Resolution takes, and the line under the two says so; until December 2026 it greyed as soon as Super Resolution was chosen. Greyed without Direct3D 11 |
 | Strength | 3 | Five levels, each made for one strength of damage, for each method: level 3 for MPEG-2 at quantizer 8. Greyed while Deblocking is Off |
 | Debanding | off | Smooths the steps compression leaves in gradients, on the decoded planes. Same conditions as Deblocking |
 | Strength | 3 | Five levels; see *Deblocking and debanding*. Greyed while Debanding is off |
