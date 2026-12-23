@@ -126,6 +126,19 @@ public:
 		return best;
 	}
 
+	// A plane pair as Run's, already in the textures' own 16 bits: the bench's own pictures.
+	bool RunRaw(const std::vector<uint16_t>& y, const std::vector<uint16_t>& c, int W, int H, int method, int level,
+		std::vector<uint16_t>& oy, std::vector<uint16_t>& oc)
+	{
+		if (!Prepare(W, H)) {
+			return false;
+		}
+		m_ctx->UpdateSubresource(m_in[0].tex, 0, nullptr, y.data(), W * 2, 0);
+		m_ctx->UpdateSubresource(m_in[1].tex, 0, nullptr, c.data(), W * 2, 0);
+		Dispatch(method, level);
+		return Down(m_out[0], 1, oy) && Down(m_out[1], 2, oc);
+	}
+
 private:
 	struct Tex {
 		CComPtr<ID3D11Texture2D> tex, stage;
@@ -145,7 +158,11 @@ private:
 		const int k = Clean::LevelIndex(level);
 		m_grid.Measure(m_ctx, planes, 2, Clean::kDeblockGrid[k], true, true);
 		if (method == Clean::DeblockNet) {
-			m_net.Run(m_ctx, planes, 2, m_grid.State(), Clean::kDeblockNet[k], 0);
+			const Clean::PlaneViews between[2] = {
+				{ m_mid[0].srv, m_mid[0].uav, planes[0].width, planes[0].height, 1 },
+				{ m_mid[1].srv, m_mid[1].uav, planes[1].width, planes[1].height, 2 },
+			};
+			DeblockByNet(m_ctx, m_grid, m_net, planes, between, 2, Clean::kDeblockNet[k], 0);
 		} else {
 			m_grid.Filter(m_ctx, planes, 2, 0);
 		}
@@ -177,6 +194,7 @@ private:
 		}
 		const bool ok = Make(m_in[0], W, H, DXGI_FORMAT_R16_UNORM) && Make(m_in[1], W / 2, H / 2, DXGI_FORMAT_R16G16_UNORM)
 			&& Make(m_out[0], W, H, DXGI_FORMAT_R16_UNORM) && Make(m_out[1], W / 2, H / 2, DXGI_FORMAT_R16G16_UNORM)
+			&& Make(m_mid[0], W, H, DXGI_FORMAT_R16_UNORM) && Make(m_mid[1], W / 2, H / 2, DXGI_FORMAT_R16G16_UNORM)
 			&& Make(m_small, 1, 1, DXGI_FORMAT_R16G16_UNORM);
 		m_probe = m_small.stage;
 		return ok;
@@ -202,6 +220,7 @@ private:
 	CGridDeblock m_grid;
 	CNetDeblock m_net;
 	Tex m_in[2], m_out[2], m_small;
+	Tex m_mid[2];                   // the grid's filter's, for the network
 	CComPtr<ID3D11Texture2D> m_probe;
 };
 
@@ -562,4 +581,53 @@ static int RunGrid(CGridGpu& grid, const std::vector<Picture>& pics, CaseIndex c
 }
 
 } // namespace clean
+} // namespace temporal
+
+namespace temporal {
+
+// --tclean --netfilm <in.yuv> <width> <height> <level> <out.yuv>: a clip of planar 4:2:0, 8 bits, through the
+// network at a level, written planar at 10 bits (16 a sample): for a look, and against the trainer's own
+// arithmetic (deblock_net\train.cpp, film).
+static int RunNetFilm(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wchar_t* in, int W, int H, int level, const wchar_t* out, const wchar_t* net)
+{
+	clean::CGridGpu gpu;
+	FILE* f = _wfopen(in, L"rb");
+	FILE* o = _wfopen(out, L"wb");
+	if (!f || !o || !gpu.Init(dev, ctx, net)) {
+		printf("cannot start\n");
+		return 1;
+	}
+	const size_t luma = (size_t)W * H;
+	std::vector<uint8_t> raw(luma * 3 / 2);
+	std::vector<uint16_t> y(luma), c(luma / 2), oy, oc, ten(luma * 3 / 2);
+	int n = 0;
+	while (fread(raw.data(), 1, raw.size(), f) == raw.size()) {
+		for (size_t i = 0; i < luma; i++) {
+			y[i] = (uint16_t)(raw[i] * 257);
+		}
+		for (size_t i = 0; i < luma / 4; i++) {
+			c[2 * i] = (uint16_t)(raw[luma + i] * 257);
+			c[2 * i + 1] = (uint16_t)(raw[luma + luma / 4 + i] * 257);
+		}
+		if (!gpu.RunRaw(y, c, W, H, Clean::DeblockNet, level, oy, oc)) {
+			printf("picture %d failed\n", n);
+			break;
+		}
+		const auto code = [](uint16_t v) { return (uint16_t)std::lround(v * 4.0 / 257.0); };
+		for (size_t i = 0; i < luma; i++) {
+			ten[i] = code(oy[i]);
+		}
+		for (size_t i = 0; i < luma / 4; i++) {
+			ten[luma + i] = code(oc[2 * i]);
+			ten[luma + luma / 4 + i] = code(oc[2 * i + 1]);
+		}
+		fwrite(ten.data(), 2, ten.size(), o);
+		n++;
+	}
+	fclose(f);
+	fclose(o);
+	printf("%d pictures of %dx%d at level %d; %.2f ms each with the measure of the grid\n", n, W, H, level, gpu.Cost(Clean::DeblockNet, W, H));
+	return 0;
+}
+
 } // namespace temporal

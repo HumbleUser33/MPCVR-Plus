@@ -1737,13 +1737,23 @@ methods at the head of the list work the other way round.
   own deblocking filter runs on its lines and nowhere else, two pixels each side, moving none by
   more than the excess measured, and not at all where the steps beside the line are as tall. The
   measure stays on the GPU, so the strength is each picture's own and nothing is waited for.
-- **Neural network (sharp)** is one of our own: 19 112 weights, five layers, trained on films put
-  through the codecs that damage them (MPEG-2, MPEG-4, DivX 3, WMV, H.264, HEVC, AV1, VP9, at
-  quantizers from transparent to ruined; `tools/dlssnr_probe/deblock_net` holds the trainer and what
-  makes its clips). It works on cells of 2 x 2 pixels with their Cb and Cr, so that luma and chroma
-  repair each other, and it is told where the codec's grid runs. It also repairs the codecs that
-  smooth their own blocks, whose damage lies on no grid. 4:2:0 films; the grid filter takes the
-  others.
+- **Neural network (sharp)** is one of our own: 60 832 weights, trained on films put through the codecs
+  that damage them, at rates from transparent to ruined, once or one after the other as television does
+  (HEVC most of all, H.264, AV1, VP9, MPEG-2, MPEG-4, DivX 3, WMV; `tools/dlssnr_probe/deblock_net` holds
+  the trainer and what makes its clips). HEVC and the codecs after it smooth their own blocks, so that what
+  they leave short of bits is no grid: a door, a wall or a cheek made of flat patches of 16 to 64 pixels, a
+  code or two apart. To tell one from the picture a pixel has to see far, so the network works on two
+  floors, cells of 2 x 2 pixels with their Cb and Cr, luma and chroma repairing each other, and cells of
+  4 x 4 below them where most of its layers are: 40 pixels and more on every side. It is shown differences
+  and not levels, in which a patch one code off is not lost. The grid filter runs first, for the blocks of
+  8 x 8 that MPEG-2 and MPEG-4 leave, and touches nothing on the others. 4:2:0 films; the grid filter alone
+  takes the rest.
+
+On a television film at 1080p, HEVC at 2.8 Mb/s, a red car door and its bonnet under trees: the bends its
+patches make in what is flat (the smoothed picture's, over 8 pixels) go from 1.54 codes to 1.08, 0.95 and
+0.86 at levels 1, 3 and 5, where RTX Video Super Resolution at the picture's own size leaves 1.39 and PP7
+at level 3 1.31; the finest detail of the leaves and the faces keeps 1.00, 1.00 and 0.99 of its energy, PP7 0.96. RTX
+VSR brings that to 1.08: it sharpens, which *Sharpening* on the Detail tab does here.
 
 Measured on clips of films none of which is within 45 seconds of what the network learnt on, four
 of them from films it never saw, through FFmpeg's encoders with their P and B pictures: MPEG-2 and
@@ -1758,23 +1768,23 @@ against the true picture's 1.00. The time is one picture's three planes on an RT
 | level | psnr | kept | Y | Cb, Cr | fine | block | Y | Cb, Cr | fine | block | ms | ms |
 | untouched | — | 1.00 | 40.58 | 46.00 | 1.02 | 1.46 | 39.40 | 45.64 | 0.76 | 1.23 | — | — |
 | **On the codec's grid**, 3 | to the bit | 1.00 | 40.89 | 46.28 | 0.89 | 1.12 | 39.51 | 45.75 | 0.71 | 1.07 | **0.32** | **0.95** |
-| **Neural network**, 1 | 78.9 | 1.00 | 40.88 | 46.78 | 0.96 | 1.27 | 39.54 | 46.11 | 0.73 | 1.12 | 2.9 | 10.4 |
-| **Neural network**, 3 | 72.9 | 1.00 | 41.00 | 47.05 | 0.94 | 1.11 | 39.57 | 46.25 | 0.72 | 1.03 | 2.9 | 10.4 |
-| Neural network, 5 | 69.3 | 1.00 | 40.91 | 46.70 | 0.94 | 1.02 | 39.48 | 46.04 | 0.73 | 0.98 | 2.9 | 10.4 |
+| **Neural network**, 1 | 91.9 | 0.99 | 41.02 | 46.42 | 0.90 | 1.19 | 39.63 | 45.91 | 0.70 | 1.09 | 5.1 | 17.3 |
+| **Neural network**, 3 | 82.3 | 0.98 | 41.22 | 46.58 | 0.81 | 1.09 | 39.70 | 46.00 | 0.65 | 1.05 | 5.1 | 17.3 |
+| Neural network, 5 | 67.1 | 0.96 | 41.12 | 46.57 | 0.72 | 1.01 | 39.61 | 45.98 | 0.61 | 1.02 | 5.1 | 17.3 |
 | PP7, 1 | 52.8 | 0.91 | 40.92 | 46.48 | 0.90 | 1.23 | 39.57 | 45.94 | 0.69 | 1.11 | 0.29 | 1.1 |
 | PP7, 3 | 46.9 | 0.82 | 41.07 | 46.33 | 0.76 | 1.09 | 39.31 | 45.59 | 0.61 | 1.05 | 0.29 | 1.1 |
 | SPP, 1 | 51.2 | 0.86 | 41.28 | 46.68 | 0.79 | 1.14 | 39.72 | 45.99 | 0.62 | 1.07 | 0.90 | 3.5 |
 | SPP, 3 | 47.2 | 0.78 | 41.47 | 46.52 | 0.66 | 1.03 | 39.54 | 45.70 | 0.53 | 1.02 | 0.90 | 3.5 |
 
-The network at its default leaves the fewest blocks of all, brings the colour 0.61 dB nearer the
-true picture where PP7 brings it 0.29, and leaves an undamaged picture at 73 dB, where PP7 at its
-weakest leaves it at 53. It costs ten times the grid filter's time: a standard-definition film
-takes it a fraction of a millisecond, and a 2160p one a quarter of the time a picture lasts at 24
-per second, which is what the grid filter is for.
+The network at its default comes nearer the true picture than PP7 does, and as near as SPP at its weakest,
+taking 2 % of an undamaged picture's finest detail where SPP takes 14; such a picture stays at 82 dB, a
+change nobody sees, where PP7 at its weakest leaves it at 53. It is the dearest: 5.1 ms at
+1080p, an eighth of the time a picture lasts at 24 per second, and at 2160p half of it, which is what the
+grid filter is for where the film has a grid.
 
-The network's levels say how much of its correction is applied: half at 1, all of it at 3, and half
-as much again at 5, for a source worse than it looks. The grid filter's are how far past the
-measured excess a pixel may move.
+The network's levels say how damaged it is to take the film for, from hardly at 1 to ruined at 5: it was
+taught with that word beside the picture, off by up to a quarter, so that it also goes by what it sees. The
+grid filter's are how far past the measured excess a pixel may move.
 
 ### Deblocking: PP7 or SPP
 
@@ -3880,8 +3890,8 @@ until the Picture cleaner took them to the Detail tab; a line in the box says wh
 
 | Setting | Default | What it does |
 |---|---|---|
-| Deblocking | Off | Takes out the 8x8 blocks and the ringing of MPEG-2 and XviD-like sources, on the decoded planes before anything converts or resizes the picture. *On the codec's grid (sharp)*, which touches nothing where the picture shows no grid; *Neural network (sharp)*, which repairs the picture and keeps its grain; *PP7 (soft)* and *SPP (soft)*, which take out more of the blocks and soften the picture. See *Deblocking and debanding*. Progressive video. Steps aside on a film RTX Video Super Resolution takes, and the line under the two says so; until December 2026 it greyed as soon as Super Resolution was chosen. Greyed without Direct3D 11 |
-| Strength | 3 | Five levels, each made for one strength of damage, for each method: level 3 for MPEG-2 at quantizer 8. Greyed while Deblocking is Off |
+| Deblocking | Off | Takes out the 8x8 blocks and the ringing of MPEG-2 and XviD-like sources, on the decoded planes before anything converts or resizes the picture. *On the codec's grid (sharp)*, which touches nothing where the picture shows no grid; *Neural network (sharp)*, the one for H.264, HEVC and AV1 short of bits, whose flat patches lie on no grid: it takes them out and keeps the detail; *PP7 (soft)* and *SPP (soft)*, which soften the picture with its blocks. See *Deblocking and debanding*. Progressive video. Steps aside on a film RTX Video Super Resolution takes, and the line under the two says so; until December 2026 it greyed as soon as Super Resolution was chosen. Greyed without Direct3D 11 |
+| Strength | 3 | Five levels, each made for one strength of damage, for each method: level 3 for MPEG-2 at quantizer 8, and for the network a film neither hardly damaged nor ruined. Greyed while Deblocking is Off |
 | Debanding | off | Smooths the steps compression leaves in gradients, on the decoded planes. Same conditions as Deblocking |
 | Strength | 3 | Five levels; see *Deblocking and debanding*. Greyed while Debanding is off |
 | Sharpening: Method | Off | *Adaptive-Sharpen*, *Unsharp + Clamp* or *AMD CAS*, run after the resize, so it also reaches a film already at the screen's size. See *Sharpening* for what each is worth. Needs Direct3D 11 |
@@ -4685,8 +4695,9 @@ playback_test.exe --clean <png>   the picture coded as MPEG-2 intra blocks, debl
 playback_test.exe --file <film> --deblock 3 --deband 2   a real film with the artifact removal at those levels (--spp: SPP)
 dlssnr_harness.exe --tclean       the four deblockings and the debanding at their five levels, their shaders against the references, an undamaged picture to the bit
 dlssnr_harness.exe --tclean --study   the comparison the methods were chosen on (--ladder, --cost, --withnr: parts of it)
+dlssnr_harness.exe --tclean --netfilm <in.yuv> <w> <h> <level> <out.yuv>   a clip through the network, 8 bits in, 10 out
 dlssnr_harness.exe --tclean --files <clips.bin>   every method on clips.py's real clips; --net <x.net>: another network than the filter's
-python deblock_net\clips.py learn|judge   the film clips the deblocking network learns on, and those that judge it (FFmpeg)
+python deblock_net\clips.py learn|judge|soft   the film clips the deblocking network learns on, and those that judge it (FFmpeg); soft: as television has them
 deblock_net\train.exe            the network's trainer, on the processor (train.cpp says how to build and call it); to_resource.py embeds what it makes
 dlssnr_harness.exe --warp ...     any suite that takes no NVIDIA card, on Direct3D's software device: exactness checked while the card is busy
 python clean_refs.py              real encodes and FFmpeg's filters on them, then --tclean --files clean_refs and --cambi

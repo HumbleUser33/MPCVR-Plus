@@ -81,8 +81,8 @@ numbers and how they were taken.
 ### Detail
 
 - **Deblocking**, four ways: on the codec's own grid, which leaves a picture without blocks
-  untouched; by a neural network of our own, which keeps grain and texture; PP7 and SPP, which
-  take out more and soften more. And **debanding** (libplacebo's), on the decoded picture: the
+  untouched; by a neural network of our own, which takes out the flat patches HEVC and H.264
+  leave when short of bits and keeps the detail; PP7 and SPP, which soften the whole picture. And **debanding** (libplacebo's), on the decoded picture: the
   artifact removal madVR has.
 - **Hide the channel logo**: *Find the logo* finds a TV channel's logo on the film playing,
   its exact shape, and hides it. A list keeps the logos found.

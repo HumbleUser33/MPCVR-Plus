@@ -217,6 +217,12 @@
 #define IDF_PS_11_INTERP_JINC2_DITHER10 1972
 #define IDF_PS_11_HDR_CURVE_DITHER      1973
 #define IDF_PS_11_HDR_CURVE_DITHER10    1974
+#define IDF_CS_11_NET_MEANS2            1975
+#define IDF_CS_11_NET_MEANS3            1976
+#define IDF_CS_11_NET_HALVE             1977
+#define IDF_CS_11_NET_DOWN              1978
+#define IDF_CS_11_NET_UP                1979
+#define IDF_CS_11_NET_JOIN              1980
 // EchoStorm's motion estimate and its FlowFix (Source/FrameGen/echo), numbered as the
 // frame generation branch numbers them
 #define IDF_CS_11_ECHO_LUMA             2100

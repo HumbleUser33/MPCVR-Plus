@@ -2,6 +2,7 @@
 
     python clips.py learn <folder> [film segments] [--grain]
     python clips.py judge <file.bin>
+    python clips.py soft  <folder> [film segments] [--judge]
 
 A segment is 24 pictures of a film reduced to half its size, which takes its own encoder's marks
 out: that is the truth. It goes through the encoders with real groups of pictures -- the B and P
@@ -17,6 +18,14 @@ judge   fifteen encodings of fourteen moments, none within 45 s of what learn ta
         them from films it never opens; a 640 x 384 window, the truth itself among them. The same
         format with a name of 16 bytes before each: train.exe eval reads it, and
         dlssnr_harness --tclean --files.
+
+soft    a film as television and small files have it: soft at 1080p, the pictures above enlarged again by 1.3 to
+        2 (which leaves them clean), some smoothed, through one codec at a low rate or a broadcast's and
+        then one: H.264 or MPEG-2, then HEVC most often, H.264, AV1 or VP9. The blocks of such a file are of 32
+        pixels and its steps of a code or two, so truth and decoded are kept at 10 bits. soft_NNN.bin: int32
+        'DBK2', width, height, pictures; then for each a name of 16 bytes, the error of its whole
+        picture's luma (float32, 8-bit codes), and a window of 512 x 320 of both. --judge: judge_NNN.bin, seven
+        encodings of the ten moments of the film judge takes.
 
 Films: upscale_refs\\film.mkv and the short ones of ..\\..\\TestBattery (CLAUDE.md says what is not in
 the repository). FFmpeg on the path, and numpy.
@@ -198,11 +207,127 @@ def judge(path):
     print(len(jobs), "moments,", 1 + len(JUDGES), "pictures each, twice")
 
 
+SOFT_N, SOFT_KEEP, SOFT_W, SOFT_H = 30, (7, 17, 26), 512, 320
+QUIET = ["-x265-params", "log-level=error:pools=4"]
+SOFT_JUDGES = {
+    "x265_24": (None, ["-c:v", "libx265", "-pix_fmt", "yuv420p", "-crf", "24", *QUIET]),
+    "x265_28": (None, ["-c:v", "libx265", "-pix_fmt", "yuv420p", "-crf", "28", *QUIET]),
+    "x265_32": (None, ["-c:v", "libx265", "-pix_fmt", "yuv420p", "-crf", "32", *QUIET]),
+    "tv_x265_28": (["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "24", "-g", "25"],
+                   ["-c:v", "libx265", "-pix_fmt", "yuv420p", "-crf", "28", *QUIET]),
+    "x264_26": (None, ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "26"]),
+    "x264_32": (None, ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "32"]),
+    "m2_6": (None, ["-c:v", "mpeg2video", "-pix_fmt", "yuv420p", "-qscale:v", "6", "-g", "12", "-bf", "2"]),
+}
+
+
+def ten_bits(raw, w, h):
+    return np.frombuffer(raw, np.uint16).reshape(-1, w * h * 3 // 2)
+
+
+def through_ten(pictures, w, h, encoder, vf=None):
+    fd, tmp = tempfile.mkstemp(suffix=".mkv")
+    os.close(fd)
+    try:
+        run(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-s", "%dx%d" % (w, h), "-r", "25", "-i", "-",
+             *(["-vf", vf] if vf else []), *encoder, "-threads", "4", tmp], pictures.tobytes())
+        return ten_bits(run(["ffmpeg", "-v", "error", "-i", tmp, "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-"]), w, h)
+    finally:
+        os.remove(tmp)
+
+
+def broadcast(rng):
+    c = rng.choice(["none", "none", "x264", "x264", "mpeg2"])
+    if c == "x264":
+        return "h264_", ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "%.1f" % rng.uniform(19, 28), "-g", "25"]
+    if c == "mpeg2":
+        return "m2_", ["-c:v", "mpeg2video", "-pix_fmt", "yuv420p", "-qscale:v", str(int(rng.integers(2, 8))), "-g", "12", "-bf", "2"]
+    return "", None
+
+
+def low_rate(rng):
+    c = rng.choice(["x265"] * 4 + ["x264"] * 2 + ["av1", "vp9"])
+    if c == "x265":
+        return c, ["-c:v", "libx265", "-pix_fmt", "yuv420p10le" if rng.random() < 0.35 else "yuv420p",
+                   "-preset", str(rng.choice(["fast", "medium", "slow"], p=[.4, .45, .15])), "-crf", "%.1f" % rng.uniform(21, 35), *QUIET]
+    if c == "x264":
+        return c, ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "medium", "-crf", "%.1f" % rng.uniform(21, 37)]
+    if c == "av1":
+        return c, ["-c:v", "libsvtav1", "-pix_fmt", "yuv420p10le", "-preset", "9", "-crf", str(int(rng.integers(32, 60)))]
+    return c, ["-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p", "-crf", str(int(rng.integers(30, 56))), "-b:v", "0", "-cpu-used", "5", "-deadline", "realtime"]
+
+
+def soft_segment(job):
+    i, src, at, folder, judged, before = job
+    path = os.path.join(folder, ("judge_%03d.bin" if judged else "soft_%03d.bin") % i)
+    if os.path.exists(path):
+        return True
+    rng = np.random.default_rng(9000 + i)
+    f = 1.8 if judged else float(rng.choice([1.0, 1.3, 1.6, 2.0]))
+    w, h = int(960 * f / 16) * 16, int(400 * f / 16) * 16
+    how = str(rng.choice(["lanczos", "bicubic", "spline"]))
+    vf = before + "scale=%d:%d:flags=area" % (w, h) if before is not None \
+        else "scale=960:400:flags=area,format=yuv420p10le,scale=%d:%d:flags=%s" % (w, h, how)
+    if not judged and rng.random() < 0.3:
+        vf += ",hqdn3d=%.1f" % rng.uniform(1, 3)
+    try:
+        t = ten_bits(run(["ffmpeg", "-v", "error", "-ss", "%.3f" % at, "-i", src, "-frames:v", str(SOFT_N), "-an", "-sn", "-vf",
+                          vf + ",format=yuv420p10le", "-f", "rawvideo", "-"]), w, h)
+        if len(t) < SOFT_N:
+            return False
+        rows = []
+        for plan in SOFT_JUDGES.items() if judged else [None] * 6:
+            if plan:
+                name, (first, last) = plan
+            else:
+                (one, first), (two, last) = broadcast(rng), low_rate(rng)
+                name = one + two
+            d = through_ten(t, w, h, first) if first else t
+            d = through_ten(d, w, h, last, "hqdn3d=%.1f" % rng.uniform(1, 4) if first and not judged and rng.random() < 0.3 else None)
+            for k in [k for k in SOFT_KEEP if k < len(d)]:
+                e = (t[k][:w * h].astype(np.float32) - d[k][:w * h]) / 4
+                x0 = (w - SOFT_W) // 128 * 64 if judged else int(rng.integers(0, (w - SOFT_W) // 64 + 1)) * 64
+                y0 = (h - SOFT_H) // 128 * 64 if judged else int(rng.integers(0, (h - SOFT_H) // 64 + 1)) * 64
+
+                def cut(p):
+                    c = p[w * h:].reshape(2, h // 2, w // 2)[:, y0 // 2:(y0 + SOFT_H) // 2, x0 // 2:(x0 + SOFT_W) // 2]
+                    return p[:w * h].reshape(h, w)[y0:y0 + SOFT_H, x0:x0 + SOFT_W].tobytes() + c.tobytes()
+
+                rows.append(name.encode()[:15].ljust(16, b"\0") + np.float32(np.sqrt(np.mean(e * e))).tobytes() + cut(t[k]) + cut(d[k]))
+        with open(path, "wb") as f:
+            np.array([0x324B4244, SOFT_W, SOFT_H, len(rows)], np.int32).tofile(f)
+            f.writelines(rows)
+        return True
+    except RuntimeError as e:
+        print("segment", i, str(e)[-300:].replace("\n", " "), flush=True)
+        return False
+
+
+def soft(folder, count, judged):
+    os.makedirs(folder, exist_ok=True)
+    if judged:
+        jobs = [(i, FILM, t, folder, True, None) for i, t in enumerate(HELD)]
+    else:
+        rng = np.random.default_rng(31)
+        jobs = [(i, FILM, float(t), folder, False, None) for i, t in enumerate(rng.uniform(60, 8200, count))
+                if np.min(np.abs(np.array(HELD, float) - t)) > 45]
+        n = 5000
+        for name in sorted(os.listdir(OTHERS)):
+            if name[:3] in ("02_", "03_", "05_", "06_"):      # large and fairly clean
+                for k in range(5):
+                    jobs.append((n, os.path.join(OTHERS, name), 2.0 + 5.0 * k, folder, False, "" if name[:3] == "03_" else SDR))
+                    n += 1
+    with ThreadPoolExecutor(4) as ex:
+        print(sum(ex.map(soft_segment, jobs)), "of", len(jobs), "segments")
+
+
 if __name__ == "__main__":
-    if len(sys.argv) < 3 or sys.argv[1] not in ("learn", "judge"):
+    if len(sys.argv) < 3 or sys.argv[1] not in ("learn", "judge", "soft"):
         raise SystemExit(__doc__)
+    rest = [a for a in sys.argv[3:] if not a.startswith("-")]
     if sys.argv[1] == "judge":
         judge(sys.argv[2])
+    elif sys.argv[1] == "soft":
+        soft(sys.argv[2], int(rest[0]) if rest else 230, "--judge" in sys.argv)
     else:
-        rest = [a for a in sys.argv[3:] if not a.startswith("-")]
         learn(sys.argv[2], int(rest[0]) if rest else 90, "--grain" in sys.argv)

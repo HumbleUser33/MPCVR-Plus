@@ -1115,12 +1115,15 @@ int wmain(int argc, wchar_t** argv)
 	const bool temporalSharpen = hasArg(L"--tsharpen");
 	const bool temporalClean = hasArg(L"--tclean");   // with --study: the comparison the choice was made on
 	std::wstring cleanFiles;   // --tclean --files <dir>: the real encodes of clean_refs.py; <x.bin>: deblock_net\clips.py judge's clips
+	int netFilm = 0;           // --netfilm <in.yuv> <width> <height> <level> <out.yuv>: a clip through the network
 	std::wstring cleanNet;     // --net <x.net>: another deblocking network, as deblock_net\train.cpp writes it
 	for (int i = 1; i + 1 < argc; i++) {
 		if (!wcscmp(argv[i], L"--files")) {
 			cleanFiles = argv[i + 1];
 		} else if (!wcscmp(argv[i], L"--net")) {
 			cleanNet = argv[i + 1];
+		} else if (!wcscmp(argv[i], L"--netfilm") && i + 5 < argc) {
+			netFilm = i;
 		}
 	}
 	const bool temporalLogo = hasArg(L"--tlogo");   // with --study: the comparison it was chosen on
@@ -1395,6 +1398,8 @@ int wmain(int argc, wchar_t** argv)
 			: temporalUpscaleCost ? temporal::RunUpscaleCost(dev, ctx)
 			: temporalMpvPort ? temporal::RunMpvPort(dev, ctx, srRefs)
 			: temporalSharpen ? temporal::RunSharpen(dev, ctx, srRefs)
+			: temporalClean && netFilm ? temporal::RunNetFilm(dev, ctx, argv[netFilm + 1], _wtoi(argv[netFilm + 2]), _wtoi(argv[netFilm + 3]),
+				_wtoi(argv[netFilm + 4]), argv[netFilm + 5], cleanNet.c_str())
 			: temporalClean ? temporal::RunClean(dev, ctx, srRefs,
 				hasArg(L"--withnr") ? 4 : hasArg(L"--ladder") ? 3 : hasArg(L"--cost") ? 2 : hasArg(L"--study") ? 1 : 0,
 				cleanFiles.c_str(), skipNR ? nullptr : &dlss, cleanNet.c_str())

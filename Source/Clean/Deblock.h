@@ -116,12 +116,14 @@ public:
 
 	// 4:2:0 only: a cell is two luma pixels each way and one chroma sample.
 	static bool Takes(const Clean::PlaneViews* planes, int count);
+	// level: how damaged the film is taken to be, 0 hardly to 1 ruined (Clean::kDeblockNet).
 	bool Run(ID3D11DeviceContext* pContext, const Clean::PlaneViews* planes, int count,
-		ID3D11ShaderResourceView* pGridState, float strength, float quantStep);
+		ID3D11ShaderResourceView* pGridState, float level, float quantStep);
 
 private:
 	struct Layer {
 		CComPtr<ID3D11Buffer> pWeights;
+		std::vector<float> biases;       // and what the level adds to them, after them
 		int dilation = 1;
 	};
 	struct Features {
@@ -132,13 +134,23 @@ private:
 	HRESULT CreateFeatures(UINT width, UINT height);
 
 	CComPtr<ID3D11Device> m_pDevice;
-	CComPtr<ID3D11ComputeShader> m_pCSFirst[2];       // Cb and Cr together, a plane each
-	CComPtr<ID3D11ComputeShader> m_pCSMiddle;
-	CComPtr<ID3D11ComputeShader> m_pCSLast[2];
+	enum { Means, Halve, First, Down, Middle, Up, Join, Last, PassCount };
+	CComPtr<ID3D11ComputeShader> m_pCS[PassCount][2]; // Cb and Cr together, a plane each: Means, First and Last alone differ
 	CComPtr<ID3D11Buffer> m_pConstants;
-	CComPtr<ID3D11SamplerState> m_pSampler;
-	std::vector<Layer> m_layers;
-	Features m_features[3];                           // the first layer's, and two in turn
+	CComPtr<ID3D11SamplerState> m_pNearest, m_pLinear;
+	std::vector<Layer> m_layers;                      // First, Down, the middle ones, Up, Join, Last
+	Features m_means[2];
+	Features m_upper[2];                              // First's, Join's
+	Features m_lower[3];                              // Down's, and two in turn
+	Features m_up;
 	UINT m_width = 0;
 	UINT m_height = 0;
 };
+
+// Both, as the filter runs them for the network (DEBLOCK_Net): the codec's grid filtered first, into
+// `between`, and the network on what that leaves. It knows blocks of every size, and leaves more of
+// the 8 x 8 ones than the filter made for them; where there is no grid the picture comes to it to the
+// bit. The grid has been measured. False, and nothing written, where the network takes no such
+// picture (Takes): the grid's filter alone is then the caller's to run.
+bool DeblockByNet(ID3D11DeviceContext* pContext, CGridDeblock& grid, CNetDeblock& net, const Clean::PlaneViews* planes,
+	const Clean::PlaneViews* between, int count, float level, float quantStep);

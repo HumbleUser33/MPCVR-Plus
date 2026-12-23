@@ -464,11 +464,11 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 	{ IDC_DEBLOCK,
 		L"Removes the 8x8 blocks and the ringing that strong compression leaves (DVDs, "
 		"standard-definition TV, XviD and DivX files).\n"
-		"On the codec's grid: looks for the blocks first, and only touches their edges. A picture "
-		"without any is left exactly as it is. Very light.\n"
-		"Neural network: repairs luma and colour together and keeps grain and texture; also helps on "
-		"H.264, HEVC and AV1 short of bits. Heavier, at 4K above all.\n"
-		"PP7 and SPP take out more of the blocks, and soften the whole picture with them." },
+		"Neural network: for H.264, HEVC and AV1 short of bits too, which leave large flat patches "
+		"instead. Smooths them and keeps detail. Heavier, at 4K above all.\n"
+		"On the codec's grid: looks for the 8x8 blocks first, and only touches their edges. A picture "
+		"without any, as most H.264 and HEVC films, is left exactly as it is. Very light.\n"
+		"PP7 and SPP soften the whole picture with the blocks." },
 	{ IDC_DEBLOCK_LEVEL,
 		L"Strength from 1 to 5: match it to how damaged the source is. 3 suits most.\n"
 		"With PP7 and SPP, higher levels take more fine detail with the blocks." },

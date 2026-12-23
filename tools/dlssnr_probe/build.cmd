@@ -74,11 +74,17 @@ fxc /nologo /O2 /T cs_5_0 /Fo cs_grid_measure2.cso "%SH%\cs_deblock_grid.hlsl" /
 fxc /nologo /O2 /T cs_5_0 /Fo cs_grid_decide.cso "%SH%\cs_deblock_grid.hlsl" /DPASS=1 >NUL || EXIT /B 1
 fxc /nologo /O2 /T cs_5_0 /Fo cs_grid_filter1.cso "%SH%\cs_deblock_grid.hlsl" /DPASS=2 /DCHANNELS=1 >NUL || EXIT /B 1
 fxc /nologo /O2 /T cs_5_0 /Fo cs_grid_filter2.cso "%SH%\cs_deblock_grid.hlsl" /DPASS=2 /DCHANNELS=2 >NUL || EXIT /B 1
-fxc /nologo /O2 /T cs_5_0 /Fo cs_net_first2.cso "%SH%\cs_deblock_net.hlsl" /DPASS=0 /DPLANES=2 >NUL || EXIT /B 1
-fxc /nologo /O2 /T cs_5_0 /Fo cs_net_first3.cso "%SH%\cs_deblock_net.hlsl" /DPASS=0 /DPLANES=3 >NUL || EXIT /B 1
-fxc /nologo /O2 /T cs_5_0 /Fo cs_net_middle.cso "%SH%\cs_deblock_net.hlsl" /DPASS=1 >NUL || EXIT /B 1
-fxc /nologo /O2 /T cs_5_0 /Fo cs_net_last2.cso "%SH%\cs_deblock_net.hlsl" /DPASS=2 /DPLANES=2 >NUL || EXIT /B 1
-fxc /nologo /O2 /T cs_5_0 /Fo cs_net_last3.cso "%SH%\cs_deblock_net.hlsl" /DPASS=2 /DPLANES=3 >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_net_means2.cso "%SH%\cs_deblock_net.hlsl" /DPASS=0 /DPLANES=2 >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_net_means3.cso "%SH%\cs_deblock_net.hlsl" /DPASS=0 /DPLANES=3 >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_net_halve.cso "%SH%\cs_deblock_net.hlsl" /DPASS=1 /DPLANES=2 >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_net_first2.cso "%SH%\cs_deblock_net.hlsl" /DPASS=2 /DPLANES=2 >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_net_first3.cso "%SH%\cs_deblock_net.hlsl" /DPASS=2 /DPLANES=3 >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_net_down.cso "%SH%\cs_deblock_net.hlsl" /DPASS=3 /DPLANES=2 >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_net_middle.cso "%SH%\cs_deblock_net.hlsl" /DPASS=4 /DPLANES=2 >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_net_up.cso "%SH%\cs_deblock_net.hlsl" /DPASS=5 /DPLANES=2 >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_net_join.cso "%SH%\cs_deblock_net.hlsl" /DPASS=6 /DPLANES=2 >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_net_last2.cso "%SH%\cs_deblock_net.hlsl" /DPASS=7 /DPLANES=2 >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_net_last3.cso "%SH%\cs_deblock_net.hlsl" /DPASS=7 /DPLANES=3 >NUL || EXIT /B 1
 FOR %%p IN (0 1 2 3 4 5) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_flow%%p.cso "%SH%\cs_echo_flow.hlsl" /DPASS=%%p >NUL || EXIT /B 1
 FOR %%e IN (Luma TileMode Decide Apply) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_fix_%%e.cso "%SH%\cs_echo_flowfix.hlsl" /E %%e >NUL || EXIT /B 1
 fxc /nologo /O2 /T ps_4_0 /Fo ps_motion_view.cso "%SH%\ps_motion_view.hlsl" >NUL || EXIT /B 1

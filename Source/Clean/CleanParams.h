@@ -113,9 +113,9 @@ inline const DeblockLevel& DeblockLevelFor(int method, int level)
 }
 
 // The filter on the codec's grid: how many times the excess of the grid's steps a pixel may
-// move. The network: how much of its change is taken, 1 being what it was trained to give.
+// move. The network: how damaged it is told the film is, from hardly to ruined.
 constexpr float kDeblockGrid[kLevels] = { 1.0f, 1.5f, 2.2f, 3.0f, 5.0f };
-constexpr float kDeblockNet[kLevels]  = { 0.5f, 0.75f, 1.0f, 1.25f, 1.5f };
+constexpr float kDeblockNet[kLevels]  = { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f };
 
 // Five points along the banding the smoothing leaves against the detail it takes, on 88
 // pictures through x264, x265 and SVT-AV1 (clean_refs.py; CAMBI, libvmaf's banding

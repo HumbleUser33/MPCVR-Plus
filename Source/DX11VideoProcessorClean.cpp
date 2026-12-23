@@ -439,9 +439,19 @@ void CDX11VideoProcessor::CleanRun(const REFERENCE_TIME rt, const bool newPictur
 			const int level = Clean::LevelIndex(m_iDeblockLevel);
 			const float quantStep = bDeband ? 0.0f : step;
 			m_GridDeblock.Measure(m_pDeviceContext, planes, count, Clean::kDeblockGrid[level], newPicture, m_bShowStats);
-			// The filter where the network takes no such picture: chroma other than 4:2:0.
-			if (m_iDeblock != DEBLOCK_Net || !m_NetDeblock.Run(m_pDeviceContext, planes, count, m_GridDeblock.State(),
-					Clean::kDeblockNet[level], quantStep)) {
+			// The filter alone where the network takes no such picture: chroma other than 4:2:0.
+			bool bByNet = m_iDeblock == DEBLOCK_Net && SUCCEEDED(CleanTargets(m_CleanB));
+			if (bByNet) {
+				Clean::PlaneViews between[3];
+				for (int i = 0; i < count; i++) {
+					between[i] = planes[i];
+					between[i].pSrc = m_CleanB[i].tex.pShaderResource;
+					between[i].pDst = m_CleanB[i].pUav;
+				}
+				bByNet = DeblockByNet(m_pDeviceContext, m_GridDeblock, m_NetDeblock, planes, between, count,
+					Clean::kDeblockNet[level], quantStep);
+			}
+			if (!bByNet) {
 				m_GridDeblock.Filter(m_pDeviceContext, planes, count, quantStep);
 			}
 		}
