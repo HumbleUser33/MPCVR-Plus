@@ -3,7 +3,7 @@
 `run_all_report.txt` here is what the whole battery measured on 23 December 2026, on an
 RTX 4060 (driver 621.40) with the Windows desktop in HDR, Windows' hardware-accelerated GPU
 scheduling on and NVIDIA's *Prefer maximum performance* set in the driver's global settings,
-all forty-nine steps green. The filter and the tools are the code of `56e93939`, as the
+all forty-nine steps green. The filter and the tools are the code of `eb36a337`, as the
 report's commit line says, both built by MSVC 14.44. `run_all.cmd` masks
 the working folder and the user's profile in it (`<repo>`, `%USERPROFILE%`). It is the thing a
 merge from upstream is compared against, at step 8 of
@@ -39,7 +39,30 @@ So the baseline is a local artefact of a known-good state, not a universal truth
 merge lands and the numbers are explained, replace this file with the new report — that is
 step 10.
 
-## 23 December 2026: the whole code gone over
+## 23 December 2026, evening: the deblocking network, OccFGv2 and Auto
+
+Against the report of that morning (`56e93939`), 4197 rows compared, 113 moved, 6 gone and 14 new, no
+failure in either; forty-nine steps, on the same machine, driver and saved settings. The code since is
+`56e93939` to `eb36a337`: six HDR buffers again, a stronger deblocking network, OccFGv2 beside EchoFG, the
+lists in the order of the last measures, *Working size*'s Auto.
+
+- The 14 new rows are Auto's, played on the times of the manual's tables, in "the cadence slips' schedule".
+- The 6 gone are of "the HDR curve's tune and the player's Stop", where the player plays again while the tune
+  measures and stops it: after nine places of sixteen this time, fifteen before. Those nine are
+  the same.
+- 113 rows moved:
+  - 53 of "artifact removal on film" and 8 of "artifact removal through the filter", the new network. Played
+    on the MPEG-2 picture it gains 0.39 to 0.43 dB, for 0.02 to 0.06, and leaves the grid at 1.20 to 1.21, for
+    1.41 to 1.46; PP7 is at 1.25 to 1.28;
+  - 6 more of the second, the network switched on under a paused picture: further from the picture before,
+    as it takes out more;
+  - 25 of the Settings page's five steps, the places of RAVU-zoom, EWA Lanczos4 Sharpest and Catmull-Rom,
+    and of FSRCNNX 16 and 8 AR, in their lists;
+  - 12 of the logo step, its logos through x264 alone, as from one run to the next;
+  - 3 of "HDR settings changed while playing", and 6 times: VFG's, the Total of the snapshot step, and the
+    pipeline's upload to done, back from 12.22 ms to 7.88, where it was on 13 December.
+
+## 23 December 2026, morning: the whole code gone over
 
 Against the report it replaces (`bb12afe2`, 13 December), 3941 rows compared, 252 moved, none gone
 and 256 new, no failure in either; forty-nine steps, as before. The machine, its driver and the
