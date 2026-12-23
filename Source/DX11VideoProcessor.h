@@ -353,6 +353,7 @@ private:
 	std::wstring LogoFilm() const;
 	bool CleaningAllowed(UINT width = 0, UINT height = 0) const;
 	bool CleanDeepWanted(const FmtConvParams_t& params, const bool bShaders, const UINT width, const UINT height) const;
+	void UpdateCleanDeep(const FmtConvParams_t& params, const bool bShaders, const UINT width, const UINT height);
 	bool CleanFormatOk(const FmtConvParams_t& params) const;
 	bool CleanPlaneTargetsOk(const DXGI_FORMAT fmt) const;
 	HRESULT UpdateCleanShaders();

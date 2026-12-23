@@ -460,6 +460,8 @@ HRESULT CDX11VideoProcessor::PresentFor(const CPresentSchedule::Plan& plan, cons
 	if (plan.bValid && SUCCEEDED(hr) && SUCCEEDED(m_pDXGISwapChain1->GetLastPresentCount(&presentId))) {
 		m_PresentSchedule.Presented(presentId, plan, (long long)m_tickPresentCall,
 			(double)(tickReturn - m_tickPresentCall) * 1000.0 / GetPreciseTicksPerSecond(), bDone, interval == 0);
+	} else if (!plan.bValid) {
+		m_PresentSchedule.UnjudgePending(); // paused, or drawn again: for no refresh of its own
 	}
 	return hr;
 }

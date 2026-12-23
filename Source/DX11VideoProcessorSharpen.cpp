@@ -161,6 +161,7 @@ ID3D11PixelShader* CDX11VideoProcessor::DitherTailShader(DitherTail tail)
 bool CDX11VideoProcessor::SetDitherTail(bool bSet)
 {
 	ID3D11ShaderResourceView* pView = nullptr;
+	ID3D11Buffer* pCell = nullptr;
 	if (bSet) {
 		FLOAT constants[4] = {};
 		NextDitherOffset(constants[0], constants[1]);
@@ -173,10 +174,11 @@ bool CDX11VideoProcessor::SetDitherTail(bool bSet)
 		memcpy(mr.pData, constants, sizeof(constants));
 		m_pDeviceContext->Unmap(m_pFinalPassConstantBuffer, 0);
 		pView = m_TexDither.pShaderResource;
-		m_pDeviceContext->PSSetConstantBuffers(1, 1, &m_pFinalPassConstantBuffer.p);
+		pCell = m_pFinalPassConstantBuffer;
 		m_bDitherUsed = true;
 	}
 	m_pDeviceContext->PSSetShaderResources(1, 1, &pView);
+	m_pDeviceContext->PSSetConstantBuffers(1, 1, &pCell);
 	return true;
 }
 

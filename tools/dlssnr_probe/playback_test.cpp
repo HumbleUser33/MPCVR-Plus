@@ -1103,6 +1103,7 @@ struct Result {
 	int tuneFailures = 0;           // --hdrtune and its kin: what the curve's tune did, against what it is for
 	bool bTuneOnly = false;         // the run was the tune's alone: nothing else to judge
 	bool bTuneStopped = false;      // --stopat: the graph let go while the tune ran, its thread to be looked for after
+	int changeFailures = 0;         // --clean: a setting changed under a picture that then was not there any more
 	std::string error;
 };
 
@@ -1125,6 +1126,76 @@ static bool GrabDisplayed(IBaseFilter* pRenderer, std::vector<BYTE>& bgra, int& 
 	}
 	LocalFree(data);
 	return ok;
+}
+
+// --clean, on the runs that clean nothing: what a user does to a picture he is looking at. The
+// cleaning switched on and off while paused has to show on the picture held, which nothing sends
+// again, and a step that comes in the middle of a film (the 3D conversion, over a picture with bars)
+// has to find somewhere to draw.
+static int ChangesUnderAPicture(IMediaControl* pMC, IBaseFilter* pRenderer, IVideoRenderer* pVR, Settings_t sets)
+{
+	int failures = 0, w = 0, h = 0;
+	std::vector<BYTE> before, now;
+	const auto Grab = [&](std::vector<BYTE>& picture) {
+		Pump(500);
+		return GrabDisplayed(pRenderer, picture, w, h);
+	};
+	const auto Report = [&](const char* what, const double most) {
+		double sum = 0;
+		size_t n = 0;
+		if (Grab(now) && now.size() == before.size()) {
+			for (size_t i = 0; i + 3 < now.size(); i += 4) {
+				for (int k = 0; k < 3; k++) {
+					sum += std::abs((int)now[i + k] - (int)before[i + k]);
+				}
+				n += 3;
+			}
+		}
+		const double apart = n ? sum / n : 255.0;
+		const bool ok = apart <= most;
+		printf("   %-34s: %6.2f levels from the picture before%s\n", what, apart, ok ? "" : "  FAIL: the picture is lost");
+		failures += ok ? 0 : 1;
+	};
+
+	pMC->Pause();
+	if (!Grab(before)) {
+		printf("   the paused picture cannot be read: FAIL\n");
+		return 1;
+	}
+	sets.bDeband = true;
+	sets.iDebandLevel = 3;
+	pVR->SetSettings(sets);
+	Report("paused, debanding on", 3.0);
+	sets.iDeblock = DEBLOCK_Net;
+	sets.iDeblockLevel = 3;
+	pVR->SetSettings(sets);
+	Report("paused, deblocking on as well", 3.0);
+	sets.iDeblock = DEBLOCK_Off;
+	sets.bDeband = false;
+	pVR->SetSettings(sets);
+	Report("paused, both off again", 0.5);
+	pMC->Run();
+
+	CComQIPtr<IExFilterConfig> pConfig{ pRenderer };
+	CComQIPtr<IBasicVideo> pBasicVideo{ pRenderer };
+	long left = 0, top = 0, width = 0, height = 0;
+	if (pConfig && pBasicVideo && SUCCEEDED(pBasicVideo->GetDestinationPosition(&left, &top, &width, &height))) {
+		// Nothing else after the resize: the conversion is then the first step there is.
+		sets.iSharpen = SHARPEN_Disabled;
+		sets.bUseDither = false;
+		sets.bHdrCurve = false;
+		sets.iTexFormat = TEXFMT_8INT;
+		pVR->SetSettings(sets);
+		pBasicVideo->SetDestinationPosition(left + width / 8, top + height / 8, width - width / 4, height - height / 4);
+		Grab(before);
+		pConfig->Flt_SetInt("stereo3dTransform", 1);
+		Report("3D half over-under to interlaced", 60.0);
+		pConfig->Flt_SetInt("stereo3dTransform", 0);
+		Report("and back", 1.0);
+		pBasicVideo->SetDestinationPosition(left, top, width, height);
+		Pump(300);
+	}
+	return failures;
 }
 
 // The picture --chroma plays: the middle w x h of the file, so the renderer shows
@@ -3084,6 +3155,9 @@ static Result RunConfig(HMODULE hFilter, HWND hwnd, const Config& config, SIZE s
 			}
 		}
 	}
+	if (g_bClean && !config.iDeblock && !config.iDeband) {
+		result.changeFailures = ChangesUnderAPicture(pMC, pRenderer, pVR, sets);
+	}
 	if (!screenBeforeGrab.empty()) {
 		// The pictures above are the back buffer as it is ("displayedImage"); a player's
 		// "save image" asks IBasicVideo::GetCurrentImage instead, which renders the
@@ -4491,6 +4565,7 @@ int wmain(int argc, wchar_t* argv[])
 			failures++;
 			continue;
 		}
+		failures += r.changeFailures;
 		if (r.bSnapshotChanged) {
 			failures++;
 		}

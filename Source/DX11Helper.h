@@ -206,10 +206,6 @@ class CTex2DRing
 
 public:
 	HRESULT CheckCreate(ID3D11Device* _pDevice, const DXGI_FORMAT _format, const UINT _width, const UINT _height, const UINT num) {
-		if (num == 0) {
-			Release();
-			return S_FALSE;
-		}
 		if (pDevice != _pDevice || format != _format || width != _width || height != _height) {
 			Release();
 			pDevice = _pDevice;
@@ -217,12 +213,17 @@ public:
 			width = _width;
 			height = _height;
 		}
+		// What a texture is made of is kept with no step counted too: Process counts them again,
+		// and one can have come since (the 3D conversion, a session that recovers).
 		size = std::min(num, 2u);
 		if (size < 2) {
 			Texs[1].Release();
 		}
+		if (size < 1) {
+			Texs[0].Release();
+		}
 		index = 1;
-		return S_OK;
+		return size ? S_OK : S_FALSE;
 	}
 
 	UINT Size() {
@@ -251,7 +252,9 @@ public:
 	// The texture the next step draws into; without one (no memory) its pTexture is null.
 	Tex2D_t* GetNextTex() {
 		index = (index + 1) & 1;
-		Texs[index].CheckCreate(pDevice, format, width, height, Tex2D_DefaultShaderRTarget);
+		if (pDevice) {
+			Texs[index].CheckCreate(pDevice, format, width, height, Tex2D_DefaultShaderRTarget);
+		}
 		return &Texs[index];
 	}
 };

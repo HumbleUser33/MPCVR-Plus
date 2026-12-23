@@ -82,6 +82,16 @@ bool CDX11VideoProcessor::CleanDeepWanted(const FmtConvParams_t& params, const b
 		&& CleaningAllowed(width, height);
 }
 
+// Asked again where the processor, or its 4:4:4 pass, was meant to take the picture and does not.
+void CDX11VideoProcessor::UpdateCleanDeep(const FmtConvParams_t& params, const bool bShaders, const UINT width, const UINT height)
+{
+	const bool bDeep = CleanDeepWanted(params, bShaders, width, height);
+	if (bDeep != m_bCleanDeep) {
+		m_bCleanDeep = bDeep;
+		UpdateTexParams(params.CDepth);
+	}
+}
+
 // Video in planes: luma in one, chroma in one (Cb and Cr together) or two. Packed
 // formats hold luma and chroma in one texture, and RGB has no codec planes at all.
 bool CDX11VideoProcessor::CleanFormatOk(const FmtConvParams_t& params) const
@@ -182,9 +192,9 @@ void CDX11VideoProcessor::ReleaseClean(const bool bShaders)
 	}
 	m_CleanTargets.clear();
 	m_iCleanResult = 0;
-	// Another film, another grid; and the network's pictures, which are large, go with the planes.
-	m_GridDeblock.Forget();
-	m_bGridRead = false;
+	// The network's pictures, which are large, go with the planes. The grid's place stays known: a
+	// level changed on the same film finds it again at once, on a paused picture too (ReleaseVP
+	// forgets it).
 	if (m_iDeblock != DEBLOCK_Net) {
 		m_NetDeblock.Release();
 	}
@@ -544,13 +554,15 @@ HRESULT CDX11VideoProcessor::CleanToVPInput(ID3D11Texture2D* pInput)
 // and written where the converter reads it, so that a paused redraw shows the change.
 void CDX11VideoProcessor::CleanAgain()
 {
-	if (!m_bCleanActive || !m_TexSrcVideo.pTexture || m_SampleFormat != D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE) {
+	if (!m_TexSrcVideo.pTexture || m_SampleFormat != D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE) {
 		return;
 	}
-	CleanRun(m_rtCleaned, false);
+	if (m_bCleanActive) {
+		CleanRun(m_rtCleaned, false);
+	}
 	if (m_D3D11VP.IsReady()) {
 		if (m_bChromaReplacedVP) {
-			ConvertTo444Pass(m_D3D11VP.GetInputUav());
+			ConvertTo444Pass(m_D3D11VP.GetInputUav()); // off as well: it is the raw picture again
 		} else if (m_bCleanVP) {
 			// The newest texture of the processor's ring, the one it shows now.
 			CleanToVPInput(m_D3D11VP.HoldFrame().pTexture);

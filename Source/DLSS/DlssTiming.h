@@ -333,6 +333,9 @@ public:
 
 	void Reset();   // another swap chain or another display mode
 	void Flush();   // the film goes on from somewhere else
+	// The pictures still on their way are not counted late for never having been seen: what comes
+	// next, or when DXGI is asked, does not tell the two apart.
+	void UnjudgePending();
 	// One of CadenceSlips. Kept across Reset and Flush.
 	void SetCadenceSlips(int mode);
 	// What a made picture takes the GPU now, once the picture after it is drawn: where a 2

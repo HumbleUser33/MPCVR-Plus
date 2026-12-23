@@ -179,6 +179,14 @@ void CPresentSchedule::Flush()
 	m_bFgOnTime = false;
 	m_fgWaits = 0;
 	m_fgSeenFrom = m_lastPresentId + 1;
+	UnjudgePending();
+}
+
+void CPresentSchedule::UnjudgePending()
+{
+	for (int i = 0; i < m_nPending; i++) {
+		m_pending[i].bReplaceable = false;
+	}
 }
 
 void CPresentSchedule::SetFrameGeneration(const int every)

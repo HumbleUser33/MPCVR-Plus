@@ -1290,6 +1290,7 @@ bool CDX11VideoProcessor::ConfigureDlss(const Settings_t& config)
 		m_nDlssNRRecoveries = 0;   // asked for again, by hand
 		m_tickDlssNRRecover = 0;
 		UpdateDlssNR();
+		changeTextures = true;     // its own, and the step it is after the upscaling
 	} else if (changeDlssFeature) {
 		m_DlssNR.ReleaseFeature();
 		changeTextures = true;
@@ -1338,7 +1339,7 @@ bool CDX11VideoProcessor::UpdateDlssNRTextures()
 		// The stabilizer follows the working size, and motion vectors of another
 		// size must not sit in the parameter block when the feature is created.
 		// DlssNRPass makes a new one.
-		if (m_DlssStabilizer.IsCreated() && !m_DlssStabilizer.MatchesSteadying(ww, wh)) {
+		if (m_DlssStabilizer.IsCreated() && !m_DlssStabilizer.MatchesSteadying(ww, wh, !bReduce)) {
 			ReleaseDlssNRTextures(false);
 		}
 

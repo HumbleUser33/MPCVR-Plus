@@ -788,6 +788,8 @@ void CDX11VideoProcessor::ReleaseVP()
 
 	m_TexSrcVideo.Release();
 	ReleaseClean(false);
+	m_GridDeblock.Forget(); // another film, another grid
+	m_bGridRead = false;
 	m_TexConvertOutput.Release();
 	m_TexResize.Release();
 	m_TexsPostScale.Release();
@@ -2504,7 +2506,8 @@ BOOL CDX11VideoProcessor::InitMediaType(const CMediaType* pmt)
 	// out of the decoder's texture and written back into the processor's own, which is
 	// then no longer read in place (DX11VideoProcessorClean.cpp).
 	m_bCleanVP = !disableD3D11VP && !m_bChromaReplacedVP && CleanVPWanted(FmtParams);
-	m_bCleanDeep = CleanDeepWanted(FmtParams, disableD3D11VP, (UINT)biWidth, (UINT)biHeight);
+	m_bCleanDeep = CleanDeepWanted(FmtParams, disableD3D11VP || FmtParams.VP11Format == DXGI_FORMAT_UNKNOWN,
+		(UINT)biWidth, (UINT)biHeight);
 	if (disableD3D11VP) {
 		FmtParams.VP11Format = DXGI_FORMAT_UNKNOWN;
 	}
@@ -2637,6 +2640,7 @@ BOOL CDX11VideoProcessor::InitMediaType(const CMediaType* pmt)
 	if (FAILED(hr) && FmtParams.DX11Format != DXGI_FORMAT_UNKNOWN) {
 		m_bVPUseRTXVideoHDR = false;
 		m_bRtxHdrMeasureActive = false;
+		UpdateCleanDeep(FmtParams, true, origW, origH);
 		hr = InitializeTexVP(FmtParams, origW, origH);
 		if (SUCCEEDED(hr)) {
 			SetShaderConvertColorParams();
@@ -2783,6 +2787,7 @@ HRESULT CDX11VideoProcessor::InitializeD3D11VP(const FmtConvParams_t& params, co
 			m_bChromaPassFailed = true;
 			m_bChromaReplacedVP = false;
 			m_bCleanVP = CleanVPWanted(params);
+			UpdateCleanDeep(params, false, width, height);
 			return InitializeD3D11VP(params, width, height, pmt);
 		}
 	}
@@ -3540,7 +3545,8 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 
 	uint64_t tick1 = GetPreciseTick();
 
-	ID3D11Texture2D* const pDrawTarget = FgDrawTarget(pBackBuffer, field && frameStartTime != INVALID_TIME);
+	// Held: the frame generation lets go of its textures when it cannot take the picture.
+	const CComPtr<ID3D11Texture2D> pDrawTarget = FgDrawTarget(pBackBuffer, field && frameStartTime != INVALID_TIME);
 
 	if (!m_windowRect.IsRectEmpty()) {
 		// fill the BackBuffer with black
@@ -3750,6 +3756,9 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 	long long tickPictureDue = 0;
 	if (bTimed && m_bDlssRenderAhead) {
 		PlanPicture(plan, nFrames, tickPictureDue, field, frameDueTime, tick1);
+	}
+	if (!plan.bValid) {
+		SetFrameLatency(1);   // two are for pictures that take each other's place; these would queue
 	}
 	if (field) {
 		m_bScheduled = plan.bValid;
@@ -4605,6 +4614,7 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 		} else {
 			pTex = pInputTexture; // Hmm
 		}
+		pRT = pTex->pTexture; // the 3D conversion draws the subtitles on what it is given
 
 		// DLAA after the resizing, on the picture where it lies at the size it is shown at.
 		// Always taken when counted: a picture it cannot run on -- a snapshot, a session that
@@ -4726,16 +4736,20 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 			}
 
 			PS_EXTSHADER_CONSTANTS ConstData = {
-				{1.0f / pTex->desc.Width, 1.0f / pTex->desc.Height },
-				{(float)pTex->desc.Width, (float)pTex->desc.Height},
+				{},
+				{},
 				counter++,
 				(float)diff / 1000,
 				0, 0
 			};
-			m_pDeviceContext->UpdateSubresource(m_pPostScaleConstants, 0, nullptr, &ConstData, 0, 0);
 
 			for (UINT idx = 0; idx < m_pPostScaleShaders.size(); idx++) {
 				StepSetting();
+				// The first may read the picture where a step before left it, in a texture of
+				// another size than the ones that follow.
+				ConstData.pxy = { 1.0f / pInputTexture->desc.Width, 1.0f / pInputTexture->desc.Height };
+				ConstData.wh = { (float)pInputTexture->desc.Width, (float)pInputTexture->desc.Height };
+				m_pDeviceContext->UpdateSubresource(m_pPostScaleConstants, 0, nullptr, &ConstData, 0, 0);
 				hr = TextureCopyRect(*pInputTexture, pRT, rRead, rect, m_pPostScaleShaders[idx].shader, m_pPostScaleConstants, 0, false);
 				rRead = rect;
 			}
@@ -5463,7 +5477,11 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 			}
 
 			m_srcVideoTransferFunction = 0;
+			const void* const pChainBefore = m_pDXGISwapChain1.p;
 			InitMediaType(&m_pFilter->m_inputMT);
+			if (changeBuffers && m_pDXGISwapChain1.p == pChainBefore && m_pDXGISwapChain1 && m_flipBuffers) {
+				InitSwapChain(false);   // the frame generation turned on or off in the same change
+			}
 
 			return;
 		}
@@ -5486,10 +5504,15 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 			changeVP = true;
 		}
 	}
-	// And how many bits a cleaned 8-bit film is worked on in is chosen there too.
-	if ((changeClean || changeTextures) && CleanDeepWanted(m_srcParams, !m_D3D11VP.IsReady(), 0, 0) != m_bCleanDeep) {
-		changeVP = true;
+	// How many bits a cleaned 8-bit film is worked on in: what the textures are made of and what
+	// the processor is handed, and no more, so that a paused picture stays and shows the change.
+	const bool changeDeep = (changeClean || changeTextures)
+		&& CleanDeepWanted(m_srcParams, !m_D3D11VP.IsReady(), 0, 0) != m_bCleanDeep;
+	if (changeDeep) {
+		m_bCleanDeep = !m_bCleanDeep;
+		changeTextures = true;
 	}
+	bool bPictureHeld = false;
 
 	if (changeBuffers && m_pDXGISwapChain1 && m_flipBuffers) {
 		InitSwapChain(false);
@@ -5523,9 +5546,14 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 			// input format and size do not change here, so hand the picture back.
 			// Measured in tools/dlssnr_probe/vp_rebuild_test.cpp.
 			const CD3D11VP::HeldFrame heldFrame = m_D3D11VP.HoldFrame();
+			const Tex11Video_t heldPlanes = m_TexSrcVideo;   // read again by the 4:4:4 pass and the cleaning
 			// update m_D3D11OutputFmt
 			EXECUTE_ASSERT(S_OK == InitializeD3D11VP(m_srcParams, m_srcWidth, m_srcHeight, &m_pFilter->m_inputMT));
 			m_D3D11VP.RestoreFrame(heldFrame, m_pDeviceContext, m_SampleFormat);
+			if (heldPlanes.pTexture && memcmp(&heldPlanes.desc, &m_TexSrcVideo.desc, sizeof(heldPlanes.desc)) == 0) {
+				m_TexSrcVideo = heldPlanes;
+			}
+			bPictureHeld = heldFrame.pTexture != nullptr;
 		}
 		UpdateTexures();
 		UpdatePostScaleTexures();
@@ -5578,8 +5606,13 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 
 	// The artifact removal where nothing above rebuilt the processor: the same picture
 	// cleaned again, so that a paused one shows the change.
-	if (changeClean) {
+	if (changeClean || changeDeep) {
 		UpdateClean();
+		if (changeDeep && bPictureHeld && m_bChromaReplacedVP) {
+			// The processor's input went from AYUV to Y410 or back, and nothing in the one
+			// could be handed to the other: the picture is written there from its planes.
+			m_D3D11VP.GetNextInputTexture(m_SampleFormat);
+		}
 		CleanAgain();
 	}
 

@@ -675,7 +675,7 @@ void CDX11VideoProcessor::FgJudge()
 	const double madeMs = m_FrameMaker.MadeMs();
 	// As many as there are refreshes but one, at least. The warming up is timed with the film
 	// playing, which stretches it: far past the interval alone counts until real ones are in.
-	const double needMs = every > 0 && m_dRefreshPeriodMs > 0 && filmMs > 0 ? (filmMs / (m_dRefreshPeriodMs * every) - 1.0) * madeMs + m_FrameMaker.PairMs() : 0.0;
+	const double needMs = every > 0 && m_dRefreshPeriodMs > 0 && filmMs > 0 ? (filmMs / (m_dRefreshPeriodMs * every) - 1.0) * madeMs : 0.0;
 	const bool bTooSlow = m_FrameMaker.TimedCount() > 0 && needMs > filmMs * (m_FrameMaker.TimedCount() >= 9 ? 0.9 : 1.5);
 	const bool bShort = m_fgPlanned >= 240 && m_fgShort * 8 > m_fgPlanned;
 	if (bTooSlow || bShort) {
@@ -814,13 +814,13 @@ bool CDX11VideoProcessor::FgPresentFrames(const int n, CComPtr<ID3D11Texture2D>&
 		if (m_FrameMaker.MakesRife() && cut != 1 && bPair) {
 			m_FrameMaker.RifeFrame();
 		}
-		// RIFE's where it was asked for it: waited for until EchoFG would have no time left in its
-		// place, a millisecond at a time. Not the frame held back, which the render thread would wait
+		// RIFE's where it was asked for it: waited for until EchoFG has just the time left to make it in
+		// its place, a millisecond at a time. Not the frame held back, which the render thread would wait
 		// for before it draws the next picture: EchoFG's at once, and RIFE's in its place if it is done
 		// when the next picture's Render puts it in the back buffer (FgHeldByRife).
 		if (i < (int)std::size(rifeOf) && rifeOf[i] >= 0 && cut != 1 && made < CFrameMaker::kMaxMade) {
 			const bool bHeld = i == n - 1;
-			const long long tickLatest = m_PresentSchedule.ReadyBy(f) - (long long)(madeMs * ticksPerMs);
+			const long long tickLatest = m_PresentSchedule.ReadyBy(f) - (long long)((madeMs + 1.0) * ticksPerMs);
 			for (;;) {
 				const long long tickNow = (long long)GetPreciseTick();
 				if (bHeld || m_FrameMaker.RifeDone(rifeOf[i]) || tickNow >= tickLatest || m_pFilter->m_filterState != State_Running) {
@@ -1088,6 +1088,9 @@ bool CDX11VideoProcessor::CadencePresentMade(const CPresentSchedule::Plan& plan,
 		CadenceVfgShort(!bEchoFG);
 		return false;
 	}
+	// DXGI is next read after the drawn picture's Present, and may then name this one already: that
+	// the one before was never named says nothing.
+	m_PresentSchedule.UnjudgePending();
 
 	CPacingTrace::Picture row = traced;
 	if (bTrace) {
@@ -1299,7 +1302,7 @@ bool CDX11VideoProcessor::FgPresentPicture(const int nFrames, CComPtr<ID3D11Text
 	const long long tickDue, const bool bTrace, const CPacingTrace::Picture& traced)
 {
 	m_bCadenceMadeQueued = false;
-		if (pDrawn == pBackBuffer.p) {
+	if (pDrawn == pBackBuffer.p) {
 		// Nowhere to draw beside the back buffer: a copy of it, which the frames are taken from.
 		D3D11_TEXTURE2D_DESC bb = {};
 		pBackBuffer->GetDesc(&bb);
@@ -1309,8 +1312,8 @@ bool CDX11VideoProcessor::FgPresentPicture(const int nFrames, CComPtr<ID3D11Text
 		m_pDeviceContext->CopyResource(m_TexCadenceKeep.pTexture, pBackBuffer);
 		pDrawn = m_TexCadenceKeep.pTexture;
 	}
+	FgJudge();   // first: RIFE given up drops what it was asked
 	FgAhead(nFrames);
-	FgJudge();
 	if ((m_bFgHeld && !FgPresentHeld(pBackBuffer, bTrace)) || !pBackBuffer
 			|| !FgPresentFrames(nFrames, pBackBuffer, pDrawn, tickDue, bTrace, traced)) {
 		return false;
