@@ -800,6 +800,8 @@ void CDX11VideoProcessor::ReleaseVP()
 	m_HdrTraceReadback.Release();
 	m_RenderAhead.Reset();
 	m_DlssNRTimes.Reset();
+	m_NRWorkingSize = {};      // another film; what the card takes for a pixel stays known
+	m_bNRResize = false;
 	CadenceReset();
 
 	m_TexMpvLuma.Release();
@@ -3676,6 +3678,7 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 	}
 
 	RecoverDlssNR();
+	ResizeDlssNR();
 	m_FrameMaker.Reap();
 	StallForTest();
 
@@ -5614,6 +5617,13 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 			m_D3D11VP.GetNextInputTexture(m_SampleFormat);
 		}
 		CleanAgain();
+	}
+
+	// DLSS 5 NR's working size at Auto stands on what the rest of the chain takes, which has
+	// perhaps changed: timed again.
+	if (m_iDlssNRWorkingScale == DLSSNR_SCALE_AUTO && m_DlssNRPictureSize.cx) {
+		m_bNRResize = m_NRWorkingSize.SetFilm((UINT)m_DlssNRPictureSize.cx, (UINT)m_DlssNRPictureSize.cy, NRFrameMs()) || m_bNRResize;
+		m_NRWorkingSize.Again();
 	}
 
 	UpdateStatsStatic();

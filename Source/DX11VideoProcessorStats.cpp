@@ -274,11 +274,14 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 			m_DlssParams.fLocalStructure, m_DlssParams.fSkinStructure,
 			m_DlssParams.bUseAutoMask ? L" auto" : L"", bAfterUpscale ? L", after upscaling" : L""),
 			m_DlssNRTimes.Mean());
+		const bool bNRAuto = m_iDlssNRWorkingScale == DLSSNR_SCALE_AUTO;
 		if (m_DlssCompose.IsCreated()) {
 			// The reduction and the composition at a working size below the picture's.
-			SubStep(L"working", std::format(L"{} % ({}x{}), reduced and carried back", m_iDlssNRWorkingScale,
+			SubStep(L"working", std::format(L"{}{} % ({}x{}), reduced and carried back", bNRAuto ? L"Auto: " : L"", NRWorkingScale(),
 				m_DlssCompose.WorkWidth(), m_DlssCompose.WorkHeight()),
 				Sum(Ms(CGpuStageTimes::NRReduce), Ms(CGpuStageTimes::NRCompose)));
+		} else if (bNRAuto) {
+			SubStep(L"working", m_bDlssRenderAhead ? L"Auto: 100 %" : L"Auto: 100 % (render ahead is off)", -1);
 		}
 		if (m_iDlssNRStabilizer > 0) {
 			SubStep(L"stabilizer", std::format(L"{}, {}{}", m_iDlssNRStabilizer,

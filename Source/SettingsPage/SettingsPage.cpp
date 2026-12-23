@@ -33,6 +33,7 @@
 #include "../FrameGen/vfg/VfgGenerator.h"
 #include "../FrameGen/rife/RifeGenerator.h"
 #include "../FrameGen/ScreenRate.h"
+#include <span>
 
 #pragma comment(lib, "uxtheme.lib")
 #pragma comment(lib, "comctl32.lib")
@@ -98,25 +99,26 @@ static std::wstring FlowDividerText(int divider)
 	return divider > 1 ? std::format(L"1/{}", divider) : std::wstring(divider ? L"Full" : L"Auto");
 }
 
-static int FlowDividerPos(int divider)
-{
-	for (int pos = 0; pos < (int)std::size(s_FlowNotches); pos++) {
-		if (s_FlowNotches[pos] == divider) {
-			return pos;
-		}
-	}
-	return (int)std::size(s_FlowNotches) - 1;   // Auto
-}
+// DLSS 5 NR's working size, per cent of the picture's, and Auto at the right end as above.
+static constexpr int s_ScaleNotches[] = { 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, DLSSNR_SCALE_AUTO };
+static_assert(s_ScaleNotches[0] == DLSSNR_SCALE_MIN && s_ScaleNotches[1] == DLSSNR_SCALE_MIN + DLSSNR_SCALE_STEP
+	&& s_ScaleNotches[std::size(s_ScaleNotches) - 2] == DLSSNR_SCALE_MAX);
 
-static int FlowDividerAt(int pos)
-{
-	return s_FlowNotches[std::clamp(pos, 0, (int)std::size(s_FlowNotches) - 1)];
-}
-
-// DLSS 5 NR's working size, per cent of the picture's.
 static std::wstring ScaleText(int value)
 {
-	return std::format(L"{}%", value);
+	return value == DLSSNR_SCALE_AUTO ? std::wstring(L"Auto") : std::format(L"{}%", value);
+}
+
+// A value's notch, the last one, Auto, for a value that has none.
+static int NotchPos(const std::span<const int> notches, const int value)
+{
+	const auto at = std::find(notches.begin(), notches.end(), value);
+	return (int)(at == notches.end() ? notches.size() - 1 : at - notches.begin());
+}
+
+static int NotchAt(const std::span<const int> notches, const int pos)
+{
+	return notches[std::clamp(pos, 0, (int)notches.size() - 1)];
 }
 
 // The video delay goes both ways, so it says which.
@@ -240,7 +242,7 @@ struct Slider {
 	int id;
 	int idText;        // where its value is said, 0 for nowhere
 	IntField field;
-	int step;          // 0: the notches of s_FlowNotches
+	int step;          // 0: the slider's own notches (Notches)
 	int lo, hi, tic;
 	int page;          // positions a click beside the thumb moves; 0: that and the arrow keys as they come
 	std::wstring (*say)(int value);
@@ -261,18 +263,23 @@ static constexpr Slider g_sliders[] = {
 	{ IDC_SLIDER5,           IDC_EDIT5,                  INT_FIELD(iDlssNRLocalStructure), 1, DLSSNR_STR_MIN, DLSSNR_STR_MAX, DLSSNR_STR_DEF, 10, StrengthText, false, false },
 	{ IDC_SLIDER6,           IDC_EDIT6,                  INT_FIELD(iDlssNRSkinStructure),  1, DLSSNR_SKIN_MIN, DLSSNR_STR_MAX, DLSSNR_STR_DEF, 10, StrengthText, false, false },
 	{ IDC_SLIDER7,           IDC_EDIT8,                  INT_FIELD(iDlssNRStabilizer),     1, DLSSNR_STAB_MIN, DLSSNR_STAB_MAX, kNoTic, 10, StabilizerText, false, true },
-	{ IDC_SLIDER9,           IDC_EDIT11,                 INT_FIELD(iDlssNRWorkingScale),   DLSSNR_SCALE_STEP, DLSSNR_SCALE_MIN, DLSSNR_SCALE_MAX, kNoTic, 1, ScaleText, false, false },
+	{ IDC_SLIDER9,           IDC_EDIT11,                 INT_FIELD(iDlssNRWorkingScale),   0, s_ScaleNotches[0], DLSSNR_SCALE_AUTO, kNoTic, 1, ScaleText, false, false },
 	{ IDC_SLIDER10,          IDC_EDIT12,                 INT_FIELD(iDlssNRFlowDivider),    0, s_FlowNotches[0], DLSSNR_FLOW_AUTO, kNoTic, 1, FlowDividerText, false, false },
 };
 
+static std::span<const int> Notches(const Slider& s)
+{
+	return s.id == IDC_SLIDER9 ? std::span<const int>(s_ScaleNotches) : std::span<const int>(s_FlowNotches);
+}
+
 static int SliderPos(const Slider& s, int value)
 {
-	return s.step ? value / s.step : FlowDividerPos(value);
+	return s.step ? value / s.step : NotchPos(Notches(s), value);
 }
 
 static int SliderValue(const Slider& s, int pos)
 {
-	return s.step ? pos * s.step : FlowDividerAt(pos);
+	return s.step ? pos * s.step : NotchAt(Notches(s), pos);
 }
 
 static HWND CreateHintWindow(HWND parent, int timePop)
@@ -597,14 +604,16 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"-1.00 to 2.00." },
 	{ IDC_SLIDER9,
 		L"Size at which the network works, as a percentage of the picture. Its cost follows the number "
-		"of pixels: lower is much faster, for 4K video on mid-range cards.\n"
-		"Only the network works smaller: the picture keeps its own resolution." },
+		"of pixels: lower is much faster, for 4K video on mid-range cards. Only the network works "
+		"smaller: the picture keeps its own resolution.\n"
+		"Auto, recommended: the largest size this card has the time for on the film playing, found in "
+		"its first second. Needs render ahead (100% without). The statistics show the size chosen." },
 	{ IDC_BUTTON3,
 		L"Restores the recommended DLSS settings: the network's, the stabilizer's and 'Apply after "
 		"upscaling' (off), with DLSS SR's preset and DLAA box (Scaling tab) and the Picture cleaner's "
-		"preset and order with DLSS 5 NR (Detail tab).\n"
+		"preset and order with DLSS 5 NR (Detail tab), and the working size (Auto).\n"
 		"Kept: whether DLSS 5 NR, DLSS SR and the Picture cleaner are on and where it runs, the "
-		"toggle key, the DLL paths and the working size." },
+		"toggle key and the DLL paths." },
 
 	// HDR
 	{ IDC_CHECK18,
@@ -1729,8 +1738,6 @@ INT_PTR CVRSettingsPPage::OnSectionMessage(HWND hDlg, UINT uMsg, WPARAM wParam, 
 				defaults.bDlaaAfterScaling = m_SetsPP.bDlaaAfterScaling;
 				defaults.iDlaaPlace = m_SetsPP.iDlaaPlace;   // where it runs is not tuning either
 				wcscpy_s(defaults.szDlssSRDllPath, m_SetsPP.szDlssSRDllPath);
-				// Nor is the working size: it is what the card can carry.
-				defaults.iDlssNRWorkingScale = m_SetsPP.iDlssNRWorkingScale;
 				CopyDlssSettings(m_SetsPP, defaults);
 				SetControls();
 				EnableControls();

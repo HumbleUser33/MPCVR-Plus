@@ -169,11 +169,14 @@ constexpr inline auto DLSSNR_FLOW_LAST       = DLSSNR_FLOW_TWO_THIRDS;
 // The size DLSS 5 NR works at, per cent of the picture's each way. The network costs
 // in proportion to the pixels it is given; below 100 it runs on the picture reduced,
 // and the change it made is carried back onto the picture at its own size
-// (CDlssCompose). The step is the slider's.
+// (CDlssCompose). The step is the slider's. Auto: the largest of those a frame of the film
+// leaves the time for, on this card and with this chain, found as the film starts
+// (CNRWorkingSize). A build without it reads 0 as 100.
+constexpr inline auto DLSSNR_SCALE_AUTO = 0;
 constexpr inline auto DLSSNR_SCALE_MIN  = 50;
 constexpr inline auto DLSSNR_SCALE_MAX  = 100;
 constexpr inline auto DLSSNR_SCALE_STEP = 5;
-constexpr inline auto DLSSNR_SCALE_DEF  = 100;
+constexpr inline auto DLSSNR_SCALE_DEF  = DLSSNR_SCALE_AUTO;
 
 // DLSS Super Resolution render preset, stored as the NGX number: 0 lets DLSS
 // choose for the scale, 10 J and 11 K are the first transformer models, 12 L and

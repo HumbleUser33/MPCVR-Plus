@@ -116,6 +116,50 @@ void CDX11VideoProcessor::RecoverDlssNR()
 	UpdateStatsStatic();
 }
 
+static_assert(CNRWorkingSize::kMin == DLSSNR_SCALE_MIN && CNRWorkingSize::kMax == DLSSNR_SCALE_MAX && CNRWorkingSize::kStep == DLSSNR_SCALE_STEP);
+
+double CDX11VideoProcessor::NRFrameMs() const
+{
+	const REFERENCE_TIME rtFrame = m_rtAvgTimePerFrame > 0 ? m_rtAvgTimePerFrame : m_pFilter->m_FrameStats.GetAverageFrameDuration();
+	return m_bDlssRenderAhead ? rtFrame / 10000.0 / (m_bDoubleFrames ? 2 : 1) : 0.0;
+}
+
+// The working size at Auto: what this picture took, from the sample arriving to the GPU being done
+// with it. The pictures made for the frame generation are the GPU's too, in the same frame's time.
+void CDX11VideoProcessor::TimeNRWorkingSize(const double drawMs)
+{
+	if (m_iDlssNRWorkingScale != DLSSNR_SCALE_AUTO || !m_bDlssNRActive || !(m_tracePasses & CPacingTrace::DlssNR)) {
+		return;
+	}
+	const double frameMs = NRFrameMs();
+	double madeMs = 0;
+	if (const int every = FgEvery(); every > 0 && m_dRefreshPeriodMs > 0 && m_FrameMaker.TimedCount()) {
+		madeMs = frameMs / (m_dRefreshPeriodMs * every) * m_FrameMaker.MadeMs();
+	}
+	const bool bFilm = m_NRWorkingSize.SetFilm((UINT)m_DlssNRPictureSize.cx, (UINT)m_DlssNRPictureSize.cy, frameMs);
+	if (bFilm || m_NRWorkingSize.Add(drawMs, m_DlssNR.LastTiming().gpuMs, madeMs)) {
+		m_bNRResize = true;
+	}
+}
+
+// Between two pictures: the network made again at the size Auto has chosen. Nothing else in the
+// chain moves, the pass taking and giving the picture at its own size.
+void CDX11VideoProcessor::ResizeDlssNR()
+{
+	if (!m_bNRResize) {
+		return;
+	}
+	m_bNRResize = false;
+	if (m_iDlssNRWorkingScale != DLSSNR_SCALE_AUTO || !m_bDlssNRActive) {
+		return;
+	}
+	m_DlssNR.ReleaseFeature();
+	m_DlssNRTimes.Reset();
+	UpdateDlssNRTextures();
+	m_bDlssNewPicture = true;
+	UpdateStatsStatic();
+}
+
 // One neural-rendering pass at source resolution. On any failure the caller's
 // input texture is left untouched and the chain runs exactly as before.
 HRESULT CDX11VideoProcessor::DlssNRPass(Tex2D_t* pInputTexture, const CRect& rSrc, Tex2D_t** ppResult)
@@ -1333,7 +1377,10 @@ bool CDX11VideoProcessor::UpdateDlssNRTextures()
 		// The network may work smaller than the picture: it costs in proportion to
 		// the pixels it is given.
 		UINT ww = w, wh = h;
-		CDlssCompose::WorkingSize(w, h, m_iDlssNRWorkingScale, ww, wh);
+		if (m_iDlssNRWorkingScale == DLSSNR_SCALE_AUTO) {
+			m_NRWorkingSize.SetFilm(w, h, NRFrameMs());
+		}
+		CDlssCompose::WorkingSize(w, h, NRWorkingScale(), ww, wh);
 		const bool bReduce = (ww != w || wh != h);
 
 		// The stabilizer follows the working size, and motion vectors of another

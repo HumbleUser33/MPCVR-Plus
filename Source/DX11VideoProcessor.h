@@ -387,6 +387,13 @@ private:
 	// picture of m_DlssNRPictureSize either way; m_TexDlssIn and m_TexDlssOut are the
 	// working size.
 	int  m_iDlssNRWorkingScale = DLSSNR_SCALE_DEF;
+	// At Auto, the size chosen, and that the network is to be made at it before the next picture.
+	CNRWorkingSize m_NRWorkingSize;
+	bool m_bNRResize = false;
+	int  NRWorkingScale() const { return m_iDlssNRWorkingScale != DLSSNR_SCALE_AUTO ? m_iDlssNRWorkingScale : m_NRWorkingSize.Percent(); }
+	double NRFrameMs() const;              // a frame of the film, 0 where the drawing is not timed
+	void TimeNRWorkingSize(double drawMs); // a new picture, the GPU done with it in time to be timed
+	void ResizeDlssNR();
 	CDlssCompose m_DlssCompose;
 	CComPtr<ID3D11RenderTargetView> m_pDlssInTarget;   // where the reduction writes the network's input
 	Tex2D_t m_TexDlssPicture;           // the picture on its own, when it is a part of a larger texture

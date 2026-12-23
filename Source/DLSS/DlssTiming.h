@@ -99,6 +99,60 @@ private:
 	int m_late = 0;
 };
 
+// CNRWorkingSize
+//
+// DLSS 5 NR's working size at Auto (Settings_t::iDlssNRWorkingScale). The network costs in
+// proportion to the pixels it is given, 60.7 ms for a 3840x2160 picture on an RTX 4060, and a
+// picture that takes longer to draw than a frame of the film lasts costs the next one: at the full
+// size half of a 4K film's pictures were left out. The viewer had to find by hand what fits.
+//
+// So the first pictures are timed: the network on its own queue, and the whole from the sample
+// arriving to the GPU being done with it, whose difference is what the rest of the chain takes.
+// The size is the largest, in steps of 5 %, that with the rest and the pictures made for the frame
+// generation stays under kShare of a frame. That is decided once, and once more if what was chosen
+// proves too much; then never again for the film, so that it cannot swing: a change makes the
+// network start over, and some seven pictures go undrawn. What a card takes for a pixel is kept
+// for as long as the process lives, and the size with the film's own: the next film starts at it.
+class CNRWorkingSize
+{
+public:
+	static constexpr int kSkip = 8;          // pictures not timed at first: the GPU finds its clock, and render ahead its lead
+	static constexpr int kPictures = 12;     // then timed, for their medians
+	static constexpr double kShare = 0.85;   // at 0.9, a 4K film lost four pictures in a hundred (README-DLSS5.md, the table by size)
+	static constexpr int kRaise = 10;        // not larger for less than this, which would hardly show
+	static constexpr int kMin = 50, kMax = 100, kStep = 5;   // DLSSNR_SCALE_*
+
+	// The picture the network is for and how long a frame lasts, 0 where the drawing is not timed (no
+	// render ahead): 100 then. Nothing is done when they are the ones it has, nor for a longer frame of
+	// the same picture, a film whose fields come and go. True: Percent changed.
+	bool SetFilm(UINT w, UINT h, double frameMs);
+	// The chain has changed: timed again, from the size it is at.
+	void Again();
+	int Percent() const { return m_percent; }
+	bool Settled() const { return m_round >= kRounds; }
+	// A new picture the GPU was seen done with: its drawing, the network's part of it, and what else
+	// the GPU does in a frame's time. True: Percent changed, and the network is to be made again.
+	bool Add(double drawMs, double networkMs, double madeMs);
+
+	static int Fit(double msPerMPixel, double othersMs, double frameMs, UINT w, UINT h);
+	static void Forget();                    // what the process keeps, for the bench
+
+private:
+	static constexpr int kRounds = 2;
+
+	void Begin();
+	void Keep() const;
+
+	UINT m_w = 0, m_h = 0;
+	double m_frameMs = 0;
+	int m_percent = 100;
+	int m_round = kRounds;
+	int m_skip = 0;
+	int m_count = 0;
+	double m_draw[kPictures] = {};
+	double m_network[kPictures] = {};
+};
+
 // Sleeps to about a millisecond whatever the system timer resolution, through a
 // high-resolution waitable timer (Windows 10 1803 and later), Sleep() otherwise.
 class CPreciseSleep

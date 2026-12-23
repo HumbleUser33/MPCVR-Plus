@@ -202,7 +202,7 @@ static bool g_bLogo = false;           // --logo: the channel's logo found and h
 static int g_smallUpscaling = -1;      // --small N: another method under 5 %
 static int g_videoDelay = 0;           // --delay N: every picture N ms after its time (the Video delay setting)
 static int g_videoDelayTo = INT_MIN;   // --delayto N: and changed to N three seconds in, as the page's slider does
-static int g_nrScale = DLSSNR_SCALE_DEF;   // --nrscale N: DLSS 5 NR at N per cent of the picture's size
+static int g_nrScale = DLSSNR_SCALE_MAX;   // --nrscale N: DLSS 5 NR at N per cent of the picture's size; 0, Auto
 static int g_nrScaleTo = 0;            // --nrscaleto N: and changed to N three seconds in, as Apply does
 static int g_hz = 0;                   // --hz N: put the screen at N Hz for the run, and back after
 static int g_playerHz = 0;             // --playerhz N: ask for N Hz as a player does, the graph built
@@ -2885,7 +2885,7 @@ static Result RunConfig(HMODULE hFilter, HWND hwnd, const Config& config, SIZE s
 			pVR->SetSettings(moved);
 			printf("   %4.1f s  -- DLSS 5 NR working size changed from %d to %d %% --\n", i / 10.0, g_nrScale, g_nrScaleTo);
 		}
-		if ((g_nrScale != DLSSNR_SCALE_DEF || g_nrScaleTo) && i % 10 == 9) {
+		if ((g_nrScale != DLSSNR_SCALE_MAX || g_nrScaleTo) && i % 10 == 9) {
 			const std::wstring working = StepLine(text, L"working");
 			wprintf(L"   %4.1f s  %s%s%s | %s | skipped %s\n", i / 10.0, StepLine(text, L"DLSS 5 NR").c_str(),
 				working.empty() ? L"" : L", at ", working.c_str(), DlssTimes(text).c_str(), StatsLine(text, L"Frames        : ").c_str());

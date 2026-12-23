@@ -289,7 +289,8 @@ the network has the time for at that size.
 
 The network costs in proportion to the pixels it is given, and a 4K film gives it more than an
 RTX 4060 can carry in the time a picture lasts. *Working size*, on the DLSS 5 NR tab, runs it on
-the picture reduced -- 50 to 100 per cent of its size each way, in steps of 5, 100 by default --
+the picture reduced -- 50 to 100 per cent of its size each way, in steps of 5, or Auto, the default
+since December 2026 (below) --
 and carries what it changed back onto the picture at its own size. Game injectors such as
 OptiScaler offer the same trade. The DLL has a parameter whose name promises it,
 `DLSSNR.ScalingRatio`, and it does nothing: set to 0.5, `--tnrscale` measured the same pictures
@@ -376,6 +377,19 @@ and a 3840x1600 one 75 %; a faster card wants less taken off, and the statistics
 the frame it names, says how much room is left. A new working size is taken on Apply, and the network starts
 again at it: seven pictures went undrawn in the bench while it did
 (`playback_test --nrscale 100 --nrscaleto 70`).
+
+**Auto** finds that size (`CNRWorkingSize`, `Source/DLSS/DlssTiming.h`). It leaves the film's first eight
+pictures, on which the GPU finds its clock, then times twelve: the network on its own queue, and the
+whole picture from the sample arriving to the GPU being done with it. The difference is what the rest
+of the chain takes, and the size chosen is the largest that, with that and the pictures the frame
+generation makes, stays under 85 % of a frame -- at 90, the 4K film above would have had 60 %, which lost
+four pictures in a hundred. The network starts over at it, and is timed once more, since the rest takes a
+little longer with a picture to reduce; after that nothing moves for the film, so that the size cannot
+swing. On the times of the two tables it settles at 55 % for the 3840x2160 film and 70 for the
+3840x1600 one, after some forty pictures, and leaves a 1080p film whole (`dlssnr_harness --tcadence`). What the card
+takes for a pixel is kept while the player is open, and the size with the film's own: the next film of
+that size starts at it. A setting applied has it timed again. Without render ahead the drawing is not
+timed, and Auto is 100 %. The statistics say `Auto: 55 % (2112x1188)`.
 
 Optical Flow measures the film's picture once for every step (*Optical Flow, once*), before
 DLSS 5 NR, and the stabilizer and the network take its motion brought to the working picture.
@@ -3928,13 +3942,13 @@ until the Picture cleaner took them to the Detail tab; a line in the box says wh
 | Local tone | 0.30 | Low on purpose: the local terms amplify frame-to-frame variation |
 | Detail | 0.50 | Fine detail added by the network |
 | Skin detail | 0.90 | −1.00 to 2.00. On the skin Auto mask finds; greyed while it is off |
-| Working size | 100 % | 50–100 %, in steps of 5. See *A working size below the picture's*: the network runs on the picture reduced, and its change is carried back onto the picture. Taken on Apply, which starts the network again. Registry `DlssNRWorkingScale` |
+| Working size | Auto | 50–100 %, in steps of 5, and Auto: the largest of them this card has the time for on the film playing, found as it starts; 100 % without render ahead. Until December 2026 the default was 100 %. See *A working size below the picture's*: the network runs on the picture reduced, and its change is carried back onto the picture. Taken on Apply, which starts the network again. Registry `DlssNRWorkingScale`, 0 for Auto, which an older build reads as 100 |
 
 **Default** on this tab resets the tuning: Style, Preset, Auto mask, the four sliders under them,
 the stabilizer, *Apply after upscaling*, on the Scaling tab the DLSS SR preset and DLAA, and on
 the Detail tab the Picture cleaner's preset and *Run it after DLSS 5 NR*. It leaves alone whether
 DLSS 5 NR, DLSS SR and the Picture cleaner are on and where the cleaner runs, the toggle key, both
-DLL paths, the working size, which is what the card can carry, and the Motion vectors lists.
+DLL paths and the Motion vectors lists.
 
 ### HDR
 
@@ -4714,7 +4728,7 @@ playback_test.exe --toggle --gpu --hdr --switch   as a hardware decoder feeds it
 playback_test.exe --toggle --file <mkv> --seek 1740   a real film, split and decoded
 playback_test.exe --file <film> --cadence N   the cadence slips: 0 where they fall, 1 on a cut, 2 else made
 playback_test.exe --file <film> --peakcuts 0|1   the measured peak starts over at a cut or not (pacing_report.py --peak)
-playback_test.exe --nrscale 70 --nrscaleto 100   DLSS 5 NR's working size, and another taken while it plays
+playback_test.exe --nrscale 70 --nrscaleto 100   DLSS 5 NR's working size, and another taken while it plays; 0 is Auto
 playback_test.exe --file <film> --framegen N --fgtarget N   the frame generation (0 off .. 3 EchoFG, 5 RIFE), the screen put at N Hz for it
 playback_test.exe --file <film> --framegen 2 --vfgquality N   NVIDIA VFG's model, 0 low .. 2 high (--hz N: the screen at N Hz for the run)
 playback_test.exe --file <film> --framegen 3 --fgtarget 60 --playerhz N   N Hz asked for as a player does, the graph built: the mode the renderer gave, put back after

@@ -227,6 +227,9 @@ void CDX11VideoProcessor::WaitForScheduledPresent(const CPresentSchedule::Plan& 
 		const double leadMs = (double)(plan.tickDue - plan.tickWanted) / ticksPerMs;
 		m_RenderAhead.AddLatency((double)(tickEnd - m_tickSampleStart) / ticksPerMs, leadMs,
 			m_pFilter->m_FrameStats.GetAverageFrameDuration() / 10000.0);
+		if (tickDone) {
+			TimeNRWorkingSize((double)(tickDone - m_tickSampleStart) / ticksPerMs);
+		}
 	}
 
 	m_rtHeld += (REFERENCE_TIME)((GetPreciseTick() - tickStart) * 10000000.0 / GetPreciseTicksPerSecond());
@@ -284,7 +287,7 @@ void CDX11VideoProcessor::NoteDlssForTrace()
 	if (m_bDlssNR) {
 		note += std::format(L" NR {} ({})", m_bDlssNRActive ? L"on" : L"off", GetDlssStatus());
 		if (m_bDlssNRActive && m_DlssCompose.IsCreated()) {
-			note += std::format(L" at {}% {}x{}", m_iDlssNRWorkingScale, m_DlssCompose.WorkWidth(), m_DlssCompose.WorkHeight());
+			note += std::format(L" at {}{}% {}x{}", m_iDlssNRWorkingScale == DLSSNR_SCALE_AUTO ? L"Auto " : L"", NRWorkingScale(), m_DlssCompose.WorkWidth(), m_DlssCompose.WorkHeight());
 		}
 	}
 	if (m_bDlssSR) {
@@ -364,6 +367,9 @@ void CDX11VideoProcessor::HoldUntilPresentTime(const REFERENCE_TIME frameStartTi
 		const uint64_t tickEnd = tickDone ? tickDone : GetPreciseTick();
 		const REFERENCE_TIME rtFrameDur = m_pFilter->m_FrameStats.GetAverageFrameDuration();
 		m_RenderAhead.AddLatency((tickEnd - m_tickSampleStart) / ticksPerMs, (double)m_uHalfRefreshPeriodMs, rtFrameDur / 10000.0);
+		if (tickDone) {
+			TimeNRWorkingSize((tickDone - m_tickSampleStart) / ticksPerMs);
+		}
 	}
 
 	m_rtHeld += (REFERENCE_TIME)((GetPreciseTick() - tickStart) * 10000000.0 / GetPreciseTicksPerSecond());

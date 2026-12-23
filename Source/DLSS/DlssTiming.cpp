@@ -23,11 +23,143 @@
 #include <cmath>
 #include <cstdio>
 #include <iterator>
+#include <mutex>
 #include "DlssTiming.h"
 
 #ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
 #define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002 // Windows 10 1803; the SDK hides it below that target
 #endif
+
+// CNRWorkingSize
+
+namespace {
+
+// What the process keeps from one film to the next, and from one renderer to another.
+struct NRKnown {
+	std::mutex lock;
+	double msPerMPixel = 0, othersMs = 0;
+	UINT w = 0, h = 0;
+	double frameMs = 0;
+	int percent = 0;
+};
+NRKnown s_nrKnown;
+
+double MedianOf(const double* values, const int count)
+{
+	std::vector<double> sorted(values, values + count);
+	std::sort(sorted.begin(), sorted.end());
+	return sorted[count / 2];
+}
+
+// Two frames' lasting the same: 23.976 and 24 fps are.
+bool SameFrame(const double a, const double b)
+{
+	return std::abs(a - b) <= 0.02 * std::max(a, b);
+}
+
+double MPixels(const UINT w, const UINT h, const int percent)
+{
+	return (double)w * h * percent * percent / 1e10;
+}
+
+} // namespace
+
+int CNRWorkingSize::Fit(const double msPerMPixel, const double othersMs, const double frameMs, const UINT w, const UINT h)
+{
+	const double room = kShare * frameMs - othersMs, whole = msPerMPixel * MPixels(w, h, 100);
+	if (whole <= 0) {
+		return kMax;
+	}
+	const int percent = (int)std::floor(100.0 * std::sqrt(std::max(room, 0.0) / whole) / kStep + 1e-6) * kStep;
+	return std::clamp(percent, kMin, kMax);
+}
+
+void CNRWorkingSize::Forget()
+{
+	const std::lock_guard hold(s_nrKnown.lock);
+	s_nrKnown.msPerMPixel = s_nrKnown.othersMs = s_nrKnown.frameMs = 0;
+	s_nrKnown.w = s_nrKnown.h = 0;
+	s_nrKnown.percent = 0;
+}
+
+void CNRWorkingSize::Begin()
+{
+	m_round = m_frameMs > 0 ? 0 : kRounds;
+	m_skip = kSkip;
+	m_count = 0;
+}
+
+void CNRWorkingSize::Keep() const
+{
+	const std::lock_guard hold(s_nrKnown.lock);
+	s_nrKnown.w = m_w;
+	s_nrKnown.h = m_h;
+	s_nrKnown.frameMs = m_frameMs;
+	s_nrKnown.percent = m_percent;
+}
+
+bool CNRWorkingSize::SetFilm(const UINT w, const UINT h, const double frameMs)
+{
+	if (w == m_w && h == m_h && (frameMs > 0) == (m_frameMs > 0) && (SameFrame(frameMs, m_frameMs) || frameMs > m_frameMs)) {
+		return false;
+	}
+	m_w = w;
+	m_h = h;
+	m_frameMs = frameMs;
+	const int before = m_percent;
+	m_percent = kMax;
+	if (frameMs > 0) {
+		const std::lock_guard hold(s_nrKnown.lock);
+		if (s_nrKnown.percent && s_nrKnown.w == w && s_nrKnown.h == h && SameFrame(s_nrKnown.frameMs, frameMs)) {
+			m_percent = s_nrKnown.percent;
+		} else if (s_nrKnown.msPerMPixel > 0) {
+			m_percent = Fit(s_nrKnown.msPerMPixel, s_nrKnown.othersMs, frameMs, w, h);
+		}
+	}
+	Begin();
+	return m_percent != before;
+}
+
+void CNRWorkingSize::Again()
+{
+	Begin();
+}
+
+bool CNRWorkingSize::Add(const double drawMs, const double networkMs, const double madeMs)
+{
+	if (Settled() || networkMs <= 0 || drawMs <= 0 || !m_w || !m_h) {
+		return false;
+	}
+	if (m_skip > 0) {
+		m_skip--;
+		return false;
+	}
+	m_draw[m_count] = drawMs;
+	m_network[m_count] = networkMs;
+	if (++m_count < kPictures) {
+		return false;
+	}
+	const double network = MedianOf(m_network, kPictures);
+	const double rate = network / MPixels(m_w, m_h, m_percent);
+	const double others = std::max(MedianOf(m_draw, kPictures) - network, 0.0) + std::max(madeMs, 0.0);
+	{
+		const std::lock_guard hold(s_nrKnown.lock);
+		s_nrKnown.msPerMPixel = rate;
+		s_nrKnown.othersMs = others;
+	}
+	// Larger only the first time, and for a size that shows: what was kept, or what the chain was
+	// before it changed, may have been too small. Smaller, either time.
+	const int fit = Fit(rate, others, m_frameMs, m_w, m_h);
+	const bool bChange = fit < m_percent || (m_round == 0 && fit >= m_percent + kRaise);
+	m_round = bChange ? m_round + 1 : kRounds;
+	m_skip = kSkip;
+	m_count = 0;
+	if (bChange) {
+		m_percent = fit;
+	}
+	Keep();
+	return bChange;
+}
 
 // CRollingMs
 

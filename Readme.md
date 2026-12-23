@@ -28,7 +28,8 @@ numbers and how they were taken.
   and the network gets the motion vectors too.
   - An RTX 3050 is too slow, but an RTX 4060 handles 1080p easily (with a DLSS NR DLL
     modded for RTX 40).
-  - *Working size* (50 to 100 %) runs the network on a reduced picture and carries its
+  - *Working size* (50 to 100 %, or Auto, which finds what the card has the time for) runs the
+    network on a reduced picture and carries its
     change back at full size. A 4K HDR film drew 910 of 912 pictures at 55 % on the
     RTX 4060, 440 of 873 at 100 %.
   - *Apply after upscaling* runs it at the screen's size: very heavy in 4K, for an
