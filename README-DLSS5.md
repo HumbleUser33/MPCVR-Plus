@@ -1183,10 +1183,10 @@ reference really covers along its edges, so lower is better and 0 is a kernel th
 | **FSRCNNX 8 AR** | +1.58 dB | +0.15 dB | −0.11 dB | +1.96 dB | +1.98 dB | 0.00005 | 5.9 ms |
 | **FSRCNNX 16** | **+2.18 dB** | +0.23 dB | −0.12 dB | **+2.65 dB** | +1.76 dB | 0.00023 | 18.0 ms |
 | **FSRCNNX 8** | +1.72 dB | +0.03 dB | −0.22 dB | +2.28 dB | +1.01 dB | 0.00020 | 5.9 ms |
+| Lanczos3 | +1.34 dB | +0.04 dB | +0.02 dB | +1.07 dB | +0.01 dB | 0.00000 | 1.2 ms |
 | Catmull-Rom | 0 | 0 | 0 | 0 | 0 | 0.00000 | 0.9 ms |
 | Lanczos2 | +0.04 dB | −0.02 dB | −0.01 dB | +0.05 dB | +0.01 dB | 0.00000 | 0.9 ms |
 | Mitchell-Netravali | −1.98 dB | −0.16 dB | −0.15 dB | −1.50 dB | −0.40 dB | 0.00000 | 0.8 ms |
-| Lanczos3 | −1.23 dB | −0.66 dB | −0.43 dB | −0.42 dB | −0.04 dB | 0.00005 | 1.2 ms |
 | Jinc2m | −3.48 dB | −2.65 dB | −1.75 dB | −1.02 dB | +1.61 dB | 0.00039 | 2.6 ms |
 
 How to read it. **A clean 1080p master** is where FSRCNNX 16 wins and ArtCNN DS loses, because
@@ -1195,6 +1195,9 @@ takes real detail with the noise. **A real film** — grain, and compression on 
 other way round: ArtCNN DS gains a decibel on everyone else, because it is the only one that
 does not amplify what the encoder left behind (it keeps grain at 0.43 of the reference's, the
 others push it to 2.2). **Line art** wants a network, any network, and Catmull-Rom is the floor.
+**Lanczos3** is the best of the classic kernels since December 2026: upstream's shader read the first
+of its six samples twice and never the second, and gave the six the window of Lanczos2, and it
+was then behind Catmull-Rom everywhere, by 1.23 dB on a clean 1080p master.
 **Jinc2m**, the filter's old default, is last on film everywhere and rings four times harder
 than anything else; it earns its place only on drawn lines.
 

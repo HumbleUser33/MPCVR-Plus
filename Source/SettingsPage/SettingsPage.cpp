@@ -981,10 +981,10 @@ void CVRSettingsPPage::FillCombos()
 		Combo_AddData(Item(id), L"FSRCNNX 8 AR",       UPSCALE_FSRCNNX8AR);
 		Combo_AddData(Item(id), L"FSRCNNX 16",         UPSCALE_FSRCNNX16);
 		Combo_AddData(Item(id), L"FSRCNNX 8",          UPSCALE_FSRCNNX8);
+		Combo_AddData(Item(id), L"Lanczos3",           UPSCALE_Lanczos3);
 		Combo_AddData(Item(id), L"Catmull-Rom",        UPSCALE_CatmullRom);
 		Combo_AddData(Item(id), L"Lanczos2",           UPSCALE_Lanczos2);
 		Combo_AddData(Item(id), L"Mitchell-Netravali", UPSCALE_Mitchell);
-		Combo_AddData(Item(id), L"Lanczos3",           UPSCALE_Lanczos3);
 		Combo_AddData(Item(id), L"Jinc2m",             UPSCALE_Jinc2);
 		Combo_AddData(Item(id), L"Nearest-neighbor",   UPSCALE_Nearest);
 	}
