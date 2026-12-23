@@ -60,6 +60,7 @@ struct CadenceResult {
 	unsigned pictures = 0, slipsOnCut = 0, slipsForced = 0, made = 0, repeated = 0, dropped = 0;
 	double worstEarlyMs = 0, worstLateMs = 0;   // shown before / after its own time
 	unsigned gaps[8] = {};                      // refreshes between two drawn pictures
+	unsigned late = 0, stuck = 0;               // what the schedule counts late, and how often it says the flips are held back
 	// Of the pictures of the run's second half, how many the schedule said were in a cadence
 	// the renderer copies pictures out and looks for cuts for (SlipsPlaced).
 	unsigned later = 0, watched = 0;
@@ -71,11 +72,13 @@ struct CadenceResult {
 // that many refreshes more (or fewer) than there were, its times staying right, as Windows
 // was seen to do. late: the refreshes whose time DXGI gives that many ms late, its count
 // right, as a window composed by the desktop had it. shiftAt, shiftMs: from that refresh on,
-// the screen's refreshes themselves that much later.
+// the screen's refreshes themselves that much later. missed: the refreshes the system lets go by
+// without the picture meant for them, which the next one replaces (a sync interval of 0).
 CadenceResult RunSchedule(double frameMs, double periodMs, int mode, const std::set<int>& cuts, int pictures, double clockPpm = 0,
 	double madeMs = 0, const std::map<long long, int>& astray = {}, const std::map<long long, double>& late = {},
-	long long shiftAt = -1, double shiftMs = 0)
+	long long shiftAt = -1, double shiftMs = 0, const std::set<long long>& missed = {})
 {
+	const bool bReplace = !missed.empty();
 	CPresentSchedule s;
 	s.SetCadenceSlips(mode);
 	s.SetMadeMs(madeMs);
@@ -157,10 +160,15 @@ CadenceResult RunSchedule(double frameMs, double periodMs, int mode, const std::
 			}
 		}
 		now = std::max(now, plan.tickCall);
-		s.Presented(++id, plan, now, 0.07, true);
+		s.Presented(++id, plan, now, 0.07, true, bReplace);
 		const long long on = (long long)std::ceil(refreshIndex(now));
+		if (missed.count(on)) {
+			seeUntil(now);
+			continue;   // never on the screen: the one before stays, and the next comes at its own time
+		}
 		shown.push_back({ id, on });
 		seeUntil(now);
+		res.stuck += s.FlipsStuck() ? 1 : 0;
 		res.pictures++;
 		const double offMs = (double)(refreshTime(on) - due) / tpm;
 		if (k > 40) {
@@ -178,6 +186,7 @@ CadenceResult RunSchedule(double frameMs, double periodMs, int mode, const std::
 	res.made = s.MadeShown();
 	res.repeated = s.RepeatedCount();
 	res.dropped = s.DroppedCount();
+	res.late = s.LateCount();
 	return res;
 }
 
@@ -737,6 +746,31 @@ static int RunCadence()
 	ReportSchedule("23.976@23.976 +300 ppm, no cut: a made picture", nm2, nm2.slipsForced == 1 && nm2.made == 1);
 	const CadenceResult nd2 = RunSchedule(f23, f23, CS::CadenceSlipsOnCutOrMade, none, n, -300);
 	ReportSchedule("23.976@23.976 -300 ppm, no cut: a drop stays one", nd2, nd2.dropped == 1 && nd2.made == 0);
+
+	// A refresh the system misses, its picture replaced by the next: one hitch, and every other
+	// picture on the refresh it would have had. The schedule counts it, and still knows the flips held
+	// back once in 1.024 s from misses that come as they please.
+	{
+		const std::set<long long> few = { 400, 1111, 1950 };
+		for (const auto& [name, fr, pe, step] : { std::tuple("23.976@23.976, three refreshes missed", f23, f23, 1), std::tuple("60@60, three refreshes missed", p60, p60, 1),
+				std::tuple("30@60, three refreshes missed", 1000.0 / 30.0, p60, 2) }) {
+			std::set<long long> at;
+			for (const long long r : few) {
+				at.insert(r / step * step);
+			}
+			CadenceResult a = RunSchedule(fr, pe, CS::CadenceSlipsWhereTheyFall, none, 2400, 0, 0, {}, {}, -1, 0, {});
+			CadenceResult b = RunSchedule(fr, pe, CS::CadenceSlipsWhereTheyFall, none, 2400, 0, 0, {}, {}, -1, 0, at);
+			const bool ok = b.gaps[2 * step] - a.gaps[2 * step] == b.late && b.late >= 1 && b.late <= 3 && b.gaps[1] + b.gaps[3] == a.gaps[1] - (step == 1 ? 2 * b.late : 0) + a.gaps[3]
+				&& b.dropped == a.dropped && b.repeated == a.repeated && b.stuck == 0 && std::abs(b.worstLateMs - a.worstLateMs) < 0.01;
+			ReportSchedule(name, b, ok);
+		}
+		std::set<long long> held;
+		for (double at = 600; at < 2300; at += 1024.0 / f23) {
+			held.insert((long long)at);
+		}
+		const CadenceResult h = RunSchedule(f23, f23, CS::CadenceSlipsWhereTheyFall, none, 2400, 0, 0, {}, {}, -1, 0, held);
+		ReportSchedule("23.976@23.976, a flip held back every 1.024 s", h, h.stuck >= 1 && h.late == held.size());
+	}
 
 	// Where the renderer watches for cuts at all, copying every picture out and measuring it:
 	// only where slips come often enough to be seen (kSlipsOften). Every picture of the run's

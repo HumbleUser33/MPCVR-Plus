@@ -457,8 +457,10 @@ public:
 	// showed as a plain one.
 	void MadeLate();
 	// msInside: how long Present took to return. bReady: the GPU had finished the picture
-	// by then.
-	void Presented(unsigned presentId, const Plan& plan, long long tickCalled, double msInside, bool bReady);
+	// by then. bReplaceable: presented so that the next one takes its place if its refresh is
+	// missed (a sync interval of 0), which DXGI then says nothing of: the next is on time, and the
+	// count has gone past this one.
+	void Presented(unsigned presentId, const Plan& plan, long long tickCalled, double msInside, bool bReady, bool bReplaceable = false);
 	// The flips have begun to be held back (kStuckRun): once, and the count starts again.
 	bool FlipsStuck();
 	// The refreshes between two of the held-back flips: the display mode's rate over its
@@ -523,6 +525,7 @@ private:
 		bool bCounted = false;     // presented once the film had settled: late counts if it is
 		bool bReady = false;       // the GPU had finished it when Present was called
 		bool bFrame = false;       // the frame generation's
+		bool bReplaceable = false; // the next takes its place if it misses its refresh
 	};
 	// Room for every frame the frame generation presents between two drawn pictures, a few
 	// pictures' worth, while DXGI catches up with what reached the screen.

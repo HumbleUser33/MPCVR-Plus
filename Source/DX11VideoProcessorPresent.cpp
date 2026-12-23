@@ -143,17 +143,20 @@ void CDX11VideoProcessor::RenewSwapChainIfStuck()
 	UpdateStatsPresent();
 }
 
-// The sync interval of a picture the schedule chose a refresh for: 1, or 0 where
-// MPCVR_PRESENT_INTERVAL=0 is in the environment. The schedule presents one picture a refresh
-// by itself, so that 1 adds one thing only: a picture whose refresh the system missed keeps its
-// place, and the next one waits for it. With 0 the next takes that place, the late one never
-// shown, and one hitch is had where there were two. Never where the swap chain owns the screen,
-// which could tear, nor for the frame generation's, whose frames wait in turn for theirs.
+// The sync interval of a picture the schedule chose a refresh for: 0. The schedule presents one
+// picture a refresh by itself, so that 1 would add one thing only: a picture whose refresh the
+// system missed keeps its place, and the next one waits for it. At a film's own rate that was two
+// hitches, the picture held and another left out two seconds later, with every picture between
+// them a refresh late; with 0 the next takes the place of the one that missed, and that is all
+// there is to see (measured, holding the GPU up on purpose: MPCVR_GPU_STALL). It tears nowhere:
+// that takes a flag the swap chain is not made with. Not where the swap chain owns the screen, nor
+// for the frame generation's, whose frames wait in turn for theirs. MPCVR_PRESENT_INTERVAL=1 in
+// the environment gives it back.
 UINT CDX11VideoProcessor::PresentInterval(const CPresentSchedule::Plan& plan) const
 {
 	static const bool s_bReplace = [] {
 		wchar_t value[8] = {};
-		return GetEnvironmentVariableW(L"MPCVR_PRESENT_INTERVAL", value, (DWORD)std::size(value)) == 1 && value[0] == L'0';
+		return !(GetEnvironmentVariableW(L"MPCVR_PRESENT_INTERVAL", value, (DWORD)std::size(value)) == 1 && value[0] == L'1');
 	}();
 	return (s_bReplace && plan.bValid && !plan.bFrame && !m_bExclusiveScreen) ? 0u : 1u;
 }
@@ -456,7 +459,7 @@ HRESULT CDX11VideoProcessor::PresentFor(const CPresentSchedule::Plan& plan, cons
 	UINT presentId = 0;
 	if (plan.bValid && SUCCEEDED(hr) && SUCCEEDED(m_pDXGISwapChain1->GetLastPresentCount(&presentId))) {
 		m_PresentSchedule.Presented(presentId, plan, (long long)m_tickPresentCall,
-			(double)(tickReturn - m_tickPresentCall) * 1000.0 / GetPreciseTicksPerSecond(), bDone);
+			(double)(tickReturn - m_tickPresentCall) * 1000.0 / GetPreciseTicksPerSecond(), bDone, interval == 0);
 	}
 	return hr;
 }

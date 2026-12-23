@@ -582,6 +582,16 @@ int CPresentSchedule::Seen(unsigned lastPresent, const DXGI_FRAME_STATISTICS& st
 				m_late += m_pending[k].bFrame && m_pending[k].bCounted ? 1 : 0;
 			}
 		}
+		// A picture the one after it took the place of: it was never seen on its refresh, where
+		// each is looked for once a picture and more. It missed it, and is the late one.
+		for (int k = 0; k < i; k++) {
+			if (m_pending[k].bReplaceable && m_pending[k].bCounted) {
+				m_late++;
+				if (m_pending[k].bReady) {
+					LateReady(m_pending[k].refresh);
+				}
+			}
+		}
 		m_nPending -= i + 1;
 		std::copy(m_pending + i + 1, m_pending + i + 1 + m_nPending, m_pending);
 
@@ -940,7 +950,7 @@ void CPresentSchedule::MadeLate()
 	}
 }
 
-void CPresentSchedule::Presented(unsigned presentId, const Plan& plan, long long tickCalled, double msInside, bool bReady)
+void CPresentSchedule::Presented(unsigned presentId, const Plan& plan, long long tickCalled, double msInside, bool bReady, bool bReplaceable)
 {
 	const bool bSettled = m_sinceFlush >= kSettling;
 	if (plan.bFrame) {
@@ -1035,6 +1045,7 @@ void CPresentSchedule::Presented(unsigned presentId, const Plan& plan, long long
 	pending.bCounted = bSettled && !plan.bBetween;
 	pending.bReady = bReady;
 	pending.bFrame = plan.bFrame;
+	pending.bReplaceable = bReplaceable;
 	m_lastPresentId = presentId;
 }
 
