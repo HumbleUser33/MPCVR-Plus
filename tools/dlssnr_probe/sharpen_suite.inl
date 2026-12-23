@@ -112,13 +112,14 @@ static bool CompileSharpen(ID3D11Device* dev, const SharpenMethod& m, bool rgb,
 
 // The block ps_sharpen.hlsl reads: the resize shaders' own six floats, so the
 // renderer could drive this pass with TextureResizeShader's buffer as it stands,
-// plus the two the sharpener needs.
+// plus what the sharpener needs.
 struct SharpenConstants {
 	float wh[2];
 	float dxdy[2];
 	float scale[2];
 	float strength;
 	float param2;
+	float bounds[4];   // the picture's first and last texels: the whole texture here
 };
 
 static bool MakeSharpenBuffer(ID3D11Device* dev, CComPtr<ID3D11Buffer>& cb)
@@ -134,7 +135,8 @@ static bool MakeSharpenBuffer(ID3D11Device* dev, CComPtr<ID3D11Buffer>& cb)
 static void SetSharpenConstants(ID3D11DeviceContext* ctx, ID3D11Buffer* cb, int W, int H, float strength, float param2)
 {
 	const SharpenConstants c = {
-		{ (float)W, (float)H }, { 1.0f / W, 1.0f / H }, { 1.0f, 1.0f }, strength, param2
+		{ (float)W, (float)H }, { 1.0f / W, 1.0f / H }, { 1.0f, 1.0f }, strength, param2,
+		{ 0.5f / W, 0.5f / H, (W - 0.5f) / W, (H - 0.5f) / H }
 	};
 	D3D11_MAPPED_SUBRESOURCE mr = {};
 	if (SUCCEEDED(ctx->Map(cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &mr))) {

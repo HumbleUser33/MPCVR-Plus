@@ -58,6 +58,8 @@ cbuffer PS_SHARPEN : register(b0)
     float2 scale;    // 1, 1 here: this pass does not resize
     float  strength; // how much of the method's answer is kept, 0 = none
     float  param2;   // PASS 2 and 4: how far the clamp may pull back
+    float4 bounds;   // the picture's first and last texels, their centres: round it may lie
+                     // black bars, or what an earlier picture left there
 #ifdef QUANTIZATION
     float2 ditherCoordScale; // what ps_final_pass.hlsl is given
     float2 ditherOffset;     // the same
@@ -77,7 +79,7 @@ static const float3 kLuma = float3(0.2126, 0.7152, 0.0722);
 //   a b c
 //   d e f
 //   g h i
-#define TAP(dx, dy) tex.SampleLevel(samp, uv + float2(dx, dy) * dxdy, 0).rgb
+#define TAP(dx, dy) tex.SampleLevel(samp, clamp(uv + float2(dx, dy) * dxdy, bounds.xy, bounds.zw), 0).rgb
 
 float3 Sharpen(float2 uv, float3 e);
 

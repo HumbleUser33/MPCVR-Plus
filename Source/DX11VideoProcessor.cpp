@@ -1179,7 +1179,7 @@ bool CDX11VideoProcessor::UpdateSharpenShader()
 
 	if (!m_pSharpenConstants) {
 		const D3D11_BUFFER_DESC desc = {
-			.ByteWidth = sizeof(FLOAT) * 12,   // the dither's scale after the method's own
+			.ByteWidth = sizeof(FLOAT) * 16,   // the dither's scale after the method's own
 			.Usage = D3D11_USAGE_DYNAMIC,
 			.BindFlags = D3D11_BIND_CONSTANT_BUFFER,
 			.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE,
@@ -5127,15 +5127,16 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 			// Taking the dither on, it reads the dither where FinalPass would: the scale
 			// FinalPass is given, for the picture it reads, at the same coordinates.
 			const bool bDither = SharpenTakesDither();
-			FLOAT constants[12] = {
-				(float)pTex->desc.Width, (float)pTex->desc.Height,
-				1.0f / pTex->desc.Width, 1.0f / pTex->desc.Height,
+			const float w = (float)pTex->desc.Width, h = (float)pTex->desc.Height;
+			FLOAT constants[16] = {
+				w, h, 1.0f / w, 1.0f / h,
 				1.0f, 1.0f,
 				m_fSharpenTestStrength > 0 ? m_fSharpenTestStrength : s_SharpenStrength[method][level - 1], s_SharpenClamp,
-				(float)pTex->desc.Width / dither_size, (float)pTex->desc.Height / dither_size, 0, 0
+				(rRead.left + 0.5f) / w, (rRead.top + 0.5f) / h, (rRead.right - 0.5f) / w, (rRead.bottom - 0.5f) / h,
+				w / dither_size, h / dither_size, 0, 0
 			};
 			if (bDither) {
-				NextDitherOffset(constants[10], constants[11]);
+				NextDitherOffset(constants[14], constants[15]);
 			}
 			D3D11_MAPPED_SUBRESOURCE mr = {};
 			if (SUCCEEDED(m_pDeviceContext->Map(m_pSharpenConstants, 0, D3D11_MAP_WRITE_DISCARD, 0, &mr))) {
