@@ -36,11 +36,11 @@ HRESULT CompileShader(const std::string& srcCode, const D3D_SHADER_MACRO* pDefin
 
 	static HMODULE s_hD3dcompilerDll = LoadLibraryW(L"d3dcompiler_47.dll");
 	static pD3DCompile s_fnD3DCompile = nullptr;
-	static pD3DCreateBlob s_fnD3DCreateBlob = nullptr;
+	static decltype(&D3DCreateBlob) s_fnD3DCreateBlob = nullptr;
 
 	if (s_hD3dcompilerDll && !s_fnD3DCompile) {
 		s_fnD3DCompile = (pD3DCompile)GetProcAddress(s_hD3dcompilerDll, "D3DCompile");
-		s_fnD3DCreateBlob = (pD3DCreateBlob)GetProcAddress(s_hD3dcompilerDll, "D3DCreateBlob");
+		s_fnD3DCreateBlob = (decltype(&D3DCreateBlob))GetProcAddress(s_hD3dcompilerDll, "D3DCreateBlob");
 	}
 
 	if (!s_fnD3DCompile) {
