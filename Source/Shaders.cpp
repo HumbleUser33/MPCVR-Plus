@@ -21,6 +21,8 @@
 #include "stdafx.h"
 #include <D3Dcompiler.h>
 #include <cmath>
+#include <deque>
+#include <mutex>
 #include <numbers>
 #include "Helper.h"
 #include "resource.h"
@@ -34,13 +36,35 @@ HRESULT CompileShader(const std::string& srcCode, const D3D_SHADER_MACRO* pDefin
 
 	static HMODULE s_hD3dcompilerDll = LoadLibraryW(L"d3dcompiler_47.dll");
 	static pD3DCompile s_fnD3DCompile = nullptr;
+	static pD3DCreateBlob s_fnD3DCreateBlob = nullptr;
 
 	if (s_hD3dcompilerDll && !s_fnD3DCompile) {
 		s_fnD3DCompile = (pD3DCompile)GetProcAddress(s_hD3dcompilerDll, "D3DCompile");
+		s_fnD3DCreateBlob = (pD3DCreateBlob)GetProcAddress(s_hD3dcompilerDll, "D3DCreateBlob");
 	}
 
 	if (!s_fnD3DCompile) {
 		return E_FAIL;
+	}
+
+	// The last ones compiled, by their text. A preset recalled, most settings and every new media
+	// type ask for the same conversion again, under the renderer's lock, and the compiler takes
+	// tens of milliseconds over it. The bytes and not the blobs, which belong to the compiler's DLL.
+	struct Compiled { std::string target, source; std::vector<BYTE> code; };
+	static constexpr size_t kMostKept = 16;
+	static std::mutex s_lock;
+	static std::deque<Compiled> s_kept;
+	if (!pDefines && s_fnD3DCreateBlob) {
+		const std::lock_guard<std::mutex> lock(s_lock);
+		for (const Compiled& c : s_kept) {
+			if (c.source == srcCode && c.target == pTarget) {
+				const HRESULT hr = s_fnD3DCreateBlob(c.code.size(), ppShaderBlob);
+				if (SUCCEEDED(hr)) {
+					memcpy((*ppShaderBlob)->GetBufferPointer(), c.code.data(), c.code.size());
+				}
+				return hr;
+			}
+		}
 	}
 
 	ID3DBlob* pErrorBlob = nullptr;
@@ -58,6 +82,13 @@ HRESULT CompileShader(const std::string& srcCode, const D3D_SHADER_MACRO* pDefin
 		} else {
 			DLog(L"Unexpected compiler error");
 		}
+	} else if (!pDefines && *ppShaderBlob) {
+		const BYTE* const code = (const BYTE*)(*ppShaderBlob)->GetBufferPointer();
+		const std::lock_guard<std::mutex> lock(s_lock);
+		if (s_kept.size() >= kMostKept) {
+			s_kept.pop_front();
+		}
+		s_kept.push_back({ pTarget, srcCode, std::vector<BYTE>(code, code + (*ppShaderBlob)->GetBufferSize()) });
 	}
 
 	SAFE_RELEASE(pErrorBlob);
