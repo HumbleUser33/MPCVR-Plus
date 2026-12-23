@@ -455,7 +455,7 @@ bool CPresentSchedule::Ready(long long tickNow) const
 	return m_bClock && m_period > 0 && tickNow - m_anchorTick < (long long)(2000.0 * TicksPerMs());
 }
 
-int CPresentSchedule::Seen(unsigned lastPresent, const DXGI_FRAME_STATISTICS& stats, double nominalPeriodMs)
+int CPresentSchedule::Seen(unsigned lastPresent, const DXGI_FRAME_STATISTICS& stats, double nominalPeriodMs, long long tickNow)
 {
 	if (!stats.SyncQPCTime.QuadPart || nominalPeriodMs <= 0) {
 		return 0;
@@ -578,6 +578,14 @@ int CPresentSchedule::Seen(unsigned lastPresent, const DXGI_FRAME_STATISTICS& st
 
 	// Which Present reached the screen, and on which refresh: not from a count in doubt.
 	const long long shownOn = m_anchorIndex + (int)(stats.PresentRefreshCount - stats.SyncRefreshCount);
+	// A picture whose refresh has come while DXGI still names the one before it has missed it. By the
+	// time it is asked, and not by the refresh it names: nothing new on the screen, it says nothing
+	// new, its count of the refreshes included.
+	const long long tickAsked = tickNow ? tickNow - (long long)(kSeenAfterMs * TicksPerMs()) : RefreshTime(m_anchorIndex);
+	for (int i = 0; i < m_nPending && bShownSure; i++) {
+		Pending& p = m_pending[i];
+		p.bMissed |= (int)(p.id - stats.PresentCount) > 0 && tickAsked >= RefreshTime(p.refresh);
+	}
 	for (int i = 0; i < m_nPending && bShownSure; i++) {
 		if (m_pending[i].id != stats.PresentCount) {
 			continue;
@@ -590,10 +598,11 @@ int CPresentSchedule::Seen(unsigned lastPresent, const DXGI_FRAME_STATISTICS& st
 				m_late += m_pending[k].bFrame && m_pending[k].bCounted ? 1 : 0;
 			}
 		}
-		// A picture the one after it took the place of: it was never seen on its refresh, where
-		// each is looked for once a picture and more. It missed it, and is the late one.
+		// A picture the one after it took the place of, and the late one. Never having been named is
+		// not enough: DXGI is asked twice a picture, some 34 ms apart at 24 fps, and one held for two
+		// refreshes of 60 Hz can come and go in between.
 		for (int k = 0; k < i; k++) {
-			if (m_pending[k].bReplaceable && m_pending[k].bCounted) {
+			if (m_pending[k].bReplaceable && m_pending[k].bMissed && m_pending[k].bCounted) {
 				m_late++;
 				if (m_pending[k].bReady) {
 					LateReady(m_pending[k].refresh);

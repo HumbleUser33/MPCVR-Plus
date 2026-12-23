@@ -216,6 +216,9 @@ public:
 	// seven times it happened and nowhere else, at three groups in a run as at five.
 	// Another fractional rate, 29.97 or 59.94 Hz, would beat with its own whole number: not
 	// measured. A mode of a whole number of hertz has no beat, and the rule is off.
+	// How long after its refresh a picture is given for DXGI to name it: it always had 5.6 ms after,
+	// the soonest it is asked (13 000 readings at 60 Hz in a window, 5 000 in MPC-HC's fullscreen).
+	static constexpr double kSeenAfterMs = 4.0;
 	static constexpr int kStuckGroup = 3;        // refreshes
 	static constexpr int kStuckRun = 4;
 	static constexpr double kStuckTolerance = 0.10;
@@ -346,7 +349,8 @@ public:
 	// display mode's, until the refreshes themselves have said better. Returns how many
 	// refreshes DXGI's count was found off its own times by and gone by the times instead
 	// (negative: refreshes it did not count); 0 almost always.
-	int Seen(unsigned lastPresent, const DXGI_FRAME_STATISTICS& stats, double nominalPeriodMs);
+	// tickNow: when DXGI was asked; 0, at the refresh it names.
+	int Seen(unsigned lastPresent, const DXGI_FRAME_STATISTICS& stats, double nominalPeriodMs, long long tickNow = 0);
 	// How many times DXGI gave off its refreshes' grid so far, its count gone by instead.
 	unsigned TimesOffGrid() const { return m_timesOffGrid; }
 	bool Ready(long long tickNow) const;
@@ -529,6 +533,7 @@ private:
 		bool bReady = false;       // the GPU had finished it when Present was called
 		bool bFrame = false;       // the frame generation's
 		bool bReplaceable = false; // the next takes its place if it misses its refresh
+		bool bMissed = false;      // DXGI still named the one before when its refresh had come
 	};
 	// Room for every frame the frame generation presents between two drawn pictures, a few
 	// pictures' worth, while DXGI catches up with what reached the screen.
