@@ -764,7 +764,7 @@ private:
 	void CadenceJudgeVfg();
 	void CadenceShort(bool bVfg);
 	void CadenceVfgDown(const std::wstring& why);
-	void EchoDown(const std::wstring& why);
+	bool EchoDown(const std::wstring& why);
 	unsigned m_cadenceShort = 0;               // hiccups in a row there was no time for
 	bool m_bCadenceRetimeEcho = false;         // a hiccup refused on EchoFG's time: timed again
 	// MPCVR_CADENCE_DUMP: the first made pictures kept with the two they were made between

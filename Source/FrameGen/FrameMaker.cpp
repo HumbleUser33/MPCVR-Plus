@@ -71,12 +71,7 @@ void CFrameMaker::SetGenerator(const Generator generator, const unsigned vfgMode
 {
 	const unsigned mode = std::min(vfgMode, (unsigned)CVfgGenerator::High);
 	if (!m_bJudged) {
-		m_bJudged = true;   // asked for again: EchoFG has its own passes back
-		m_echoTimes.Clear();
-		m_pairTimes.Clear();
-		if (m_bReady) {
-			EnsureSynth();
-		}
+		SetJudged(true);   // asked for again: EchoFG has its own passes back
 	}
 	if (generator == m_wanted && mode == m_vfgAsked && mode == m_vfgMode) {
 		return;
@@ -221,10 +216,27 @@ bool CFrameMaker::StepDownEcho()
 	if (!m_bJudged || !m_bReady) {
 		return false;
 	}
-	m_bJudged = false;
-	m_echoTimes.Clear();   // what it takes now is timed again
+	SetJudged(false);
+	return true;
+}
+
+// What EchoFG takes is timed again, and the pair's motion measured again: its cells are not the
+// same with its own passes and without, nor the vectors measured for them.
+void CFrameMaker::SetJudged(const bool bJudged)
+{
+	m_bJudged = bJudged;
+	TimeEchoAgain();
+	m_measuredPair = 0;
+	m_mergedPair = 0;
+	if (m_bReady && !EnsureSynth()) {
+		m_bReady = false;   // made again at the next Prepare, or given up there
+	}
+}
+
+void CFrameMaker::TimeEchoAgain()
+{
+	m_echoTimes.Clear();
 	m_pairTimes.Clear();
-	return EnsureSynth();
 }
 
 std::wstring CFrameMaker::VfgStatus() const
@@ -499,7 +511,10 @@ bool CFrameMaker::Take(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, ID3
 		StopVfg();
 		StopRife(false);
 		m_bRifeFailed = false;
-		m_bJudged = true;
+		if (!m_bJudged) {
+			m_bJudged = true;   // its own passes tried again at this size: what they take is not known
+			TimeEchoAgain();
+		}
 		m_rect = rect;
 		m_format = bb.Format;
 		Reset();
@@ -597,6 +612,16 @@ bool CFrameMaker::EnsureSynth()
 	m_bMotionSet = false;
 	m_Synth.SetJudged(m_bJudged);
 	m_Synth.SetAnalysisScale(Width() > 2560 || (m_source != Source::EchoStorm && m_PairFlow.HasFlow()) ? 4 : 2);
+	if (m_Synth.Ensure(m_pDevice, Width(), Height())) {
+		return true;
+	}
+	if (!m_bJudged) {
+		return false;
+	}
+	// Its own passes want shaders and textures of their own: without them EchoStorm's picture, and not none.
+	DLog(L"CFrameMaker::EnsureSynth() : without EchoFG's own passes: {}", m_Synth.Status());
+	m_bJudged = false;
+	m_Synth.SetJudged(false);
 	return m_Synth.Ensure(m_pDevice, Width(), Height());
 }
 
@@ -656,7 +681,7 @@ bool CFrameMaker::MeasurePair(ID3D11DeviceContext* pContext, const UINT encoding
 					// And the raw ones the other way, the same measurement's, to check against.
 					CMotionStage::Output back = o;
 					back.kind = CMotionStage::Kind::RawBack;
-					ID3D11ShaderResourceView* pBack = m_pairFlow.bidirectional && m_PairFlow.Vectors(pContext, 2, back)
+					ID3D11ShaderResourceView* pBack = m_PairFlow.GetFlow().Bidirectional() && m_PairFlow.Vectors(pContext, 2, back)
 						? m_PairFlow.VectorsView(2) : nullptr;
 					m_Aegis.RunMerged(pContext, Last(), Before(), m_PairFlow.VectorsView(0), m_PairFlow.VectorsView(1), pBack,
 						encoding, kWhiteNits, m_bEdgeAegisHalf && Width() > 2560);

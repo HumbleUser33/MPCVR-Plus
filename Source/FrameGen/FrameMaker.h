@@ -113,6 +113,8 @@ public:
 	// takes half the time and less: where the GPU has no time for them, until the pictures' size
 	// changes (Take). False where it is so already.
 	bool StepDownEcho();
+	// What EchoFG takes forgotten: a picture is made and timed again before one is wanted.
+	void TimeEchoAgain();
 	unsigned VfgMode() const { return m_vfgMode; }
 	// EchoFG makes the pictures because VFG's low model had no time either.
 	bool SteppedOffVfg() const { return m_bSteppedOffVfg; }
@@ -246,6 +248,7 @@ public:
 private:
 	bool EnsurePairMotion(ID3D11DeviceContext* pContext);
 	bool EnsureSynth();
+	void SetJudged(bool bJudged);
 	bool MeasurePair(ID3D11DeviceContext* pContext, UINT encoding);
 	// The motion the pair's pictures stand on, measured or made one here where it has to be, and
 	// EchoFG's name for the pair with it (pairKey).

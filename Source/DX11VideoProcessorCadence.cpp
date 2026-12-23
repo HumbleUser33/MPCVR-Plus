@@ -246,7 +246,7 @@ bool CDX11VideoProcessor::CadenceMake(const float t, const int index, const bool
 			pRaw = m_MotionStage.VectorsView(kMotionMadeRaw);
 		}
 		raw.kind = CMotionStage::Kind::RawBack;
-		if (pMotion && m_MotionStage.Settings().bidirectional && m_MotionStage.Vectors(m_pDeviceContext, kMotionMadeBack, raw)) {
+		if (pMotion && m_MotionStage.GetFlow().Bidirectional() && m_MotionStage.Vectors(m_pDeviceContext, kMotionMadeBack, raw)) {
 			pBack = m_MotionStage.VectorsView(kMotionMadeBack);
 		}
 	}
@@ -287,6 +287,8 @@ void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 		m_MotionStage.ReleaseSlot(kMotionMade);
 		m_MotionStage.ReleaseSlot(kMotionMadeRaw);
 		m_MotionStage.ReleaseSlot(kMotionMadeBack);
+		m_fgWarm = m_fgPlanned = m_fgShort = 0;   // what came short at the size before says nothing of this one
+		m_cadenceShort = 0;
 	}
 	// Whether it opens a shot: the shared motion stage said so already when it measured this
 	// picture for DLSS (MeasureMotion), with the global motion; otherwise the same test is
@@ -661,6 +663,7 @@ void CDX11VideoProcessor::FgJudge()
 				m_FrameMaker.GiveUpRife(std::format(L"too slow here: {} of {} in time, {} frames short, {:.1f} ms a picture", inTime, n, shortNow, ms));
 				m_fgRifeFree = 0;
 				m_fgHeldRife = -1;
+				m_fgWarm = m_fgPlanned = m_fgShort = 0;   // RIFE's, and no fault of EchoFG's
 				if (m_PacingTrace.Enabled()) {
 					m_PacingTrace.Note(L"frame generation: RIFE left for EchoFG, " + m_FrameMaker.RifeStatus());
 				}
@@ -673,7 +676,9 @@ void CDX11VideoProcessor::FgJudge()
 		// needs, and says little of what it would do faster.
 		if (m_fgPlanned >= 240) {
 			if (m_fgShort * 8 > m_fgPlanned && !m_FrameMaker.MakesRife()) {
-				EchoDown(std::format(L"frame generation: {} of {} pictures with no time", m_fgShort, m_fgPlanned));
+				if (!EchoDown(std::format(L"frame generation: {} of {} pictures with no time", m_fgShort, m_fgPlanned))) {
+					m_FrameMaker.TimeEchoAgain();   // one time out of the ordinary would keep it from ever making another
+				}
 				m_fgWarm = 0;
 			}
 			m_fgPlanned = m_fgShort = 0;
@@ -818,7 +823,7 @@ bool CDX11VideoProcessor::FgPresentFrames(const int n, CComPtr<ID3D11Texture2D>&
 		}
 		// What comes short is counted once the generator has settled: its first pictures, while
 		// its model loads and the film finds its pace, are not what it costs.
-		const bool bCounted = m_fgWarm >= kFgWarm && !m_FrameMaker.VfgLoading();
+		const bool bCounted = m_fgWarm >= kFgWarm && !m_FrameMaker.VfgLoading() && !m_FrameMaker.RifeLoading();
 		m_fgWarm += m_fgWarm < kFgWarm ? 1 : 0;
 		m_fgPlanned += bCounted ? 1 : 0;
 		if (m_FrameMaker.MakesRife() && cut != 1 && bPair) {
@@ -934,13 +939,18 @@ void CDX11VideoProcessor::CadenceShort(const bool bVfg)
 	}
 }
 
-void CDX11VideoProcessor::EchoDown(const std::wstring& why)
+// False where EchoFG makes its pictures without them already.
+bool CDX11VideoProcessor::EchoDown(const std::wstring& why)
 {
 	m_cadenceShort = 0;
 	const double ms = m_FrameMaker.EchoMs();
-	if (m_FrameMaker.StepDownEcho() && m_PacingTrace.Enabled()) {
+	if (!m_FrameMaker.StepDownEcho()) {
+		return false;
+	}
+	if (m_PacingTrace.Enabled()) {
 		m_PacingTrace.Note(std::format(L"{}, EchoFG taking {:.1f} ms each: without its own passes from here", why, ms));
 	}
+	return true;
 }
 
 // VFG's model one step cheaper for the hiccups (CFrameMaker::StepDown), why said in the trace. It
