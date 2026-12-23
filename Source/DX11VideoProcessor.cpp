@@ -2079,17 +2079,17 @@ HRESULT CDX11VideoProcessor::InitSwapChain(bool bWindowChanged)
 	// of 517 left out and 44 repeated, against 2 and none. A shader prescaler pays it
 	// too without waiting for anything: FSRCNNX 16 was ready in 39.2 ms and counted late
 	// on every picture, in 17.7 with the third buffer. With nothing heavy in the chain
-	// the two play the same. HDR output had upstream's six, 100 MB more at 2160p, and plays the same
-	// with three: 4K at 23.976 and at 60 Hz, alone and with DLSS 5 NR before the upscaling, the GPU
-	// held up on purpose among them. The frame generation takes seven: some of them wait, one at
-	// 60 Hz and four at 120 (CPresentSchedule::FrameQueue).
+	// the two play the same. HDR output keeps upstream's six: three measured the same at 23.976 and
+	// at 60 Hz, on one card and for minutes, and the 100 MB more at 2160p are the margin for the
+	// rest. The frame generation takes seven: some of them wait, one at 60 Hz and four at 120
+	// (CPresentSchedule::FrameQueue).
 	// MPCVR_SWAPCHAIN_BUFFERS=n in the environment forces the count, to measure it again.
 	static const UINT s_buffersAsked = [] {
 		wchar_t value[16] = {};
 		const DWORD length = GetEnvironmentVariableW(L"MPCVR_SWAPCHAIN_BUFFERS", value, (DWORD)std::size(value));
 		return (length && length < std::size(value)) ? (UINT)std::clamp(_wtoi(value), 0, 16) : 0u;
 	}();
-	const UINT flipBuffers = s_buffersAsked >= 2 ? s_buffersAsked : (m_iFrameGen != FRAMEGEN_Off ? 7u : 3u);
+	const UINT flipBuffers = s_buffersAsked >= 2 ? s_buffersAsked : (m_iFrameGen != FRAMEGEN_Off ? 7u : bHdrOutput ? 6u : 3u);
 	m_flipBuffers = bFlipModel ? flipBuffers : 0;
 
 	HRESULT hr = S_OK;
