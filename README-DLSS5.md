@@ -10,7 +10,7 @@ stutter. The rest waits until you turn it on.
 |---|---|
 | **Scaling** | seven upscalers chosen by measurement — ArtCNN C4F16 DS, Anime4K CNN x2 M AR, FSRCNNX 8/16, RAVU-zoom and the anti-ringing versions — and Spline36 among the downscalers, both lists ordered best first |
 | **Chroma** | six more methods, libplacebo's EWA Lanczos Sharp the default, and a 4:4:4 pre-pass that hands the hardware video processor a full picture: its own chroma comes out 5.6 to 7.0 dB under the shaders' on 10-bit film |
-| **Detail** | deblocking (PP7, or SPP for a powerful GPU) and debanding on the decoded planes, and sharpening after the resize (Adaptive-Sharpen, Unsharp + Clamp, AMD CAS), each with five calibrated levels; DLSS's DLAA as a picture cleaner; a dither whose pattern moves; a TV channel's logo found and hidden |
+| **Detail** | deblocking (on the codec's own grid, by a network of our own, PP7 or SPP) and debanding on the decoded planes, and sharpening after the resize (Adaptive-Sharpen, Unsharp + Clamp, AMD CAS), each with five calibrated levels; DLSS's DLAA as a picture cleaner; a dither whose pattern moves; a TV channel's logo found and hidden |
 | **DLSS 5 NR** | NVIDIA neural reconstruction (NGX feature 18) with a temporal stabilizer made for video, on the picture reduced where the card cannot carry it whole |
 | **DLSS SR** | DLSS Super Resolution 4.5 for enlarging, and DLAA at native size or after downscaling (experimental) |
 | **HDR** | Veyra's curve on the light of every picture sent in HDR, with its presets and a tune to the film playing; the measured peak started over at a scene cut; RTX Video HDR on films smaller than the driver takes |
@@ -1682,8 +1682,9 @@ without a loop filter -- MPEG-2 (DVDs, standard-definition TV), MPEG-4 part 2 (X
 show their 8 x 8 blocks and ring along contours. The codecs that smooth their own blocks --
 H.264, HEVC, AV1 -- flatten slow gradients into steps instead: bands across a sky, a wall, a
 fade. madVR has an *artifact removal* for both, with an algorithm of its own that is not
-public; this one is made of two that are, written again for Direct3D and measured against
-FFmpeg's own implementations of them.
+public. Here there are four deblockings and a debanding: two of FFmpeg's and libplacebo's,
+written again for Direct3D and measured against the originals, and since December 2026 two of
+our own that keep the picture sharp.
 
 **Both work on the decoded planes, before anything converts or resizes the picture.** That
 is where the codec made the damage: luma in 8 x 8 blocks at its own size, chroma in 8 x 8
@@ -1704,9 +1705,64 @@ chroma in one texture, and an interlaced picture is two fields woven, so those t
 untouched, and the statistics say why. **With RTX Video Super Resolution chosen, both step
 aside**: it cleans the picture itself, in its own network, and it is not cleaned twice.
 
+### Deblocking: on the codec's grid, or by a network
+
+PP7 and SPP, below, take whatever lies under a threshold for damage, everywhere in the picture.
+Film grain and fine texture lie there too: at their weakest level they still take a tenth of the
+finest detail from a picture nothing had damaged, and that is what was seen as blur. The two
+methods at the head of the list work the other way round.
+
+- **On the codec's grid (sharp)** measures the picture before it touches it. A block codec's steps
+  are taller on the lines of an 8 x 8 grid than beside them; a compute pass compares the eight
+  places such a grid can lie at, both ways, on every picture, and says whether there is one, where,
+  and by how much its steps stand out. No grid -- a Blu-ray, a film H.264 or HEVC has already
+  smoothed -- and **every sample is written as it was read, to the bit**. Where there is one, HEVC's
+  own deblocking filter runs on its lines and nowhere else, two pixels each side, moving none by
+  more than the excess measured, and not at all where the steps beside the line are as tall. The
+  measure stays on the GPU, so the strength is each picture's own and nothing is waited for.
+- **Neural network (sharp)** is one of our own: 19 112 weights, five layers, trained on films put
+  through the codecs that damage them (MPEG-2, MPEG-4, DivX 3, WMV, H.264, HEVC, AV1, VP9, at
+  quantizers from transparent to ruined; `tools/dlssnr_probe/deblock_net` holds the trainer and what
+  makes its clips). It works on cells of 2 x 2 pixels with their Cb and Cr, so that luma and chroma
+  repair each other, and it is told where the codec's grid runs. It also repairs the codecs that
+  smooth their own blocks, whose damage lies on no grid. 4:2:0 films; the grid filter takes the
+  others.
+
+Measured on clips of films none of which is within 45 seconds of what the network learnt on, four
+of them from films it never saw, through FFmpeg's encoders with their P and B pictures: MPEG-2 and
+MPEG-4 at quantizers 3, 6 and 12, x264, x265 and SVT-AV1 from good to starved, fifteen encodings
+(`clips.py judge`, then `dlssnr_harness --tclean --files`). *kept* is the share of an undamaged
+picture's finest detail that is still there, *fine* the energy of the finest detail over the true
+picture's -- an encoder has already taken some -- and *block* the steps on the grid over the others,
+against the true picture's 1.00. The time is one picture's three planes on an RTX 4060:
+
+| | undamaged | | MPEG-2 q6 | | | | all fifteen | | | | 1080p | 2160p |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| level | psnr | kept | Y | Cb, Cr | fine | block | Y | Cb, Cr | fine | block | ms | ms |
+| untouched | — | 1.00 | 40.58 | 46.00 | 1.02 | 1.46 | 39.40 | 45.64 | 0.76 | 1.23 | — | — |
+| **On the codec's grid**, 3 | to the bit | 1.00 | 40.89 | 46.28 | 0.89 | 1.12 | 39.51 | 45.75 | 0.71 | 1.07 | **0.32** | **0.95** |
+| **Neural network**, 1 | 78.9 | 1.00 | 40.88 | 46.78 | 0.96 | 1.27 | 39.54 | 46.11 | 0.73 | 1.12 | 2.9 | 10.4 |
+| **Neural network**, 3 | 72.9 | 1.00 | 41.00 | 47.05 | 0.94 | 1.11 | 39.57 | 46.25 | 0.72 | 1.03 | 2.9 | 10.4 |
+| Neural network, 5 | 69.3 | 1.00 | 40.91 | 46.70 | 0.94 | 1.02 | 39.48 | 46.04 | 0.73 | 0.98 | 2.9 | 10.4 |
+| PP7, 1 | 52.8 | 0.91 | 40.92 | 46.48 | 0.90 | 1.23 | 39.57 | 45.94 | 0.69 | 1.11 | 0.29 | 1.1 |
+| PP7, 3 | 46.9 | 0.82 | 41.07 | 46.33 | 0.76 | 1.09 | 39.31 | 45.59 | 0.61 | 1.05 | 0.29 | 1.1 |
+| SPP, 1 | 51.2 | 0.86 | 41.28 | 46.68 | 0.79 | 1.14 | 39.72 | 45.99 | 0.62 | 1.07 | 0.90 | 3.5 |
+| SPP, 3 | 47.2 | 0.78 | 41.47 | 46.52 | 0.66 | 1.03 | 39.54 | 45.70 | 0.53 | 1.02 | 0.90 | 3.5 |
+
+The network at its default leaves the fewest blocks of all, brings the colour 0.61 dB nearer the
+true picture where PP7 brings it 0.29, and leaves an undamaged picture at 73 dB, where PP7 at its
+weakest leaves it at 53. It costs ten times the grid filter's time: a standard-definition film
+takes it a fraction of a millisecond, and a 2160p one a quarter of the time a picture lasts at 24
+per second, which is what the grid filter is for.
+
+The network's levels say how much of its correction is applied: half at 1, all of it at 3, and half
+as much again at 5, for a source worse than it looks. The grid filter's are how far past the
+measured excess a pixel may move.
+
 ### Deblocking: PP7 or SPP
 
-Two methods are offered, both of FFmpeg's, from MPlayer:
+Two more methods are offered, both of FFmpeg's, from MPlayer. They take more of the blocks out,
+and more of the picture with them:
 
 - **PP7** (`pp7`), the light one: for each pixel, the 7 x 7 window around it is transformed,
   the coefficients under the quantizer the codec is assumed to have used are dropped, and only
@@ -1758,7 +1814,7 @@ The methods are FFmpeg's; what differs here is that they compute in floating poi
 over 8 grids here is ahead of FFmpeg's over 64 by 0.24 to 0.55 dB. On the codecs
 with a loop filter there is little left to take out: 0.15 to 0.25 dB.
 
-### The five deblocking levels
+### The five levels of PP7 and SPP
 
 Each level is the strength that does best on one rung of a ladder of damage: MPEG-2 intra
 blocks at quantiser_scale_code 2, 4, 8, 12 and 16 (`--tclean --ladder`), for each method on
@@ -1820,10 +1876,16 @@ picture to the next by half as much again (1.38 to 2.02 thousandths of the range
 
 One picture's three planes in 4:2:0 on the RTX 4060 (`dlssnr_harness --tclean`): the
 deblocking 0.28 ms at 1080p and 1.10 ms at 2160p with PP7, 0.88 and 3.44 with SPP, whatever
-the level; the debanding 0.10, 0.13, 0.18, 0.19 and 0.31 ms over its five levels at 1080p
+the level (the two sharp ones are in the table above); the debanding 0.10, 0.13, 0.18, 0.19 and
+0.31 ms over its five levels at 1080p
 (0.39 to 1.33 at 2160p). PP7 and the debanding at their default levels, 0.46 and 1.80 ms; both
 at level 5, 0.59 and 2.43. SPP and the debanding, 1.06 and 4.15 ms; at level 5, 1.20 and 4.79.
-The statistics give the figure for the film playing, on the *Artifacts* step.
+The statistics give the figure for the film playing, on the *Artifacts* step, and what the measure
+of the codec's grid found: how far its steps stand out, or that there is none.
+
+An 8-bit film that is cleaned is worked on in ten bits from there on, where the *Texture format* is
+automatic, and dithered once at the end: until December 2026 it was rounded to eight again as it
+left the planes, and the steps the debanding had smoothed came back a level high.
 
 ### With DLSS 5 NR and with RTX Video Super Resolution
 
