@@ -89,6 +89,7 @@ SET fxc_ps4=%fxcexe% /nologo /O2 /T ps_4_0
 %fxc_ps4% /Fo "%workdir%\ps_resizer_lanczos2_y.cso"      "d3d11\ps_interpolation_lanczos2.hlsl" /DAXIS=1
 %fxc_ps4% /Fo "%workdir%\ps_resizer_lanczos3_x.cso"      "d3d11\ps_interpolation_lanczos3.hlsl" /DAXIS=0
 %fxc_ps4% /Fo "%workdir%\ps_resizer_lanczos3_y.cso"      "d3d11\ps_interpolation_lanczos3.hlsl" /DAXIS=1
+%fxc_ps4% /Fo "%workdir%\ps_resizer_jinc2.cso"           "d3d11\ps_jinc2.hlsl"
 
 %fxc_ps4% /Fo "%workdir%\ps_downscaler_box_x.cso"        "d3d11\ps_convolution.hlsl" /DFILTER=0 /DAXIS=0
 %fxc_ps4% /Fo "%workdir%\ps_downscaler_box_y.cso"        "d3d11\ps_convolution.hlsl" /DFILTER=0 /DAXIS=1

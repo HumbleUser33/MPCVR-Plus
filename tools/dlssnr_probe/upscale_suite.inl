@@ -781,7 +781,7 @@ bool CUpscalePasses::Init(ID3D11Device* dev, std::string& error)
 	}
 
 	CComPtr<ID3D11PixelShader> jinc;
-	if (LoadCso(dev, L"..\\..\\_bin\\shaders\\ps_resize_onepass_jinc2.cso", jinc)) {
+	if (LoadCso(dev, L"..\\..\\_bin\\shaders\\ps_resizer_jinc2.cso", jinc)) {
 		m_methods.push_back({ "Jinc2m", (int)m_ps.size(), true });
 		m_ps.push_back(jinc);
 	}

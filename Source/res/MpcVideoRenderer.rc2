@@ -104,7 +104,7 @@ IDF_PS_11_INTERP_LANCZOS2_X     FILE                    "..\\_bin\\shaders\\ps_r
 IDF_PS_11_INTERP_LANCZOS2_Y     FILE                    "..\\_bin\\shaders\\ps_resizer_lanczos2_y.cso"
 IDF_PS_11_INTERP_LANCZOS3_X     FILE                    "..\\_bin\\shaders\\ps_resizer_lanczos3_x.cso"
 IDF_PS_11_INTERP_LANCZOS3_Y     FILE                    "..\\_bin\\shaders\\ps_resizer_lanczos3_y.cso"
-IDF_PS_11_INTERP_JINC2          FILE                    "..\\_bin\\shaders\\ps_resize_onepass_jinc2.cso"
+IDF_PS_11_INTERP_JINC2          FILE                    "..\\_bin\\shaders\\ps_resizer_jinc2.cso"
 IDF_PS_11_CONVOL_BOX_X          FILE                    "..\\_bin\\shaders\\ps_downscaler_box_x.cso"
 IDF_PS_11_CONVOL_BOX_Y          FILE                    "..\\_bin\\shaders\\ps_downscaler_box_y.cso"
 IDF_PS_11_CONVOL_BILINEAR_X     FILE                    "..\\_bin\\shaders\\ps_downscaler_bilinear_x.cso"
