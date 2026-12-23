@@ -388,7 +388,10 @@ generation makes, stays under 85 % of a frame, one step of 5 % smaller at least.
 and the film is watched again. After some ten seconds, or four changes, nothing moves until the film, the
 picture or a setting does, so that the size cannot swing. Played on the times of the two tables
 (`dlssnr_harness --tcadence`), it settles at 55 % for the 3840x2160 film in two changes and at 70 for the 3840x1600
-one in one, some 30 to 40 pictures lost on the way, and leaves a 1080p film whole. What the card takes for a pixel
+one in one, some 30 to 40 pictures lost on the way, and leaves a 1080p film whole. In MPC-HC, on another
+3840x2160 film whose chain takes less, it took 75 % in 1.4 s at 60 Hz and at 24 (70 % on an HDR one at 23.976): 12 to 15
+pictures went without the network on the way and none in the twenty seconds after, where 100 % held by hand
+lost 92 of 379. What the card takes for a pixel
 is kept while the player is open, and the size with the film's own: the next film of that size starts at it.
 Without render ahead Auto is 100 %. The statistics say `Auto: 55 % (2112x1188)`, and the pacing trace notes each
 change.
