@@ -75,6 +75,9 @@
     <ClCompile Include="DX11VideoProcessorClean.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="Clean\Deblock.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="DX11LogoHider.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -255,6 +258,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Clean\CleanParams.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Clean\Deblock.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="GpuDone.h">

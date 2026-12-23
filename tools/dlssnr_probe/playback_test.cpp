@@ -4309,6 +4309,10 @@ int wmain(int argc, wchar_t* argv[])
 		{ "processor, Super Resolution, deblock 3",     false, false, true, -1, -1,                true,  false, false, false, -1, -1, SUPERRES_1080p, -1, 3, 0 },
 		{ "shaders, deblock SPP 3",                     false, false, true, -1, CHROMA_CatmullRom, false, false, false, false, -1, -1, -1, -1, 3, 0, DEBLOCK_SPP },
 		{ "processor, deblock SPP 3",                   false, false, true, -1, -1,                true,  false, false, false, -1, -1, -1, -1, 3, 0, DEBLOCK_SPP },
+		{ "shaders, deblock on the grid 3",             false, false, true, -1, CHROMA_CatmullRom, false, false, false, false, -1, -1, -1, -1, 3, 0, DEBLOCK_Grid },
+		{ "processor, deblock on the grid 3",           false, false, true, -1, -1,                true,  false, false, false, -1, -1, -1, -1, 3, 0, DEBLOCK_Grid },
+		{ "shaders, deblock network 3",                 false, false, true, -1, CHROMA_CatmullRom, false, false, false, false, -1, -1, -1, -1, 3, 0, DEBLOCK_Net },
+		{ "processor, deblock network 3",               false, false, true, -1, -1,                true,  false, false, false, -1, -1, -1, -1, 3, 0, DEBLOCK_Net },
 	};
 	// --afternr: DLSS 5 NR at the source's size, and each of the ways the picture it
 	// leaves can be enlarged. A run where the shaders enlarge, which they have always
@@ -4966,14 +4970,16 @@ int wmain(int argc, wchar_t* argv[])
 
 	// --clean: each path gains with the cleaning, and alike, since the same planes reach
 	// all three; and Super Resolution chosen leaves the picture as it was without it.
-	// SPP, the heavier of the two deblockings, on the shaders' path and the processor's:
-	// it gains there too, and leaves fewer blocks than PP7 at the same level.
+	// The other deblockings, on the shaders' path and the processor's: they gain there too, and
+	// SPP and the network leave fewer blocks than PP7 at the same level.
 	if (g_bClean && only < 0) {
 		const struct { int off, on; const wchar_t* where; } pairs[] = {
 			{ 1, 2, L"on the planes" }, { 4, 5, L"back into the processor's planes" }, { 6, 7, L"on the planes" },
 		};
-		const struct { int off, on, pp7; const wchar_t* where; } sppPairs[] = {
-			{ 1, 10, 2, L"SPP 3, on the planes" }, { 4, 11, 5, L"SPP 3, back into the processor's planes" },
+		const struct { int off, on, pp7; const wchar_t* where; bool bFewer; } otherPairs[] = {
+			{ 1, 10, 2, L"SPP 3, on the planes", true }, { 4, 11, 5, L"SPP 3, back into the processor's planes", true },
+			{ 1, 12, 2, L"on the grid 3, on the planes", false }, { 4, 13, 5, L"on the grid 3, back into the processor's planes", false },
+			{ 1, 14, 2, L"network 3, on the planes", true }, { 4, 15, 5, L"network 3, back into the processor's planes", true },
 		};
 		printf("the artifact removal, path by path\n");
 		double lo = 1e9, hi = -1e9;
@@ -5016,7 +5022,7 @@ int wmain(int argc, wchar_t* argv[])
 			}
 		}
 		lo = 1e9, hi = -1e9;
-		for (const auto& p : sppPairs) {
+		for (const auto& p : otherPairs) {
 			if (!cleanScores.count(p.off) || !cleanScores.count(p.on) || !cleanScores.count(p.pp7)) {
 				printf("   FAIL: runs %d, %d and %d did not all measure\n", p.off, p.on, p.pp7);
 				failures++;
@@ -5028,23 +5034,24 @@ int wmain(int argc, wchar_t* argv[])
 			printf("   %-40s psnr %+.2f dB, block %.3f -> %.3f (PP7 %+.2f dB, %.3f)\n", configs[p.on].name,
 				b.psnr - a.psnr, a.block, b.block, c.psnr - a.psnr, c.block);
 			if (b.block > 0.85 * a.block || b.psnr <= a.psnr) {
-				printf("   FAIL: SPP did not take the blocks out on this path\n");
+				printf("   FAIL: it did not take the blocks out on this path\n");
 				failures++;
 			}
-			if (b.block >= c.block) {
-				printf("   FAIL: SPP left as many blocks as PP7\n");
+			if (p.bFewer && b.block >= c.block) {
+				printf("   FAIL: it left as many blocks as PP7\n");
 				failures++;
 			}
 			if (cleanLines[p.on].find(p.where) == std::wstring::npos) {
 				wprintf(L"   FAIL: the statistics do not say %s\n", p.where);
 				failures++;
 			}
-			lo = std::min(lo, b.block);
-			hi = std::max(hi, b.block);
-		}
-		if (hi > 1.1 * lo) {
-			printf("   FAIL: SPP does not leave the same blocks on both paths (%.3f to %.3f)\n", lo, hi);
-			failures++;
+			// Two paths a method, one after the other.
+			if ((&p - otherPairs) % 2 == 0) {
+				lo = hi = b.block;
+			} else if (std::max(hi, b.block) > 1.1 * std::min(lo, b.block)) {
+				printf("   FAIL: it does not leave the same blocks on both paths (%.3f and %.3f)\n", lo, b.block);
+				failures++;
+			}
 		}
 		printf("\n");
 	}

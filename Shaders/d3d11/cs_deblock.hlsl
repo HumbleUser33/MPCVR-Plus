@@ -64,16 +64,7 @@ cbuffer CleanConstants : register(b0)
 
 #define TILE 16
 
-static const uint kDither[64] = {
-	 0, 48, 12, 60,  3, 51, 15, 63,
-	32, 16, 44, 28, 35, 19, 47, 31,
-	 8, 56,  4, 52, 11, 59,  7, 55,
-	40, 24, 36, 20, 43, 27, 39, 23,
-	 2, 50, 14, 62,  1, 49, 13, 61,
-	34, 18, 46, 30, 33, 17, 45, 29,
-	10, 58,  6, 54,  9, 57,  5, 53,
-	42, 26, 38, 22, 41, 25, 37, 21,
-};
+#include "clean_store.hlsli"
 
 // FFmpeg's mirror: -1 is 0, n is n - 1.
 int Mirror(int i, int n)
@@ -81,15 +72,6 @@ int Mirror(int i, int n)
 	i = (i < 0) ? -1 - i : i;
 	i = (i >= n) ? 2 * n - 1 - i : i;
 	return clamp(i, 0, n - 1);
-}
-
-VEC Store(VEC v, uint2 p)
-{
-	if (quantStep > 0) {
-		const float d = (kDither[(p.y & 7) * 8 + (p.x & 7)] + 0.5) / 64.0;
-		v = floor(v / quantStep + d) * quantStep;
-	}
-	return saturate(v);
 }
 
 // A coefficient after the threshold.

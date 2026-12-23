@@ -82,6 +82,7 @@
     <ClCompile Include="Upscale\MpvShader.cpp" />
     <ClCompile Include="DX11VideoProcessor.cpp" />
     <ClCompile Include="DX11VideoProcessorClean.cpp" />
+    <ClCompile Include="Clean\Deblock.cpp" />
     <ClCompile Include="DX11LogoHider.cpp" />
     <ClCompile Include="Logo\LogoAnalysis.cpp" />
     <ClCompile Include="Logo\LogoLibrary.cpp" />
@@ -180,6 +181,7 @@
     <ClInclude Include="PropPage.h" />
     <ClInclude Include="SettingsPage\SettingsPage.h" />
     <ClInclude Include="Clean\CleanParams.h" />
+    <ClInclude Include="Clean\Deblock.h" />
     <ClInclude Include="GpuDone.h" />
     <ClInclude Include="DX11LogoHider.h" />
     <ClInclude Include="Logo\LogoAnalysis.h" />

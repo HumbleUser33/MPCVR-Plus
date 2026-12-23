@@ -918,8 +918,10 @@ void CVRSettingsPPage::FillCombos()
 	FillTuneKeyCombos();
 
 	Combo_AddData(Item(IDC_DEBLOCK), L"Off",                     DEBLOCK_Off);
-	Combo_AddData(Item(IDC_DEBLOCK), L"PP7 (light)",             DEBLOCK_PP7);
-	Combo_AddData(Item(IDC_DEBLOCK), L"SPP (for a powerful GPU)", DEBLOCK_SPP);
+	Combo_AddData(Item(IDC_DEBLOCK), L"On the codec's grid (sharp)", DEBLOCK_Grid);
+	Combo_AddData(Item(IDC_DEBLOCK), L"Neural network (sharp)",  DEBLOCK_Net);
+	Combo_AddData(Item(IDC_DEBLOCK), L"PP7 (soft)",              DEBLOCK_PP7);
+	Combo_AddData(Item(IDC_DEBLOCK), L"SPP (soft)",              DEBLOCK_SPP);
 
 	Combo_AddData(Item(IDC_COMBO11), L"Default",   DLSSNR_STYLE_Default);
 	Combo_AddData(Item(IDC_COMBO11), L"Natural",   DLSSNR_STYLE_Natural);

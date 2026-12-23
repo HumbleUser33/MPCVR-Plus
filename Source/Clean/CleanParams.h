@@ -64,6 +64,7 @@ struct DebandLevel {
 };
 
 constexpr int kLevels = 5;
+inline int LevelIndex(int level) { return (level < 1 ? 1 : level > kLevels ? kLevels : level) - 1; }
 
 // The two deblockings offered, by the setting's value (0 is off), and the variant of
 // cs_deblock.hlsl each one is: its MODE (0 SPP, 1 PP7) and, for SPP, its SHIFTS.
@@ -73,12 +74,13 @@ constexpr int kLevels = 5;
 // last (1.09 times the steps elsewhere across the grid, against 1.28). SPP over 8 grids
 // comes within 0.04 to 0.06 dB of 64 grids' result for an eighth of their 6.5 ms
 // (--tclean --study, --cost).
-enum DeblockMethod : int { DeblockOff = 0, DeblockPP7 = 1, DeblockSPP = 2, DeblockMethods = 3 };
+// The other two begin by looking for the codec's grid in the picture (Clean/Deblock.h).
+enum DeblockMethod : int { DeblockOff = 0, DeblockPP7 = 1, DeblockSPP = 2, DeblockGrid = 3, DeblockNet = 4 };
 struct DeblockShader {
 	int mode;
 	int shifts;
 };
-constexpr DeblockShader kDeblockShader[DeblockMethods] = { { 1, 8 }, { 1, 8 }, { 0, 8 } };
+constexpr DeblockShader kDeblockShader[3] = { { 1, 8 }, { 1, 8 }, { 0, 8 } };
 
 // Level k is the quantizer that does best on the k-th rung of a ladder of damage, every
 // 8 x 8 block of each plane coded as an MPEG-2 intra block at quantiser_scale_code 2,
@@ -106,9 +108,14 @@ constexpr DeblockLevel kDeblockSPP[kLevels] = {
 
 inline const DeblockLevel& DeblockLevelFor(int method, int level)
 {
-	const int k = (level < 1 ? 1 : level > kLevels ? kLevels : level) - 1;
+	const int k = LevelIndex(level);
 	return method == DeblockSPP ? kDeblockSPP[k] : kDeblockPP7[k];
 }
+
+// The filter on the codec's grid: how many times the excess of the grid's steps a pixel may
+// move. The network: how much of its change is taken, 1 being what it was trained to give.
+constexpr float kDeblockGrid[kLevels] = { 1.0f, 1.5f, 2.2f, 3.0f, 5.0f };
+constexpr float kDeblockNet[kLevels]  = { 0.5f, 0.75f, 1.0f, 1.25f, 1.5f };
 
 // Five points along the banding the smoothing leaves against the detail it takes, on 88
 // pictures through x264, x265 and SVT-AV1 (clean_refs.py; CAMBI, libvmaf's banding
@@ -144,7 +151,7 @@ inline Constants DeblockConstants(int method, int level, uint32_t width, uint32_
 inline Constants DebandConstants(int level, uint32_t width, uint32_t height, float neutral,
 	uint32_t seed, float quantStep)
 {
-	const DebandLevel& l = kDeband[(level < 1 ? 1 : level > kLevels ? kLevels : level) - 1];
+	const DebandLevel& l = kDeband[LevelIndex(level)];
 	Constants c = {};
 	c.width = width;
 	c.height = height;

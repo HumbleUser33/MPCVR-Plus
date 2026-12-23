@@ -1058,7 +1058,13 @@ int wmain(int argc, wchar_t** argv)
 	CComPtr<ID3D11Device> dev0;
 	CComPtr<ID3D11DeviceContext> ctx0;
 	D3D_FEATURE_LEVEL fl = {};
-	HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0,
+	// --warp: Direct3D's own rasteriser on the processor, for a suite whose answer is a picture and
+	// not a time, while the card is somebody's.
+	bool bWarp = false;
+	for (int i = 1; i < argc; i++) {
+		bWarp = bWarp || !wcscmp(argv[i], L"--warp");
+	}
+	HRESULT hr = D3D11CreateDevice(nullptr, bWarp ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_HARDWARE, nullptr, 0,
 	                               levels, 2, D3D11_SDK_VERSION, &dev0, &fl, &ctx0);
 	Check(SUCCEEDED(hr), "D3D11CreateDevice");
 	if (FAILED(hr)) return 1;
@@ -1075,7 +1081,7 @@ int wmain(int argc, wchar_t** argv)
 	// ---- session ----------------------------------------------------------
 	// --nonr leaves DLSS 5 NR out, for the suites that do not need it: its
 	// architecture hook and its session in the same NGX runtime are then absent.
-	bool skipNR = false;
+	bool skipNR = bWarp;
 	for (int i = 1; i < argc; i++) {
 		if (!wcscmp(argv[i], L"--nonr")) skipNR = true;
 	}
@@ -1108,10 +1114,13 @@ int wmain(int argc, wchar_t** argv)
 	const bool temporalChroma = hasArg(L"--tchroma");
 	const bool temporalSharpen = hasArg(L"--tsharpen");
 	const bool temporalClean = hasArg(L"--tclean");   // with --study: the comparison the choice was made on
-	std::wstring cleanFiles;   // --tclean --files <dir>: the real encodes of clean_refs.py
+	std::wstring cleanFiles;   // --tclean --files <dir>: the real encodes of clean_refs.py; <x.bin>: deblock_net\clips.py judge's clips
+	std::wstring cleanNet;     // --net <x.net>: another deblocking network, as deblock_net\train.cpp writes it
 	for (int i = 1; i + 1 < argc; i++) {
 		if (!wcscmp(argv[i], L"--files")) {
 			cleanFiles = argv[i + 1];
+		} else if (!wcscmp(argv[i], L"--net")) {
+			cleanNet = argv[i + 1];
 		}
 	}
 	const bool temporalLogo = hasArg(L"--tlogo");   // with --study: the comparison it was chosen on
@@ -1381,7 +1390,7 @@ int wmain(int argc, wchar_t** argv)
 			: temporalSharpen ? temporal::RunSharpen(dev, ctx, srRefs)
 			: temporalClean ? temporal::RunClean(dev, ctx, srRefs,
 				hasArg(L"--withnr") ? 4 : hasArg(L"--ladder") ? 3 : hasArg(L"--cost") ? 2 : hasArg(L"--study") ? 1 : 0,
-				cleanFiles.c_str(), skipNR ? nullptr : &dlss)
+				cleanFiles.c_str(), skipNR ? nullptr : &dlss, cleanNet.c_str())
 			: temporalChroma ? temporal::RunChroma(dev, ctx, srRefs)
 			: temporalUpscale ? temporal::RunUpscale(dev, ctx, srRefs, hasArg(L"--nomodels"), mpvExtra.c_str())
 			: temporalStabBench ? temporal::RunStabBench(dev, ctx)

@@ -152,6 +152,9 @@ HRESULT CDX11VideoProcessor::UpdateCleanShaders()
 	} else if (m_iDeblock == DEBLOCK_PP7) {
 		hr = create(m_pCSDeblock[0][0], IDF_CS_11_DEBLOCK1);
 		if (SUCCEEDED(hr)) hr = create(m_pCSDeblock[0][1], IDF_CS_11_DEBLOCK2);
+	} else if (DeblocksOnGrid()) {
+		hr = m_GridDeblock.Create(m_pDevice);
+		if (SUCCEEDED(hr) && m_iDeblock == DEBLOCK_Net) hr = m_NetDeblock.Create(m_pDevice);
 	}
 	if (SUCCEEDED(hr) && m_bDeband) {
 		hr = create(m_pCSDeband[0], IDF_CS_11_DEBAND1);
@@ -179,6 +182,12 @@ void CDX11VideoProcessor::ReleaseClean(const bool bShaders)
 	}
 	m_CleanTargets.clear();
 	m_iCleanResult = 0;
+	// Another film, another grid; and the network's pictures, which are large, go with the planes.
+	m_GridDeblock.Forget();
+	m_bGridRead = false;
+	if (m_iDeblock != DEBLOCK_Net) {
+		m_NetDeblock.Release();
+	}
 	m_Logo.Release(bShaders);
 	if (bShaders) {
 		for (int c = 0; c < 2; c++) {
@@ -186,6 +195,8 @@ void CDX11VideoProcessor::ReleaseClean(const bool bShaders)
 			m_pCSDeblock[1][c].Release();
 			m_pCSDeband[c].Release();
 		}
+		m_GridDeblock.Release();
+		m_NetDeblock.Release();
 		m_pCleanConstants.Release();
 	}
 }
@@ -244,7 +255,8 @@ void CDX11VideoProcessor::UpdateCleanStatus()
 	}
 	std::wstring what;
 	if (m_iDeblock != DEBLOCK_Off) {
-		what = std::format(L"deblock {} {}", m_iDeblock == DEBLOCK_SPP ? L"SPP" : L"PP7", m_iDeblockLevel);
+		static const wchar_t* const names[DEBLOCK_COUNT] = { L"", L"PP7", L"SPP", L"on the grid", L"network" };
+		what = std::format(L"deblock {} {}", names[m_iDeblock], m_iDeblockLevel);
 	}
 	if (m_bDeband) {
 		what += std::format(L"{}deband {}", what.empty() ? L"" : L", ", m_iDebandLevel);
@@ -267,6 +279,22 @@ void CDX11VideoProcessor::UpdateCleanStatus()
 		why = L"the processor's planes take no render target here";
 	}
 	m_strCleanStatus = what + L": " + why;
+}
+
+// What the measure of the codec's grid says of the film, for the statistics.
+std::wstring CDX11VideoProcessor::GridText()
+{
+	if (!m_bCleanFilters || !DeblocksOnGrid()) {
+		return {};
+	}
+	m_bGridRead = m_GridDeblock.Read(m_pDeviceContext, m_GridReading) || m_bGridRead;
+	if (!m_bGridRead) {
+		return {};
+	}
+	if (m_GridReading.limit <= 0) {
+		return m_iDeblock == DEBLOCK_Net ? L" (no block grid)" : L" (no block grid: left as it is)";
+	}
+	return std::format(L" (grid x{:.2f}, {:.1f} levels)", m_GridReading.ratio, m_GridReading.limit);
 }
 
 // One plane of the source as the cleaning reads it, and its size.
@@ -361,7 +389,7 @@ void CDX11VideoProcessor::CleanRun(const REFERENCE_TIME rt, const bool newPictur
 	const bool bDeblock = m_bCleanFilters && m_iDeblock != DEBLOCK_Off;
 	const bool bDeband = m_bCleanFilters && m_bDeband;
 	CComPtr<ID3D11ComputeShader>* const deblock = m_pCSDeblock[m_iDeblock == DEBLOCK_SPP ? 1 : 0];
-	if (!m_pCleanConstants || (bDeblock && !deblock[0]) || (bDeband && !m_pCSDeband[0])) {
+	if (!m_pCleanConstants || (bDeblock && !(DeblocksOnGrid() ? m_GridDeblock.IsReady() : deblock[0] != nullptr)) || (bDeband && !m_pCSDeband[0])) {
 		return;
 	}
 	if ((bDeblock && FAILED(CleanTargets(m_CleanA))) || (bDeband && FAILED(CleanTargets(m_CleanB)))) {
@@ -403,7 +431,23 @@ void CDX11VideoProcessor::CleanRun(const REFERENCE_TIME rt, const bool newPictur
 
 	if (bDeblock) {
 		m_DlssStageTimes.Begin(m_pDeviceContext, CGpuStageTimes::Deblock);
-		for (int i = 0; i < count; i++) {
+		if (DeblocksOnGrid()) {
+			Clean::PlaneViews planes[3];
+			for (int i = 0; i < count; i++) {
+				const CleanPlane& p = m_CleanA[i];
+				planes[i] = { in[i], p.pUav, p.tex.desc.Width, p.tex.desc.Height, p.channels };
+				in[i] = p.tex.pShaderResource;
+			}
+			const int level = Clean::LevelIndex(m_iDeblockLevel);
+			const float quantStep = bDeband ? 0.0f : step;
+			m_GridDeblock.Measure(m_pDeviceContext, planes, count, Clean::kDeblockGrid[level], newPicture, m_bShowStats);
+			// The filter where the network takes no such picture: chroma other than 4:2:0.
+			if (m_iDeblock != DEBLOCK_Net || !m_NetDeblock.Run(m_pDeviceContext, planes, count, m_GridDeblock.State(),
+					Clean::kDeblockNet[level], quantStep)) {
+				m_GridDeblock.Filter(m_pDeviceContext, planes, count, quantStep);
+			}
+		}
+		for (int i = 0; i < count && !DeblocksOnGrid(); i++) {
 			const CleanPlane& p = m_CleanA[i];
 			const Clean::Constants c = Clean::DeblockConstants(m_iDeblock, m_iDeblockLevel, p.tex.desc.Width, p.tex.desc.Height,
 				bDeband ? 0.0f : step);

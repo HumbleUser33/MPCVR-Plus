@@ -221,12 +221,16 @@ constexpr inline auto SHARPEN_LEVEL_DEF = 3;
 
 // Deblocking and debanding on the decoded planes, five levels each: what each level
 // does is in Source/Clean/CleanParams.h, which the measurement tools read as well.
-// The deblocking has two methods: PP7, light, and SPP over 8 grids, three times the
-// cost and closer to the clean picture. The values are Clean::DeblockMethod's.
+// The deblocking has four methods. Two take whatever lies under a threshold for damage: PP7,
+// light, and SPP over 8 grids, three times the cost and closer to the clean picture. Two look
+// for the codec's own grid first: a filter on that grid, which leaves a picture that shows
+// none as it is, and a small network. The values are Clean::DeblockMethod's.
 enum : int {
     DEBLOCK_Off = 0,
     DEBLOCK_PP7,
     DEBLOCK_SPP,
+    DEBLOCK_Grid,
+    DEBLOCK_Net,
     DEBLOCK_COUNT
 };
 constexpr inline auto CLEAN_LEVEL_MIN = 1;

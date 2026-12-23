@@ -165,6 +165,16 @@ SET fxc_cs5=%fxcexe% /nologo /O2 /T cs_5_0
 %fxc_cs5% /Fo "%workdir%\cs_deblock_spp2.cso"  "d3d11\cs_deblock.hlsl" /DMODE=0 /DSHIFTS=8 /DCHANNELS=2
 %fxc_cs5% /Fo "%workdir%\cs_deband1.cso"   "d3d11\cs_deband.hlsl" /DCHANNELS=1
 %fxc_cs5% /Fo "%workdir%\cs_deband2.cso"   "d3d11\cs_deband.hlsl" /DCHANNELS=2
+%fxc_cs5% /Fo "%workdir%\cs_grid_measure1.cso"  "d3d11\cs_deblock_grid.hlsl" /DPASS=0 /DCHANNELS=1
+%fxc_cs5% /Fo "%workdir%\cs_grid_measure2.cso"  "d3d11\cs_deblock_grid.hlsl" /DPASS=0 /DCHANNELS=2
+%fxc_cs5% /Fo "%workdir%\cs_grid_decide.cso"  "d3d11\cs_deblock_grid.hlsl" /DPASS=1
+%fxc_cs5% /Fo "%workdir%\cs_grid_filter1.cso"  "d3d11\cs_deblock_grid.hlsl" /DPASS=2 /DCHANNELS=1
+%fxc_cs5% /Fo "%workdir%\cs_grid_filter2.cso"  "d3d11\cs_deblock_grid.hlsl" /DPASS=2 /DCHANNELS=2
+%fxc_cs5% /Fo "%workdir%\cs_net_first2.cso"  "d3d11\cs_deblock_net.hlsl" /DPASS=0 /DPLANES=2
+%fxc_cs5% /Fo "%workdir%\cs_net_first3.cso"  "d3d11\cs_deblock_net.hlsl" /DPASS=0 /DPLANES=3
+%fxc_cs5% /Fo "%workdir%\cs_net_middle.cso"  "d3d11\cs_deblock_net.hlsl" /DPASS=1
+%fxc_cs5% /Fo "%workdir%\cs_net_last2.cso"  "d3d11\cs_deblock_net.hlsl" /DPASS=2 /DPLANES=2
+%fxc_cs5% /Fo "%workdir%\cs_net_last3.cso"  "d3d11\cs_deblock_net.hlsl" /DPASS=2 /DPLANES=3
 
 REM Hiding a channel's logo, Source\Logo\LogoParams.h: the planes copied out (the luma
 REM the logo is looked for in, its box, the whole plane), and the logo taken out.

@@ -1,0 +1,558 @@
+// The two deblockings that begin with the codec's own grid (Source/Clean/Deblock.h), as the
+// renderer runs them: the filter on that grid and the network. Part of clean_suite.inl, whose
+// pictures, scores and report it uses.
+//
+//   the levels    on every case of the suite, like PP7's and SPP's
+//   bit for bit   a picture nobody damaged, and one with film grain, must come out of the filter
+//                 as they went in: that is what it is for
+//   the port      the measure, the decision and the filter against the same in double precision,
+//                 on grids that start anywhere
+//   --pairs FILE  real clips through real encoders, with their P and B pictures (deblock_net\clips.py judge
+//                 judge makes the file): every method on the same pictures
+//
+// Two figures beside the decibels, which a blur wins: `kept`, the share of the truth's finest
+// detail (the picture less its 3 x 3 binomial) still there, by projection, and `fine`, that
+// detail's energy over the truth's, noise included.
+
+#include "Clean/Deblock.h"
+
+namespace temporal {
+namespace clean {
+
+class CGridGpu
+{
+public:
+	bool Init(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstring& netFile = {})
+	{
+		m_dev = dev;
+		m_ctx = ctx;
+		std::vector<char> net;
+		if (!netFile.empty()) {
+			FILE* f = nullptr;
+			if (_wfopen_s(&f, netFile.c_str(), L"rb") || !f) {
+				return false;
+			}
+			fseek(f, 0, SEEK_END);
+			net.resize(ftell(f));
+			fseek(f, 0, SEEK_SET);
+			fread(net.data(), 1, net.size(), f);
+			fclose(f);
+		}
+		return SUCCEEDED(m_grid.Create(dev)) && SUCCEEDED(m_net.Create(dev, net.empty() ? nullptr : net.data(), net.size()));
+	}
+
+	// The picture through one of the two. words, if given: the planes' own 16 bits, luma then Cb
+	// and Cr, to compare to the bit.
+	bool Run(int method, int level, const Planes& in, Planes& out, Clean::GridReading* reading = nullptr,
+		std::vector<uint16_t>* words = nullptr)
+	{
+		if (!Prepare(in.W, in.H)) {
+			return false;
+		}
+		auto up = [&](Tex& t, const std::vector<float>& v, int channels) {
+			std::vector<uint16_t> w(v.size());
+			for (size_t i = 0; i < v.size(); i++) {
+				w[i] = (uint16_t)std::lround(std::clamp(v[i], 0.0f, 1.0f) * 65535.0f);
+			}
+			m_ctx->UpdateSubresource(t.tex, 0, nullptr, w.data(), (UINT)(2 * channels * t.w), 0);
+		};
+		up(m_in[0], in.y, 1);
+		up(m_in[1], Interleave(in.cb, in.cr), 2);
+		m_grid.Forget();
+		Dispatch(method, level);
+		std::vector<uint16_t> y, c;
+		if (!Down(m_out[0], 1, y) || !Down(m_out[1], 2, c)) {
+			return false;
+		}
+		out.W = in.W;
+		out.H = in.H;
+		out.y.resize(y.size());
+		out.cb.resize(c.size() / 2);
+		out.cr.resize(c.size() / 2);
+		for (size_t i = 0; i < y.size(); i++) {
+			out.y[i] = y[i] / 65535.0f;
+		}
+		for (size_t i = 0; i < c.size() / 2; i++) {
+			out.cb[i] = c[2 * i] / 65535.0f;
+			out.cr[i] = c[2 * i + 1] / 65535.0f;
+		}
+		if (words) {
+			*words = y;
+			words->insert(words->end(), c.begin(), c.end());
+		}
+		for (int i = 0; reading && i < 2000 && !m_grid.Read(m_ctx, *reading); i++) {
+			Sleep(1);
+		}
+		return true;
+	}
+
+	double Cost(int method, int W, int H)
+	{
+		if (!Prepare(W, H)) {
+			return 0;
+		}
+		// Noise in blocks: a picture that has a grid, so that nothing is let off.
+		std::vector<uint16_t> v((size_t)W * H);
+		for (int y = 0; y < H; y++) {
+			for (int x = 0; x < W; x++) {
+				const unsigned b = (unsigned)(x / 8) * 7919u ^ (unsigned)(y / 8) * 104729u;
+				v[(size_t)y * W + x] = (uint16_t)(20000 + (b * 2654435761u >> 21));
+			}
+		}
+		m_ctx->UpdateSubresource(m_in[0].tex, 0, nullptr, v.data(), (UINT)(2 * W), 0);
+		m_ctx->UpdateSubresource(m_in[1].tex, 0, nullptr, v.data(), (UINT)(2 * W), 0);
+		std::vector<uint16_t> sink;
+		for (int i = 0; i < 16; i++) {
+			Dispatch(method, 3);
+		}
+		Down(m_out[0], 1, sink);
+		const int runs = 48;
+		LARGE_INTEGER freq = {}, t0 = {}, t1 = {};
+		QueryPerformanceFrequency(&freq);
+		double best = 1e9;
+		for (int k = 0; k < 3; k++) {
+			QueryPerformanceCounter(&t0);
+			for (int i = 0; i < runs; i++) {
+				Dispatch(method, 3);
+			}
+			m_ctx->CopyResource(m_probe, m_grid1());
+			D3D11_MAPPED_SUBRESOURCE mr = {};
+			if (SUCCEEDED(m_ctx->Map(m_probe, 0, D3D11_MAP_READ, 0, &mr))) {
+				m_ctx->Unmap(m_probe, 0);
+			}
+			QueryPerformanceCounter(&t1);
+			best = std::min(best, 1000.0 * (double)(t1.QuadPart - t0.QuadPart) / (double)freq.QuadPart / runs);
+		}
+		return best;
+	}
+
+private:
+	struct Tex {
+		CComPtr<ID3D11Texture2D> tex, stage;
+		CComPtr<ID3D11ShaderResourceView> srv;
+		CComPtr<ID3D11UnorderedAccessView> uav;
+		int w = 0, h = 0;
+	};
+
+	ID3D11Texture2D* m_grid1() { return m_small.tex; }
+
+	void Dispatch(int method, int level)
+	{
+		const Clean::PlaneViews planes[2] = {
+			{ m_in[0].srv, m_out[0].uav, (UINT)m_in[0].w, (UINT)m_in[0].h, 1 },
+			{ m_in[1].srv, m_out[1].uav, (UINT)m_in[1].w, (UINT)m_in[1].h, 2 },
+		};
+		const int k = Clean::LevelIndex(level);
+		m_grid.Measure(m_ctx, planes, 2, Clean::kDeblockGrid[k], true, true);
+		if (method == Clean::DeblockNet) {
+			m_net.Run(m_ctx, planes, 2, m_grid.State(), Clean::kDeblockNet[k], 0);
+		} else {
+			m_grid.Filter(m_ctx, planes, 2, 0);
+		}
+		// One texel of the result, for Cost to wait on.
+		const D3D11_BOX one = { 0, 0, 0, 1, 1, 1 };
+		m_ctx->CopySubresourceRegion(m_small.tex, 0, 0, 0, 0, m_out[1].tex, 0, &one);
+	}
+
+	bool Make(Tex& t, int w, int h, DXGI_FORMAT fmt)
+	{
+		t = {};
+		t.w = w;
+		t.h = h;
+		D3D11_TEXTURE2D_DESC d = { (UINT)w, (UINT)h, 1, 1, fmt, { 1, 0 }, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
+		if (FAILED(m_dev->CreateTexture2D(&d, nullptr, &t.tex)) || FAILED(m_dev->CreateShaderResourceView(t.tex, nullptr, &t.srv))
+				|| FAILED(m_dev->CreateUnorderedAccessView(t.tex, nullptr, &t.uav))) {
+			return false;
+		}
+		d.Usage = D3D11_USAGE_STAGING;
+		d.BindFlags = 0;
+		d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+		return SUCCEEDED(m_dev->CreateTexture2D(&d, nullptr, &t.stage));
+	}
+
+	bool Prepare(int W, int H)
+	{
+		if (m_in[0].w == W && m_in[0].h == H) {
+			return true;
+		}
+		const bool ok = Make(m_in[0], W, H, DXGI_FORMAT_R16_UNORM) && Make(m_in[1], W / 2, H / 2, DXGI_FORMAT_R16G16_UNORM)
+			&& Make(m_out[0], W, H, DXGI_FORMAT_R16_UNORM) && Make(m_out[1], W / 2, H / 2, DXGI_FORMAT_R16G16_UNORM)
+			&& Make(m_small, 1, 1, DXGI_FORMAT_R16G16_UNORM);
+		m_probe = m_small.stage;
+		return ok;
+	}
+
+	bool Down(Tex& t, int channels, std::vector<uint16_t>& v)
+	{
+		m_ctx->CopyResource(t.stage, t.tex);
+		D3D11_MAPPED_SUBRESOURCE mr = {};
+		if (FAILED(m_ctx->Map(t.stage, 0, D3D11_MAP_READ, 0, &mr))) {
+			return false;
+		}
+		v.resize((size_t)t.w * t.h * channels);
+		for (int y = 0; y < t.h; y++) {
+			memcpy(&v[(size_t)y * t.w * channels], (const BYTE*)mr.pData + (size_t)y * mr.RowPitch, (size_t)t.w * channels * 2);
+		}
+		m_ctx->Unmap(t.stage, 0);
+		return true;
+	}
+
+	ID3D11Device* m_dev = nullptr;
+	ID3D11DeviceContext* m_ctx = nullptr;
+	CGridDeblock m_grid;
+	CNetDeblock m_net;
+	Tex m_in[2], m_out[2], m_small;
+	CComPtr<ID3D11Texture2D> m_probe;
+};
+
+// ------------------------------------------------------- the reference, in double --
+
+struct GridCpu {
+	double limit = 0, beta = 4, gate = 0, ratio = 1;
+	int phase[2] = {};
+};
+
+static double GridStep(const std::vector<double>& w, int at, int d)
+{
+	return (9 * (w[at] - w[at - d]) - 3 * (w[at + d] - w[at - 2 * d])) / 16.0;
+}
+
+// channels planes of one size in codes; gate < 0: luma, whose own word it is.
+static GridCpu GridDecide(const std::vector<std::vector<double>>& planes, int W, int H, double strength, double gate)
+{
+	double sum[2][8] = {}, n = 0;
+	for (int y = 16; y < (H / 16 - 1) * 16; y++) {
+		for (int x = 16; x < (W / 16 - 1) * 16; x++) {
+			for (int a = 0; a < 2; a++) {
+				double v = 0;
+				for (const auto& p : planes) {
+					v += std::min(std::abs(GridStep(p, y * W + x, a ? W : 1)), 6.0) / planes.size();
+				}
+				sum[a][(a ? y : x) & 7] += v;
+			}
+			n += 1.0 / 8;
+		}
+	}
+	GridCpu g;
+	double excess = 0;
+	for (int a = 0; a < 2; a++) {
+		double rest = 0;
+		for (int k = 2; k < 7; k++) {
+			rest += sum[a][k] / n * 0.2;
+		}
+		g.ratio *= sum[a][0] / n / std::max(rest, 0.02);
+		excess += 0.5 * std::max(sum[a][0] / n - rest, 0.0);
+	}
+	g.gate = gate < 0 ? std::clamp((g.ratio - 1.10) / 0.20, 0.0, 1.0) : gate;
+	g.limit = std::min(strength * excess, 8.0) * g.gate;
+	g.limit = g.limit < 0.05 ? 0 : g.limit;
+	g.beta = 16 * g.limit + 4;
+	return g;
+}
+
+// The lines across x (a transposed picture for the others), what decides read from `from`.
+static void GridLines(std::vector<double>& pic, const std::vector<double>& from, int W, int H, int dx, int dy, const GridCpu& g)
+{
+	auto at = [&](int along, int across) { return along * dy + across * dx; };
+	const int across = dx == 1 ? W : H, along = dx == 1 ? H : W;
+	for (int e = 8; e + 4 < across; e += 8) {
+		for (int s = 0; s < along; s += 4) {
+			double on = 0, off = 0, act = 0;
+			for (int r0 = s; r0 < s + 4; r0++) {
+				const int r = std::min(r0, along - 1);
+				auto v = [&](int k) { return from[at(r, std::clamp(e + k, 0, across - 1))]; };
+				auto d = [&](int k) { return (9 * (v(k) - v(k - 1)) - 3 * (v(k + 1) - v(k - 2))) / 16.0; };
+				on += std::abs(d(0)) / 4;
+				off += (std::abs(d(-4)) + std::abs(d(-3)) + std::abs(d(3)) + std::abs(d(4))) / 16;
+				act += (std::abs(v(-3) - 2 * v(-2) + v(-1)) + std::abs(v(2) - 2 * v(1) + v(0))) / 4;
+			}
+			const double t0 = g.limit * std::clamp(2 - act / g.beta, 0.0, 1.0) * std::clamp(1.5 * (on - off) / g.limit, 0.0, 1.0);
+			for (int r = s; r < std::min(s + 4, along); r++) {
+				double* p[6];
+				for (int k = 0; k < 6; k++) {
+					p[k] = &pic[at(r, e - 3 + k)];
+				}
+				const double d = (9 * (*p[3] - *p[2]) - 3 * (*p[4] - *p[1])) / 16.0;
+				const double t = t0 * std::clamp(2 - std::abs(d) / (5 * g.limit), 0.0, 1.0);
+				const double o = std::clamp(d, -t, t);
+				const double p1 = std::clamp(((*p[0] + *p[2]) / 2 - *p[1] + o) / 2, -t / 2, t / 2);
+				const double q1 = std::clamp(((*p[5] + *p[3]) / 2 - *p[4] - o) / 2, -t / 2, t / 2);
+				*p[1] += p1;
+				*p[2] += o;
+				*p[3] -= o;
+				*p[4] += q1;
+			}
+		}
+	}
+}
+
+static bool GridPort(CGridGpu& gpu, const Planes& in, int level, const char* what)
+{
+	Planes out;
+	Clean::GridReading reading;
+	if (!gpu.Run(Clean::DeblockGrid, level, in, out, &reading)) {
+		Check(false, "the grid filter runs");
+		return false;
+	}
+	auto codes = [](const std::vector<float>& v) {
+		std::vector<double> o(v.size());
+		for (size_t i = 0; i < v.size(); i++) {
+			o[i] = std::lround(std::clamp(v[i], 0.0f, 1.0f) * 65535.0f) / 257.0;
+		}
+		return o;
+	};
+	const double strength = Clean::kDeblockGrid[Clean::LevelIndex(level)];
+	std::vector<double> y = codes(in.y), cb = codes(in.cb), cr = codes(in.cr);
+	const GridCpu luma = GridDecide({ y }, in.W, in.H, strength, -1);
+	const GridCpu chroma = GridDecide({ cb, cr }, in.CW(), in.CH(), strength, luma.gate);
+	double worst = 0;
+	auto one = [&](std::vector<double>& v, const std::vector<float>& got, int W, int H, const GridCpu& g) {
+		if (g.limit > 0) {
+			const std::vector<double> from = v;
+			GridLines(v, from, W, H, 1, W, g);
+			GridLines(v, from, W, H, W, 1, g);
+		}
+		for (size_t i = 0; i < v.size(); i++) {
+			worst = std::max(worst, std::abs(std::clamp(v[i], 0.0, 255.0) * 257.0 - got[i] * 65535.0));
+		}
+	};
+	one(y, out.y, in.W, in.H, luma);
+	one(cb, out.cb, in.CW(), in.CH(), chroma);
+	one(cr, out.cr, in.CW(), in.CH(), chroma);
+	// A hundredth of a code: the sums are in 1/256 of a code and the shader in single precision.
+	const bool ok = worst < 4 && std::abs(reading.limit - luma.limit) < 0.01;
+	Out("  %-34s %s  max %.2f R16 steps; the limit %.3f codes, the reference's %.3f\n", what, ok ? "ok  " : "FAIL",
+		worst, reading.limit, luma.limit);
+	Check(ok, "the grid filter matches its reference");
+	return ok;
+}
+
+// ----------------------------------------------------------------- finest detail --
+
+static void FineDetail(const std::vector<float>& o, const std::vector<float>& t, int W, int H, double& kept, double& fine)
+{
+	double ot = 0, tt = 0, oo = 0;
+	for (int y = 1; y < H - 1; y++) {
+		for (int x = 1; x < W - 1; x++) {
+			auto high = [&](const std::vector<float>& v) {
+				const float* q = &v[(size_t)y * W + x];
+				return 255.0 * (q[0] - (4 * q[0] + 2 * (q[-1] + q[1] + q[-W] + q[W]) + q[-W - 1] + q[-W + 1] + q[W - 1] + q[W + 1]) / 16);
+			};
+			const double a = high(o), b = high(t);
+			ot += a * b;
+			tt += b * b;
+			oo += a * a;
+		}
+	}
+	kept = tt > 0 ? ot / tt : 1;
+	fine = tt > 0 ? oo / tt : 1;
+}
+
+// ------------------------------------------------------------- the real clips --
+
+struct ClipPair {
+	std::string name;
+	Planes truth, decoded;
+};
+
+// clips.py judge's file: int32 width, height, pictures; then a picture's encoding (16 bytes), the truth
+// and the decoded picture, planar 4:2:0 at 8 bits.
+static bool LoadPairs(const std::wstring& path, std::vector<ClipPair>& pairs)
+{
+	FILE* f = nullptr;
+	if (_wfopen_s(&f, path.c_str(), L"rb") || !f) {
+		return false;
+	}
+	int32_t head[3];
+	while (fread(head, 4, 3, f) == 3) {
+		const size_t ny = (size_t)head[0] * head[1], nc = ny / 4;
+		std::vector<uint8_t> raw(ny + 2 * nc);
+		for (int i = 0; i < head[2]; i++) {
+			char name[17] = {};
+			ClipPair p;
+			fread(name, 1, 16, f);
+			p.name = name;
+			for (Planes* t : { &p.truth, &p.decoded }) {
+				if (fread(raw.data(), 1, raw.size(), f) != raw.size()) {
+					fclose(f);
+					return false;
+				}
+				t->W = head[0];
+				t->H = head[1];
+				t->y.resize(ny);
+				t->cb.resize(nc);
+				t->cr.resize(nc);
+				for (size_t k = 0; k < ny; k++) t->y[k] = raw[k] / 255.0f;
+				for (size_t k = 0; k < nc; k++) t->cb[k] = raw[ny + k] / 255.0f;
+				for (size_t k = 0; k < nc; k++) t->cr[k] = raw[ny + nc + k] / 255.0f;
+			}
+			pairs.push_back(std::move(p));
+		}
+	}
+	fclose(f);
+	return !pairs.empty();
+}
+
+static int RunPairs(CCleanGpu& gpu, CGridGpu& grid, const std::wstring& path)
+{
+	std::vector<ClipPair> pairs;
+	if (!LoadPairs(path, pairs)) {
+		Out("  cannot read %ls: deblock_net\\clips.py judge makes it\n", path.c_str());
+		return 1;
+	}
+	struct Way { const char* name; int method, level; };
+	const Way ways[] = {
+		{ "none", 0, 0 },
+		{ "grid 1", Clean::DeblockGrid, 1 }, { "grid 3", Clean::DeblockGrid, 3 }, { "grid 5", Clean::DeblockGrid, 5 },
+		{ "network 1", Clean::DeblockNet, 1 }, { "network 3", Clean::DeblockNet, 3 }, { "network 5", Clean::DeblockNet, 5 },
+		{ "PP7 1", Clean::DeblockPP7, 1 }, { "PP7 3", Clean::DeblockPP7, 3 },
+		{ "SPP 1", Clean::DeblockSPP, 1 }, { "SPP 3", Clean::DeblockSPP, 3 },
+	};
+	std::vector<std::string> order;
+	std::map<std::string, std::map<std::string, std::array<double, 6>>> sums;
+	std::string error;
+	for (const ClipPair& p : pairs) {
+		if (!sums.count(p.name)) {
+			order.push_back(p.name);
+		}
+		const double truthBlock = Blockiness(p.truth.y, p.truth.W, p.truth.H, 0, 0);
+		for (const Way& w : ways) {
+			Planes o;
+			bool ok = true;
+			if (!w.method) {
+				o = p.decoded;
+			} else if (w.method >= Clean::DeblockGrid) {
+				ok = grid.Run(w.method, w.level, p.decoded, o);
+			} else {
+				const Clean::DeblockShader& sh = Clean::kDeblockShader[w.method];
+				const Clean::DeblockLevel& l = Clean::DeblockLevelFor(w.method, w.level);
+				ok = DeblockPlanes(gpu, { w.name, sh.mode, sh.shifts, l.mode }, l.qp, p.decoded, o, error);
+			}
+			if (!ok) {
+				Out("  %s failed %s\n", w.name, error.c_str());
+				return 1;
+			}
+			double sy = 0, sc = 0, kept = 0, fine = 0;
+			for (size_t i = 0; i < o.y.size(); i++) {
+				const double d = (double)o.y[i] - p.truth.y[i];
+				sy += d * d;
+			}
+			for (size_t i = 0; i < o.cb.size(); i++) {
+				const double a = (double)o.cb[i] - p.truth.cb[i], b = (double)o.cr[i] - p.truth.cr[i];
+				sc += a * a + b * b;
+			}
+			FineDetail(o.y, p.truth.y, o.W, o.H, kept, fine);
+			auto& s = sums[p.name][w.name];
+			s[0] += Psnr(sy / o.y.size());
+			s[1] += Psnr(sc / (2.0 * o.cb.size()));
+			s[2] += kept;
+			s[3] += fine;
+			s[4] += Blockiness(o.y, o.W, o.H, 0, 0) / truthBlock;
+			s[5] += 1;
+		}
+	}
+	Out("\nReal clips through real encoders, %zu pictures; block is over the truth's own.\n", pairs.size());
+	auto table = [&](const char* title, auto&& pick) {
+		Out("\n  --- %s ---\n", title);
+		Out("  %-12s %8s %8s %8s %8s %8s\n", "", "Y", "Cb, Cr", "kept", "fine", "block");
+		for (const Way& w : ways) {
+			std::array<double, 6> s = {};
+			for (const std::string& n : order) {
+				if (pick(n)) {
+					for (int k = 0; k < 6; k++) {
+						s[k] += sums[n][w.name][k];
+					}
+				}
+			}
+			Out("  %-12s %8.3f %8.3f %8.3f %8.3f %8.3f\n", w.name, s[0] / s[5], s[1] / s[5], s[2] / s[5], s[3] / s[5], s[4] / s[5]);
+		}
+	};
+	for (const std::string& n : order) {
+		table(n == "truth" ? "undamaged" : n.c_str(), [&](const std::string& q) { return q == n; });
+	}
+	table("every encoding", [&](const std::string& q) { return q != "truth"; });
+	return 0;
+}
+
+// ------------------------------------------------------------------- the suite --
+
+// The rows --tclean prints of the two, and its checks. pics and score are the suite's.
+template <typename CaseIndex>
+static int RunGrid(CGridGpu& grid, const std::vector<Picture>& pics, CaseIndex caseIndex)
+{
+	int rc = 0;
+	for (const int method : { (int)Clean::DeblockGrid, (int)Clean::DeblockNet }) {
+		const char* mname = method == Clean::DeblockGrid ? "grid" : "network";
+		Out("\nThe five deblocking levels as shipped, %s, on every case:\n", mname);
+		for (size_t k = 0; k < std::size(kCases); k++) {
+			Out("\n  --- %s, %s ---\n", mname, kCases[k].name);
+			PrintHead("level", "");
+			Score none;
+			for (const Picture& p : pics) {
+				none.Add(ScorePlanes(p.cases[k], p.truth, p.info, kCases[k].grid, kCases[k].grid));
+			}
+			PrintRow("none", "-", none.Mean());
+			for (int lv = 1; lv <= Clean::kLevels; lv++) {
+				Score s;
+				for (const Picture& p : pics) {
+					Planes o;
+					if (!grid.Run(method, lv, p.cases[k], o)) {
+						Out("  %s %d could not run\n", mname, lv);
+						return 1;
+					}
+					s.Add(ScorePlanes(o, p.truth, p.info, kCases[k].grid, kCases[k].grid));
+				}
+				char n[16];
+				sprintf_s(n, "%s %d", mname, lv);
+				PrintRow(n, "", s.Mean());
+			}
+		}
+	}
+
+	Out("\nOn the codec's grid only: an undamaged picture, to the bit, at the strongest level:\n\n");
+	for (const char* c : { "clean", "grain" }) {
+		size_t moved = 0;
+		float ratio = 0;
+		for (const Picture& p : pics) {
+			const Planes& in = p.cases[caseIndex(c)];
+			Planes o;
+			Clean::GridReading reading;
+			std::vector<uint16_t> words;
+			if (!grid.Run(Clean::DeblockGrid, Clean::kLevels, in, o, &reading, &words)) {
+				return 1;
+			}
+			std::vector<float> want = in.y;
+			const std::vector<float> uv = Interleave(in.cb, in.cr);
+			want.insert(want.end(), uv.begin(), uv.end());
+			for (size_t i = 0; i < want.size(); i++) {
+				moved += words[i] != (uint16_t)std::lround(std::clamp(want[i], 0.0f, 1.0f) * 65535.0f);
+			}
+			ratio = std::max(ratio, reading.ratio);
+			if (reading.limit > 0) {
+				Out("  %-10s %ls: the grid's steps %.3f times the others, moved by %.2f codes at most\n", c, p.name.c_str(), reading.ratio, reading.limit);
+			}
+		}
+		Out("  %-10s %zu samples moved in %zu pictures; the grid's steps at most %.3f times the others\n", c, moved, pics.size(), ratio);
+		char msg[96];
+		sprintf_s(msg, "the grid filter leaves a %s picture as it is", c);
+		Check(moved == 0, msg);
+	}
+
+	Out("\nThe grid filter against its reference in double precision:\n\n");
+	for (const char* c : { "mpeg2 q4", "mpeg2 q16", "clean" }) {
+		char what[64];
+		sprintf_s(what, "%s, level 3", c);
+		rc |= GridPort(grid, pics[0].cases[caseIndex(c)], 3, what) ? 0 : 1;
+	}
+
+	Out("\nThe cost of the two, one picture's planes in 4:2:0, on this GPU:\n\n");
+	Out("  %-22s %10s %10s\n", "", "1080p", "2160p");
+	for (const int method : { (int)Clean::DeblockGrid, (int)Clean::DeblockNet }) {
+		const double h = grid.Cost(method, 1920, 1080), u = grid.Cost(method, 3840, 2160);
+		Out("  %-22s %7.3f ms %7.3f ms\n", method == Clean::DeblockGrid ? "deblocking, grid" : "deblocking, network", h, u);
+	}
+	return rc;
+}
+
+} // namespace clean
+} // namespace temporal

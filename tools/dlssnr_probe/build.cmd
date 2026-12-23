@@ -68,6 +68,16 @@ fxc /nologo /O2 /T ps_4_0 /Fo ps_dlss_compose_reducex.cso "%SH%\ps_dlss_compose.
 fxc /nologo /O2 /T ps_4_0 /Fo ps_dlss_compose_reducey.cso "%SH%\ps_dlss_compose.hlsl" /DPASS=8 >NUL || EXIT /B 1
 REM The cadence slips: their scene cut frame, and EchoStorm's motion and synthesis.
 fxc /nologo /O2 /T cs_5_0 /Fo cs_scene_cut_luma.cso "%SH%\cs_scene_cut_luma.hlsl" >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_grid_measure1.cso "%SH%\cs_deblock_grid.hlsl" /DPASS=0 /DCHANNELS=1 >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_grid_measure2.cso "%SH%\cs_deblock_grid.hlsl" /DPASS=0 /DCHANNELS=2 >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_grid_decide.cso "%SH%\cs_deblock_grid.hlsl" /DPASS=1 >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_grid_filter1.cso "%SH%\cs_deblock_grid.hlsl" /DPASS=2 /DCHANNELS=1 >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_grid_filter2.cso "%SH%\cs_deblock_grid.hlsl" /DPASS=2 /DCHANNELS=2 >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_net_first2.cso "%SH%\cs_deblock_net.hlsl" /DPASS=0 /DPLANES=2 >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_net_first3.cso "%SH%\cs_deblock_net.hlsl" /DPASS=0 /DPLANES=3 >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_net_middle.cso "%SH%\cs_deblock_net.hlsl" /DPASS=1 >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_net_last2.cso "%SH%\cs_deblock_net.hlsl" /DPASS=2 /DPLANES=2 >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_net_last3.cso "%SH%\cs_deblock_net.hlsl" /DPASS=2 /DPLANES=3 >NUL || EXIT /B 1
 FOR %%p IN (0 1 2 3 4 5) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_flow%%p.cso "%SH%\cs_echo_flow.hlsl" /DPASS=%%p >NUL || EXIT /B 1
 FOR %%e IN (Luma TileMode Decide Apply) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_fix_%%e.cso "%SH%\cs_echo_flowfix.hlsl" /E %%e >NUL || EXIT /B 1
 fxc /nologo /O2 /T ps_4_0 /Fo ps_motion_view.cso "%SH%\ps_motion_view.hlsl" >NUL || EXIT /B 1
@@ -109,7 +119,7 @@ cl /nologo /EHsc /std:c++20 /O2 /MT /DNOMINMAX /DWINVER=0x0601 /D_WIN32_WINNT=0x
    "%SRC%\DLSS\DlssNR.cpp" "%SRC%\DLSS\DlssOpticalFlow.cpp" "%SRC%\DLSS\DlssStabilizer.cpp" "%SRC%\Motion\MotionStage.cpp" ^
    "%SRC%\DLSS\DlssSR.cpp" "%SRC%\DLSS\DlssCompose.cpp" "%SRC%\Upscale\MpvShader.cpp" ^
    "%SRC%\DX11Helper.cpp" "%SRC%\Utils\Util.cpp" "%SRC%\Logo\LogoAnalysis.cpp" ^
-   "%SRC%\DLSS\DlssTiming.cpp" "%SRC%\Cadence\SceneCut.cpp" "%SRC%\FrameGen\echo\EchoFlow.cpp" ^
+   "%SRC%\DLSS\DlssTiming.cpp" "%SRC%\Cadence\SceneCut.cpp" "%SRC%\Clean\Deblock.cpp" "%SRC%\FrameGen\echo\EchoFlow.cpp" ^
    "%SRC%\FrameGen\echo\EchoSynth11.cpp" "%SRC%\FrameGen\FrameMaker.cpp" "%SRC%\FrameGen\ScreenRate.cpp" "%SRC%\FrameGen\vfg\VfgGenerator.cpp" ^
    "%SRC%\FrameGen\rife\RifeGenerator.cpp" ^
    "%SRC%\FrameGen\EdgeAegis.cpp" ^

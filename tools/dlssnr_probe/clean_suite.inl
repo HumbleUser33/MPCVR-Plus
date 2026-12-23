@@ -1370,8 +1370,13 @@ static int RunWithNR(ID3D11Device* dev, ID3D11DeviceContext* ctx, CDlssNR& dlss,
 
 // ------------------------------------------------------------------- suite --
 
+} // namespace temporal
+#include "grid_suite.inl"
+namespace temporal {
+
+// net: a trained network of deblock_net\train.cpp's in place of the filter's own.
 static int RunClean(ID3D11Device* dev, ID3D11DeviceContext* ctx, int maxRefs, int study, const wchar_t* files,
-                    CDlssNR* nr)
+                    CDlssNR* nr, const wchar_t* net = L"")
 {
 	using namespace clean;
 	Head(study ? "Artifact removal: the study" : "Artifact removal: deblocking and debanding on the decoded planes");
@@ -1386,6 +1391,23 @@ static int RunClean(ID3D11Device* dev, ID3D11DeviceContext* ctx, int maxRefs, in
 		if (!factory || !gpu.Init(dev, ctx)) {
 			Check(false, "set up");
 			return 1;
+		}
+
+		CGridGpu grid;
+		if (!grid.Init(dev, ctx, net)) {
+			Check(false, "the grid's and the network's shaders");
+			return 1;
+		}
+
+		// --files <x.bin>: clips of deblock_net\clips.py judge's, every method on the same pictures.
+		if (files && wcslen(files) > 4 && !_wcsicmp(files + wcslen(files) - 4, L".bin")) {
+			g_report = nullptr;
+			rc = RunPairs(gpu, grid, files);
+			factory.Release();
+			if (SUCCEEDED(coInit)) {
+				CoUninitialize();
+			}
+			return (rc || g_failures) ? 1 : 0;
 		}
 
 		// --files <dir>: the real encodes alone, a report of their own.
@@ -1778,6 +1800,7 @@ static int RunClean(ID3D11Device* dev, ID3D11DeviceContext* ctx, int maxRefs, in
 				}
 			}
 		}
+		rc |= RunGrid(grid, pics, caseIndex);
 		Out("\nThe five debanding levels as shipped, on every case:\n");
 		for (size_t k = 0; k < std::size(kCases); k++) {
 			Out("\n  --- %s ---\n", kCases[k].name);

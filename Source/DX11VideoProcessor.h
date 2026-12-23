@@ -30,6 +30,8 @@
 #include "D3D11VP.h"
 #include "DX11LogoHider.h"
 #include "GpuDone.h"
+#include "Clean/CleanParams.h"
+#include "Clean/Deblock.h"
 #include "D3DUtil/D3D11Font.h"
 #include "OsdPlus/Overlay.h"
 #include "D3DUtil/D3D11Geometry.h"
@@ -299,7 +301,13 @@ private:
 	int  m_iCleanResult = 0;       // the picture in m_TexSrcVideo was cleaned: 1 deblocked (A), 2 debanded (B)
 	uint32_t m_uCleanSeed = 0;     // the grain's, from the picture's time
 	std::wstring m_strCleanStatus; // for the statistics
+	bool DeblocksOnGrid() const { return m_iDeblock == DEBLOCK_Grid || m_iDeblock == DEBLOCK_Net; }
+	std::wstring GridText();
 	CComPtr<ID3D11ComputeShader> m_pCSDeblock[2][2];   // [PP7, SPP][one channel, two (Cb and Cr together)]
+	CGridDeblock m_GridDeblock;    // the codec's grid measured, and the filter on it
+	CNetDeblock m_NetDeblock;      // the network, which is told where that grid runs
+	Clean::GridReading m_GridReading;   // what the measure said lately, for the statistics
+	bool m_bGridRead = false;
 	CComPtr<ID3D11ComputeShader> m_pCSDeband[2];
 	CComPtr<ID3D11Buffer> m_pCleanConstants;
 	struct CleanPlane {
