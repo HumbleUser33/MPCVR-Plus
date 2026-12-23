@@ -4643,8 +4643,12 @@ playback_test.exe --chroma <png> --size 1920x800 --upscale [--ewa]   the same en
 playback_test.exe --chroma10 <png> the same in 10 bits: P010 against Y410 (--interlaced: who converts)
 playback_test.exe --clean <png>   the picture coded as MPEG-2 intra blocks, deblocked by each path (--clean10: P010)
 playback_test.exe --file <film> --deblock 3 --deband 2   a real film with the artifact removal at those levels (--spp: SPP)
-dlssnr_harness.exe --tclean       deblocking and debanding at their five levels, and their shaders against the reference
+dlssnr_harness.exe --tclean       the four deblockings and the debanding at their five levels, their shaders against the references, an undamaged picture to the bit
 dlssnr_harness.exe --tclean --study   the comparison the methods were chosen on (--ladder, --cost, --withnr: parts of it)
+dlssnr_harness.exe --tclean --files <clips.bin>   every method on clips.py's real clips; --net <x.net>: another network than the filter's
+python deblock_net\clips.py learn|judge   the film clips the deblocking network learns on, and those that judge it (FFmpeg)
+deblock_net\train.exe            the network's trainer, on the processor (train.cpp says how to build and call it); to_resource.py embeds what it makes
+dlssnr_harness.exe --warp ...     any suite that takes no NVIDIA card, on Direct3D's software device: exactness checked while the card is busy
 python clean_refs.py              real encodes and FFmpeg's filters on them, then --tclean --files clean_refs and --cambi
 dlssnr_harness.exe --tlogo        six logos laid over a film, found, fitted and taken out; the shaders against the reference
 dlssnr_harness.exe --tlogo --study   the comparison the hiding was made on, every logo through x264 too

@@ -7,6 +7,19 @@
 // The network works on cells of 2 x 2 luma pixels and their Cb and Cr: 6 values in, 6 changes out.
 //   f0 = relu(conv(x));  h = relu(conv(f0)) ...;  g = relu(conv(h) + f0);  y = x + kOut * conv(g)
 // 3 x 3 convolutions, C features. Values are (code - 128) / 64; the changes are in code levels.
+//
+// To build it, in a Visual Studio x64 prompt:
+//   cl /EHsc /std:c++20 /O2 /arch:AVX2 /fp:fast /openmp /MT /DNOMINMAX train.cpp
+//
+// The network the filter embeds, from clips.py's learn and learn --grain in one folder and judge's
+// file there as eval.bin; about an hour on eight cores:
+//   CLEAN=0.5 train train clips a.net 24 12321 30000 0.3
+//   CLEAN=4   train train clips b.net 24 12321 15000 0.3 a.net
+//   CLEAN=4   train train clips c.net 24 12321 40000 0.1 b.net
+//   python to_resource.py c.net
+// CLEAN is how dear a change to an undamaged picture is. Dear from the start, the network learns to
+// change nothing; lambda is the weight of keeping the texture's energy against the plain error, and
+// at 0.3 to the end it sharpened good encodings past the film.
 #include <immintrin.h>
 #include <omp.h>
 #define _CRT_SECURE_NO_WARNINGS
