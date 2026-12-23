@@ -165,6 +165,7 @@ void CFrameMaker::SetMotion(const Source source, const CMotionStage::FlowSetting
 	m_mergedPair = 0;
 	m_pairMotion = Motion::None;
 	m_synthPair = 0;
+	m_bMotionSet = true;
 	ForgetMotionTimes();
 	ReleaseUnusedMotion();
 }
@@ -510,6 +511,10 @@ bool CFrameMaker::Prepare(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, 
 {
 	if (m_bReady) {
 		ReapRife(false);
+		if (m_bMotionSet) {
+			EnsurePairMotion(pContext);   // another source: its cells with it
+			EnsureSynth();
+		}
 		if (m_wanted == Generator::Vfg) {
 			StartVfg();   // asked for once EchoFG was ready, or another size
 		} else if (m_wanted == Generator::Rife) {
@@ -526,18 +531,10 @@ bool CFrameMaker::Prepare(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, 
 	m_pSamplerPoint = pSamplerPoint;
 	m_pSamplerLinear = pSamplerLinear;
 	const UINT w = Width(), h = Height();
-	// A picture more than 2560 wide is synthesised in cells of 4 pixels, as its motion is
-	// analysed at half its size: on the RTX 4060, a 4K HDR film's made picture took 6.6 ms
-	// in cells of 2 and 4.6 in cells of 4, and it came as near the picture truly between
-	// the two (43.66 dB against 43.51; harness --techoperf --techotriplet).
-	m_Synth.SetAnalysisScale(w > 2560 ? 4 : 2);
-	bool bReady = m_Synth.Init(pDevice) && m_Synth.Ensure(pDevice, w, h);
 	// The motion on the pair, for when the renderer's stage has none for it: NVIDIA Optical
 	// Flow as SetMotion asks (as it comes, about 540 lines, unless told otherwise); EchoStorm's
 	// where it cannot start, and EchoStorm's alone when that is asked for (EnsurePairMotion).
-	if (bReady) {
-		bReady = EnsurePairMotion(pContext);
-	}
+	bool bReady = m_Synth.Init(pDevice) && EnsurePairMotion(pContext) && EnsureSynth();
 	if (bReady) {
 		const DXGI_FORMAT madeFormat = m_format == DXGI_FORMAT_R10G10B10A2_UNORM ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
 		for (int i = 0; i < kMaxMade; i++) {
@@ -565,6 +562,20 @@ std::wstring CFrameMaker::Status() const
 {
 	std::wstring motion = m_PairFlow.HasFlow() ? m_PairFlow.GetStatusLine() : m_EchoFlow.Status();
 	return std::format(L"{} / {}", motion, m_Synth.Status());
+}
+
+// EchoFG's cells for the motion it is given. Optical Flow's is a vector for 8 x 8 pixels of a
+// 1080p picture, so that cells of 2 hold no more of it than cells of 4, which come 0.04 dB nearer the
+// film's own pictures at half the time (harness --tfggen --fgcells, 1080p, one picture in 2 and in 4).
+// EchoStorm's is a vector a pixel, for which its own cells of 2 are kept, but for a picture more
+// than 2560 wide, whose motion is analysed at half its size: on the RTX 4060, a 4K HDR film's made
+// picture took 6.6 ms in cells of 2 and 4.6 in cells of 4, and it came as near the picture truly
+// between the two (43.66 dB against 43.51; harness --techoperf --techotriplet).
+bool CFrameMaker::EnsureSynth()
+{
+	m_bMotionSet = false;
+	m_Synth.SetAnalysisScale(Width() > 2560 || (m_source != Source::EchoStorm && m_PairFlow.HasFlow()) ? 4 : 2);
+	return m_Synth.Ensure(m_pDevice, Width(), Height());
 }
 
 // What measuring on the pair needs for the source asked: Optical Flow made for its settings

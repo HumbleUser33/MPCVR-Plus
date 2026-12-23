@@ -84,6 +84,7 @@ public:
 	// motion, was told the same.
 	void SetMotion(Source source, const CMotionStage::FlowSettings& pairFlow, UINT echoScale = 0);
 	Source MotionSource() const { return m_source; }
+	uint32_t SynthCells() const { return m_Synth.AnalysisScale(); }   // EchoFG's, pixels
 	// Edge Aegis (CEdgeAegis) on EchoStorm's vectors, where EchoStorm is the source asked for: the
 	// pair measured backward as well, and the forward vectors refined and filled against it; with
 	// bHalf, at half resolution on pictures more than 2560 wide, there and on Source::Merged's
@@ -239,6 +240,7 @@ public:
 
 private:
 	bool EnsurePairMotion(ID3D11DeviceContext* pContext);
+	bool EnsureSynth();
 	bool MeasurePair(ID3D11DeviceContext* pContext, UINT encoding);
 	// The motion the pair's pictures stand on, measured or made one here where it has to be, and
 	// EchoFG's name for the pair with it (pairKey).
@@ -316,6 +318,7 @@ private:
 	Source m_source = Source::OpticalFlow;
 	CMotionStage::FlowSettings m_pairFlow;
 	UINT m_echoScale = 0;
+	bool m_bMotionSet = false;   // since EchoFG's cells were last chosen (EnsureSynth)
 	bool m_bReady = false;
 	bool m_bFailed = false;
 	Motion m_motion = Motion::None;      // what the last picture made stood on

@@ -1262,9 +1262,9 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 			Check(bMaker, std::format("the frame maker at {}x{} ({})", W, H, (const char*)CW2A(maker.Status().c_str())).c_str());
 			if (bMaker) {
 				// What it should make: a synthesis of its own, its first picture, in the cells the
-				// renderer takes at this size (4 past 2560 wide).
+				// renderer takes at this size and for this motion.
 				CEchoSynth11 expectedSynth;
-				expectedSynth.SetAnalysisScale(W > 2560 ? 4 : 2);
+				expectedSynth.SetAnalysisScale(maker.SynthCells());
 				std::vector<uint8_t> expected;
 				const bool bExpected = expectedSynth.Init(dev) && expectedSynth.Ensure(dev, W, H)
 					&& expectedSynth.Make(ctx, texA.pShaderResource, texC.pShaderResource, flow.MotionView(), outUav, t, 0, 203.0f, 0.6f, 1.0f)
@@ -1297,13 +1297,12 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 			CComPtr<ID3D11ShaderResourceView> slotView;
 			// (each its own, from its first picture: the grain's seed counts the pictures made)
 			CEchoSynth11 kept, fresh, fresh2, stale;
-			for (CEchoSynth11* s : { &kept, &fresh, &fresh2, &stale }) {
+			for (CEchoSynth11* s : { &kept, &fresh }) {
 				s->SetAnalysisScale(cells);
 			}
 			bool bKeep = SUCCEEDED(dev->CreateTexture2D(&md, nullptr, &slot)) && SUCCEEDED(dev->CreateTexture2D(&md, &zeroData, &still))
 				&& SUCCEEDED(dev->CreateShaderResourceView(slot, nullptr, &slotView))
-				&& kept.Init(dev) && kept.Ensure(dev, W, H) && fresh.Init(dev) && fresh.Ensure(dev, W, H)
-				&& fresh2.Init(dev) && fresh2.Ensure(dev, W, H) && stale.Init(dev) && stale.Ensure(dev, W, H);
+				&& kept.Init(dev) && kept.Ensure(dev, W, H) && fresh.Init(dev) && fresh.Ensure(dev, W, H);
 			int same = 0, made = 0;
 			for (const float tk : times) {
 				std::vector<uint8_t> k, f;
@@ -1323,6 +1322,10 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 			bool bMaker = bKeep && sp.Init(dev, spError) && maker.Take(dev, ctx, texA.pTexture, whole, bStarted)
 				&& maker.Take(dev, ctx, texC.pTexture, whole, bStarted)
 				&& maker.Prepare(dev, ctx, sp.InputLayout(), sp.VertexShader(), sp.SamplerPoint(), sp.SamplerLinear());
+			for (CEchoSynth11* s : { &fresh2, &stale }) {
+				s->SetAnalysisScale(maker.SynthCells());
+				bMaker = bMaker && s->Init(dev) && s->Ensure(dev, W, H);
+			}
 			int sameMaker = 0, madeMaker = 0;
 			bool bStaleDiffers = false;
 			for (int i = 0; i < 4 && bMaker; i++) {
