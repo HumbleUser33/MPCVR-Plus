@@ -1,9 +1,9 @@
 # The reference numbers
 
-`run_all_report.txt` here is what the whole battery measured on 13 December 2026, on an
+`run_all_report.txt` here is what the whole battery measured on 23 December 2026, on an
 RTX 4060 (driver 621.40) with the Windows desktop in HDR, Windows' hardware-accelerated GPU
 scheduling on and NVIDIA's *Prefer maximum performance* set in the driver's global settings,
-all forty-nine steps green. The filter and the tools are the code of `bb12afe2`, as the
+all forty-nine steps green. The filter and the tools are the code of `56e93939`, as the
 report's commit line says, both built by MSVC 14.44. `run_all.cmd` masks
 the working folder and the user's profile in it (`<repo>`, `%USERPROFILE%`). It is the thing a
 merge from upstream is compared against, at step 8 of
@@ -38,6 +38,41 @@ down. The tables move with:
 So the baseline is a local artefact of a known-good state, not a universal truth. When a
 merge lands and the numbers are explained, replace this file with the new report — that is
 step 10.
+
+## 23 December 2026: the whole code gone over
+
+Against the report it replaces (`bb12afe2`, 13 December), 3941 rows compared, 252 moved, none gone
+and 256 new, no failure in either; forty-nine steps, as before. The machine, its driver and the
+filter's saved settings are those of 13 December. The code since is the audit's, `80f1bb7f` to
+`56e93939`: faults put right in the filters, two deblockings that keep the picture sharp, EchoFG and
+the motion made cheaper, pictures presented with a sync interval of 0, HDR output with three
+buffers, the settings in one table.
+
+- The 256 new rows, for most: "artifact removal on film" (159), the grid's filter and the network
+  beside PP7 and SPP; "artifact removal through the filter" (43 in each depth), the same two played,
+  and on every run that cleans nothing the settings changed under a paused picture and the 3D
+  conversion turned on in the middle of the film; "the generated 4:4:4 chroma pass" (24), the EWA
+  kernels; "the cadence slips' schedule" (8), refreshes the system misses; and "the dither before
+  output" (5), the dither put on by the last step.
+- 252 rows moved:
+  - 127 of "the cadence slips' schedule", none of them in truth: four tests came in the middle and
+    the rows after are matched some places off. Without those four the step is the same to the
+    character;
+  - 66 of "upscalers on film", all Lanczos3, which reads its second sample now: from -0.23 to +4.7
+    dB, and +0.9 on average;
+  - 30 of the Settings page's five steps, the places of Lanczos3, Catmull-Rom, Spline36 and Bicubic
+    sharp in their lists;
+  - 4 of "chroma through the filter", all Catmull-Rom's, 0.31 to 0.75 dB up;
+  - 3 times of the harness's own passes, the cleaned vectors worked out in 1.55 ms for 1.67;
+  - 11 of the logo step, its logos through x264, as from one run to the next; the largest 49.17 to
+    48.66 dB;
+  - 3 of "HDR settings changed while playing", one picture more or less in a window of 1.5 s;
+  - 1 of "the picture made for a cadence slip", the cell EchoFG works in, 2 to 4;
+  - 7 times: VFG's, which go between 6.3 and 6.9 ms from one run to the next with the harness of
+    either date; the Total of the snapshot step and of the HDR curve on an RTX Video HDR picture; and
+    the pipeline's upload to done, 7.96 to 12.22 ms. That last is the machine's: the harness of 13
+    December, run in turns with this one the same night, gave 11.4 to 13.0 ms and this one 11.4 to
+    12.4, the GPU's own time the same 7.8 in both reports.
 
 ## 13 December 2026: RIFE in the frame generation's list, OccFG out of it
 
