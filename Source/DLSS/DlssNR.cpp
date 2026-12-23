@@ -1018,15 +1018,20 @@ bool CDlssNR::OpenOnD3D12(const wchar_t* which, ID3D11Texture2D* pTex11, CComPtr
 
 bool CDlssNR::SetGuideSlot(GuideSlot& slot, const wchar_t* which, ID3D11Texture2D* pTex11)
 {
-	if (!pTex11) {
-		slot = {};
-		return true;
-	}
-	if (slot.p11 == pTex11 && slot.p12) {
+	if (slot.p11 == pTex11 && (slot.p12 || !pTex11)) {
 		return true;
 	}
 
+	// The network of the picture before may be reading it still, and a texture let go of under a
+	// queue that works on it takes the device with it: seen on a film the network was too slow for,
+	// whose queue is never empty.
+	if (slot.p12) {
+		DrainGpu();
+	}
 	slot = {};
+	if (!pTex11) {
+		return true;
+	}
 	if (!OpenOnD3D12(which, pTex11, slot.p12)) {
 		return false;
 	}
