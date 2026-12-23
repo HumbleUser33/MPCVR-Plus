@@ -3535,10 +3535,11 @@ HRESULT CDX11VideoProcessor::CopySample(IMediaSample* pSample)
 			updateStats = true;
 		}
 
-		if ((m_bChromaReplacedVP || m_bCleanVP) && m_D3D11VP.IsReady() && m_TexSrcVideo.desc.Usage == D3D11_USAGE_DYNAMIC) {
+		if (PlanesRead() && m_TexSrcVideo.desc.Usage == D3D11_USAGE_DYNAMIC) {
 			// The frame arrives in the decoder's own texture and is copied into this
-			// one, which the chroma pass or the artifact removal then reads. A dynamic
-			// texture, the one a frame from memory is mapped into, cannot take a copy.
+			// one, which the shaders then read. A dynamic texture, the one a frame from
+			// memory is mapped into, is documented as read by the GPU and written by the
+			// CPU alone, and as laid out a line after the other.
 			hr = m_TexSrcVideo.CreateEx(m_pDevice, m_srcParams.DX11Format, m_srcParams.pDX11Planes,
 				m_srcWidth, m_srcHeight, Tex2D_DefaultShader);
 			if (FAILED(hr)) {
@@ -3604,7 +3605,7 @@ HRESULT CDX11VideoProcessor::CopySample(IMediaSample* pSample)
 			updateStats = true;
 		}
 
-		if ((m_bChromaReplacedVP || m_bCleanVP) && m_TexSrcVideo.pTexture && m_TexSrcVideo.desc.Usage != D3D11_USAGE_DYNAMIC) {
+		if (PlanesRead() && m_TexSrcVideo.pTexture && m_TexSrcVideo.desc.Usage != D3D11_USAGE_DYNAMIC) {
 			// A frame from memory is mapped into this texture, so it goes back to
 			// dynamic, whatever a decoder texture made of it before.
 			hr = m_TexSrcVideo.CreateEx(m_pDevice, m_srcParams.DX11Format, m_srcParams.pDX11Planes,

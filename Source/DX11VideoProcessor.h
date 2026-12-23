@@ -334,6 +334,8 @@ private:
 	CDX11LogoHider m_Logo;
 	bool LogoFormatOk(const FmtConvParams_t& params) const;
 	bool CleanVPWanted(const FmtConvParams_t& params) const;
+	// The shaders read the film's planes: they convert it, rebuild its chroma or clean it.
+	bool PlanesRead() { return m_bChromaReplacedVP || m_bCleanVP || !m_D3D11VP.IsReady(); }
 	std::wstring LogoFilm() const;
 	bool CleaningAllowed(UINT width = 0, UINT height = 0) const;
 	bool CleanDeepWanted(const FmtConvParams_t& params, const bool bShaders, const UINT width, const UINT height) const;
