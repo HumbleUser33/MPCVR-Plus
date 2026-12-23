@@ -105,7 +105,7 @@ RWByteAddressBuffer state : register(u0);
 [numthreads(1, 1, 1)]
 void main()
 {
-	float gate = 0;
+	float2 gate = 0;
 	[loop] for (uint p = 0; p < planes; p++) {
 		const uint at = p * STATE_BYTES;
 		uint2 phase = state.Load2(at + 8);
@@ -158,15 +158,16 @@ void main()
 			asked.x = wanted | seen;
 		}
 
-		// Between 1.10 and 1.30 the two ways together: undamaged pictures stay under 1.06, MPEG-2
+		// The filter, between 1.16 and 1.36 the two ways together: undamaged pictures stay under
+		// 1.06, a film's own frame reduced to half its size keeps 1.15 of its codec's grid, MPEG-2
 		// and MPEG-4 films over 1.47 (tools/dlssnr_probe).
-		const float sure = saturate((ratioHere - 1.10) / 0.20);
-		gate = p == 0 ? sure : gate;
-		float limit = min(strength * excess, 8.0) * gate;
+		// The network is told of it from 1.10 on, as it was while it learnt.
+		gate = p == 0 ? float2(saturate((ratioHere - 1.10) / 0.20), saturate((ratioHere - 1.16) / 0.20)) : gate;
+		float limit = min(strength * excess, 8.0) * gate.y;
 		limit = limit < 0.05 ? 0.0 : limit;
 		state.Store2(at, asuint(float2(limit, 16.0 * limit + 4.0)));
 		state.Store2(at + 8, phase);
-		state.Store2(at + 16, asuint(float2(gate, ratioHere)));
+		state.Store2(at + 16, asuint(float2(gate.x, ratioHere)));
 		state.Store2(at + 24, asked);
 	}
 }

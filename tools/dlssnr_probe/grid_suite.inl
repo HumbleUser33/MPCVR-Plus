@@ -243,7 +243,7 @@ static GridCpu GridDecide(const std::vector<std::vector<double>>& planes, int W,
 		g.ratio *= sum[a][0] / n / std::max(rest, 0.02);
 		excess += 0.5 * std::max(sum[a][0] / n - rest, 0.0);
 	}
-	g.gate = gate < 0 ? std::clamp((g.ratio - 1.10) / 0.20, 0.0, 1.0) : gate;
+	g.gate = gate < 0 ? std::clamp((g.ratio - 1.16) / 0.20, 0.0, 1.0) : gate;
 	g.limit = std::min(strength * excess, 8.0) * g.gate;
 	g.limit = g.limit < 0.05 ? 0 : g.limit;
 	g.beta = 16 * g.limit + 4;
@@ -524,9 +524,16 @@ static int RunGrid(CGridGpu& grid, const std::vector<Picture>& pics, CaseIndex c
 			std::vector<float> want = in.y;
 			const std::vector<float> uv = Interleave(in.cb, in.cr);
 			want.insert(want.end(), uv.begin(), uv.end());
+			size_t here = 0, by = 0;
 			for (size_t i = 0; i < want.size(); i++) {
-				moved += words[i] != (uint16_t)std::lround(std::clamp(want[i], 0.0f, 1.0f) * 65535.0f);
+				const int d = std::abs((int)words[i] - (int)std::lround(std::clamp(want[i], 0.0f, 1.0f) * 65535.0f));
+				here += d != 0;
+				by = std::max(by, (size_t)d);
 			}
+			if (here) {
+				Out("  %-10s %ls: %zu samples moved, by %zu at most\n", c, p.name.c_str(), here, by);
+			}
+			moved += here;
 			ratio = std::max(ratio, reading.ratio);
 			if (reading.limit > 0) {
 				Out("  %-10s %ls: the grid's steps %.3f times the others, moved by %.2f codes at most\n", c, p.name.c_str(), reading.ratio, reading.limit);

@@ -570,7 +570,7 @@ int main(int argc, char** argv)
 		std::vector<Pair> e; Net n;
 		if (!LoadPairs(argv[2], e, true) || !Load(n, argv[3])) { printf("cannot read\n"); return 1; }
 		for (auto& p : e) p.grid = GridGate(p.dec, p.w, p.h);
-		Eval(n, e, argc > 4 ? (float)atof(argv[4]) : 1.0f, false, nullptr);
+		Eval(n, e, argc > 4 ? (float)atof(argv[4]) : 1.0f, false, argc > 5 ? argv[5] : nullptr);
 		g_grid = false;
 		printf("without the grid:\n");
 		Eval(n, e, argc > 4 ? (float)atof(argv[4]) : 1.0f, true, nullptr);
