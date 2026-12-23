@@ -118,6 +118,23 @@ void CFrameMaker::SetEdgeAegis(const bool bOn, const bool bHalf)
 	m_pairMotion = Motion::None;
 	m_synthPair = 0;
 	ForgetMotionTimes();
+	ReleaseUnusedMotion();
+}
+
+// What another source of motion left behind, up to 250 MB at 2160p. Made again where it is wanted
+// after all: EchoStorm where Optical Flow does not start (EnsurePairMotion).
+void CFrameMaker::ReleaseUnusedMotion()
+{
+	const bool bAegis = m_source == Source::Merged || (m_source == Source::EchoStorm && m_bEdgeAegis);
+	if (!bAegis) {
+		m_Aegis.Release();
+	}
+	if (!bAegis || m_source != Source::EchoStorm) {
+		m_EchoBack.Release();
+	}
+	if (m_source != Source::EchoStorm) {
+		m_EchoFlow.Release();
+	}
 }
 
 // Another motion costs another time: EchoFG's are timed again from the next pair (the renderer
@@ -148,6 +165,7 @@ void CFrameMaker::SetMotion(const Source source, const CMotionStage::FlowSetting
 	m_pairMotion = Motion::None;
 	m_synthPair = 0;
 	ForgetMotionTimes();
+	ReleaseUnusedMotion();
 }
 
 std::wstring CFrameMaker::MotionText() const
@@ -382,13 +400,13 @@ bool CFrameMaker::TakeRife(ID3D11DeviceContext* pContext, const int k, const int
 	return true;
 }
 
-void CFrameMaker::Release()
+void CFrameMaker::Release(const bool bWait)
 {
 	StopVfg();
 	m_Vfg.Release();
 	m_vfgState.store(kVfgNone);
-	StopRife(true);
-	ReapRife(true);
+	StopRife(bWait);
+	ReapRife(bWait);
 	m_bRifeFailed = false;
 	Reset();
 	m_Synth.Release();
@@ -484,12 +502,11 @@ bool CFrameMaker::Prepare(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, 
 	ID3D11SamplerState* pSamplerPoint, ID3D11SamplerState* pSamplerLinear)
 {
 	if (m_bReady) {
+		ReapRife(false);
 		if (m_wanted == Generator::Vfg) {
 			StartVfg();   // asked for once EchoFG was ready, or another size
 		} else if (m_wanted == Generator::Rife) {
 			StartRife();
-		} else {
-			ReapRife(false);
 		}
 		return true;
 	}

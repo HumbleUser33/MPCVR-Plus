@@ -714,7 +714,6 @@ private:
 	uint64_t m_fgRifeJudgedFrames = 0, m_fgRifeJudgedTaken = 0;   // RIFE's counts as FgJudge last judged them
 	unsigned m_fgRifeJudgedShort = 0;          // and the frames not made or left out, then
 	int m_fgHeldRife = -1;                     // RIFE's picture asked for the frame held back, not done in time
-	int m_fgHeldRifeIndex = 0;                 // the made picture that frame is
 	unsigned m_fgShortNoted = 0;               // pictures with no time noted in the trace, the first few
 	std::atomic<int> m_cadenceAhead = 0;       // how much earlier samples are asked for so that one can be made, 100 ns
 	unsigned m_cadenceMadeFailed = 0;          // forced slips a made picture could not be had for
@@ -738,7 +737,7 @@ private:
 	bool CadencePresentMade(const CPresentSchedule::Plan& plan, CComPtr<ID3D11Texture2D>& pBackBuffer, bool bMeasure, bool bTrace, const CPacingTrace::Picture& traced);
 	void CadenceUpdateAhead();
 	void CadenceReset();
-	void CadenceRelease();
+	void CadenceRelease(bool bWait = true);   // bWait: for RIFE's session, if one is being made
 	// rtSubtitles: the subtitles of that time, a made picture's; INVALID_TIME, the picture's own.
 	void DrawOverlays(ID3D11Texture2D* pBackBuffer, HRESULT& hr, REFERENCE_TIME rtSubtitles = INVALID_TIME);
 

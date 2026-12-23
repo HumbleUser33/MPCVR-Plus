@@ -3834,6 +3834,7 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 	}
 
 	RecoverDlssNR();
+	m_FrameMaker.Reap();
 	StallForTest();
 
 	// GPU time of each step, only while the statistics show it. A new sample has had
@@ -5826,6 +5827,7 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 		m_DlssNRTimes.Reset();
 	}
 	bool bScreenWanted = false;   // what the frame generation wants of the screen may have changed
+	bool bFgStopped = false;
 	bool changeBuffers = false;   // and of the swap chain
 	if (m_bDlssRenderAhead != bRenderAheadBefore) {
 		// So does the step the pictures were keeping, and the line that says how they are timed.
@@ -5850,6 +5852,7 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 			m_bMadeGeneratorSet = false;
 		}
 		changeBuffers = (m_iFrameGen == FRAMEGEN_Off) != (config.iFrameGen == FRAMEGEN_Off);
+		bFgStopped = config.iFrameGen == FRAMEGEN_Off;
 		m_iFrameGen = config.iFrameGen;
 		m_iFrameGenTarget = config.iFrameGenTarget;
 		m_iFrameGenVfgQuality = config.iFrameGenVfgQuality;
@@ -5857,6 +5860,11 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 		CadenceReset();
 		UpdateStatsPresent();
 		bScreenWanted = true;
+	}
+	if (bFgStopped && CadenceSlips() != CADENCE_SLIPS_OnCutOrMade) {
+		// Its generator and its pictures, hundreds of megabytes at 2160p, go with it; the hiccups'
+		// interpolated ones would ask for them again.
+		CadenceRelease(false);
 	}
 	if (bScreenWanted) {
 		// The screen follows at once while a film is open, on a thread of its own: this one holds

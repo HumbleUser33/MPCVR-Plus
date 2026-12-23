@@ -166,14 +166,14 @@ void CDX11VideoProcessor::CadenceReset()
 	m_bCadenceRetimeEcho = false;
 }
 
-void CDX11VideoProcessor::CadenceRelease()
+void CDX11VideoProcessor::CadenceRelease(const bool bWait)
 {
 	CadenceReset();
 	m_MotionStage.ReleaseCutOnly();
 	m_MotionStage.ReleaseSlot(kMotionMade);
 	m_MotionStage.ReleaseSlot(kMotionMadeRaw);
 	m_MotionStage.ReleaseSlot(kMotionMadeBack);
-	m_FrameMaker.Release();
+	m_FrameMaker.Release(bWait);
 	m_bMadeGeneratorSet = false;
 	m_TexCadenceKeep.Release();
 	m_TexFgDraw.Release();
@@ -601,10 +601,10 @@ bool CDX11VideoProcessor::FgHeldByRife(ID3D11Texture2D* pBackBuffer)
 {
 	const int k = m_fgHeldRife;
 	m_fgHeldRife = -1;
-	if (k < 0 || !(m_fgHeld.t > 0.0f && m_fgHeld.t < 1.0f) || !m_FrameMaker.TakeRife(m_pDeviceContext, k, m_fgHeldRifeIndex)) {
+	if (k < 0 || !(m_fgHeld.t > 0.0f && m_fgHeld.t < 1.0f) || !m_FrameMaker.TakeRife(m_pDeviceContext, k, 0)) {
 		return false;
 	}
-	FgCompose(pBackBuffer, m_fgHeld, m_fgHeldRifeIndex, nullptr, m_fgHeldRow.rtStart);
+	FgCompose(pBackBuffer, m_fgHeld, 0, nullptr, m_fgHeldRow.rtStart);
 	return true;
 }
 
@@ -785,6 +785,10 @@ bool CDX11VideoProcessor::FgPresentFrames(const int n, CComPtr<ID3D11Texture2D>&
 			}
 		}
 	}
+	// A made picture is composed at once where it is shown from, and its texture is free for the
+	// next: one serves them all, and two in turn where VFG writes them, since CUDA waits for the
+	// last draw that read the one it is given.
+	const auto Slot = [&]() { return m_FrameMaker.MakesVfg() ? made & 1 : 0; };
 	const auto Make = [&](const int i) {
 		CPresentSchedule::Plan& f = frames[i];
 		if (!(f.t > 0.0f && f.t < 1.0f)) {
@@ -817,12 +821,12 @@ bool CDX11VideoProcessor::FgPresentFrames(const int n, CComPtr<ID3D11Texture2D>&
 				}
 				m_PreciseSleep.Sleep(std::min(1.0, (double)(tickLatest - tickNow) / ticksPerMs));
 			}
-			if (m_FrameMaker.TakeRife(m_pDeviceContext, rifeOf[i], made)) {
-				return made++;
+			if (m_FrameMaker.TakeRife(m_pDeviceContext, rifeOf[i], 0)) {
+				made++;
+				return 0;
 			}
 			if (bHeld) {
 				m_fgHeldRife = rifeOf[i];
-				m_fgHeldRifeIndex = made;   // where EchoFG makes it, below
 			}
 		}
 		const long long tickMade = std::max((long long)GetPreciseTick(), m_fgGpuFree) + (long long)(madeMs * ticksPerMs);
@@ -838,14 +842,16 @@ bool CDX11VideoProcessor::FgPresentFrames(const int n, CComPtr<ID3D11Texture2D>&
 					: std::wstring(L"not done in time"),
 				madeMs, m_PresentSchedule.Depth() + m_PresentSchedule.FrameQueue()));
 		}
-		if (cut == 1 || !bPair || !bInTime || made >= CFrameMaker::kMaxMade || !CadenceMake(f.t, made, made == 0)) {
+		const int slot = Slot();
+		if (cut == 1 || !bPair || !bInTime || made >= CFrameMaker::kMaxMade || !CadenceMake(f.t, slot, made == 0)) {
 			m_fgShort += (bInTime || cut == 1 || !bCounted) ? 0 : 1;
 			m_PresentSchedule.FrameNotMade(cut == 1);
 			f.t = f.t < 0.5f ? 0.0f : 1.0f;
 			return 0;
 		}
 		m_fgGpuFree = tickMade;
-		return made++;
+		made++;
+		return slot;
 	};
 
 	// Every frame but the last on its own refresh; the last composed and held.

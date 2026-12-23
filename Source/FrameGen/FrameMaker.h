@@ -150,7 +150,8 @@ public:
 	uint64_t RifeFrames() const { return m_rifeFrames; }
 	uint64_t RifeAsked() const { return m_rifeAsked; }
 	uint64_t RifeTaken() const { return m_rifeTaken; }
-	void Release();
+	void Release(bool bWait = true);        // false: RIFE's session, if it is being made, is let go of by Reap
+	void Reap() { if (!m_rifeStopping.empty()) ReapRife(false); }
 	// The next picture follows nothing: a seek, another place, the slips back after a while.
 	void Reset();
 
@@ -228,6 +229,7 @@ private:
 	bool EnsurePairMotion(ID3D11DeviceContext* pContext);
 	bool MeasurePair(ID3D11DeviceContext* pContext, UINT encoding);
 	void ForgetMotionTimes();
+	void ReleaseUnusedMotion();
 	void StartVfg();
 	void StopVfgModel();
 	void StopVfg();
