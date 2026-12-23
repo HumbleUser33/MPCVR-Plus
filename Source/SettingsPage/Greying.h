@@ -75,7 +75,7 @@ struct Greying {
 	bool bMotionSR;          // the vectors DLSS Super Resolution is given as it enlarges, and the label
 	bool bMotionNR;          // DLSS 5 NR's network's
 	bool bMotionDlaa;        // the DLAA's: the Picture cleaner's, DLSS Super Resolution's DLAA's
-	bool bMotionMade;        // what EchoFG's pictures stand on, and its label
+	bool bMotionMade;        // what EchoFG's and OccFGv2's pictures stand on, and its label
 	bool bMotionEdgeAegisHalf;   // Edge Aegis at half resolution on 4K pictures
 	bool bMotionResolution;  // the motion vectors' resolution, its label and value
 };
@@ -183,7 +183,8 @@ inline Greying GreyingFor(const Settings_t& s, bool bWin8, bool bWin10, bool bDo
 	g.bMotionSR = bDlssSR;
 	g.bMotionNR = s.bUseD3D11 && s.bDlssNR;
 	g.bMotionDlaa = bCleaner || (bDlssSR && s.bDlssSRDlaa);
-	g.bMotionMade = bRenderAhead && (s.iFrameGen == FRAMEGEN_Auto || s.iFrameGen == FRAMEGEN_EchoFG || s.iFrameGen == FRAMEGEN_Rife
+	g.bMotionMade = bRenderAhead && (s.iFrameGen == FRAMEGEN_Auto || s.iFrameGen == FRAMEGEN_EchoFG || s.iFrameGen == FRAMEGEN_OccFGv2
+		|| s.iFrameGen == FRAMEGEN_Rife
 		|| (s.iFrameGen == FRAMEGEN_Off && s.iCadenceSlips == CADENCE_SLIPS_OnCutOrMade));
 	g.bMotionEdgeAegisHalf = g.bMotionMade && (s.iMotionMade == MOTION_MADE_Merged || s.iMotionMade == MOTION_MADE_EchoStormAegis);
 	g.bMotionResolution = g.bMotionSR || g.bMotionNR || g.bMotionDlaa || g.bMotionMade || g.bFrameGenVfg;

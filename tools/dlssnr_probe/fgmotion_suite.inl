@@ -52,6 +52,8 @@ namespace temporal {
 
 // The folder of the film: --fgfilm, or fg_truth's.
 static std::wstring g_fgFilm = L"upscale_refs\\fg_truth";
+// --fgocc2: OccFGv2 makes the pictures in --tfgmotion, and not EchoFG.
+static bool g_fgOcc2 = false;
 
 namespace {
 
@@ -979,7 +981,7 @@ struct FgGrain {
 };
 
 // The film at W x H, one picture in `step` given to the sources, EchoFG making the ones
-// between from each source's vectors, as the filter has it (SetJudged).
+// between from each source's vectors, or OccFGv2 (--fgocc2).
 bool RunFgFilm(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFactory* factory, CStabilizerPasses& sp, CFgPasses& fp,
 	int W, int H, int step, const std::vector<FgSource>& which, const FgGrain& grain = {})
 {
@@ -1004,7 +1006,7 @@ bool RunFgFilm(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFactory* 
 	std::vector<std::unique_ptr<CEchoSynth11>> synth(SrcCount);
 	for (FgSource k : which) {
 		synth[k] = std::make_unique<CEchoSynth11>();
-		synth[k]->SetJudged(true);   // EchoFG as the filter has it
+		synth[k]->SetJudged(g_fgOcc2);
 		if (!synth[k]->Init(dev) || !synth[k]->Ensure(dev, W, H)) {
 			Check(false, ("EchoFG: " + std::string(CW2A(synth[k]->Status().c_str()))).c_str());
 			return false;
@@ -1623,7 +1625,7 @@ bool RunFgVariantFilm(ID3D11Device* dev, ID3D11DeviceContext* ctx, IWICImagingFa
 	std::vector<std::unique_ptr<CEchoSynth11>> synth(count);
 	for (size_t k = 0; k < count; k++) {
 		synth[k] = std::make_unique<CEchoSynth11>();
-		synth[k]->SetJudged(true);   // as the filter's frame maker has it
+		synth[k]->SetJudged(g_fgOcc2);
 		if (!synth[k]->Init(dev) || !synth[k]->Ensure(dev, W, H)) {
 			Check(false, ("EchoFG: " + std::string(CW2A(synth[k]->Status().c_str()))).c_str());
 			return false;

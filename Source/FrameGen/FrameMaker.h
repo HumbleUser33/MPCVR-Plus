@@ -60,6 +60,11 @@
 // Direct3D 12 queue of its own, it is asked for the pictures of an interval as soon as the pair is
 // there (RifePair, RifeAsk), and each is taken when its refresh comes only if it is done (TakeRife);
 // EchoFG makes the others, and everything else -- the hiccups, the budget, MadeMs -- is EchoFG's.
+//
+// OccFGv2 is EchoFG with passes of the filter's own round its synthesis (CEchoSynth11::SetJudged):
+// the same object, the same motion and the same times, which are then its own. What is said of
+// EchoFG here holds for it. Asked for, or standing in for VFG (SetGenerator's bOccFGv2), it steps
+// down to EchoFG where the GPU has no time for those passes (StepDownOcc).
 
 class CFrameMaker
 {
@@ -68,7 +73,7 @@ public:
 	static constexpr float kWhiteNits = 203.0f;   // the SDR white an HDR picture is compared and made under
 	// StageMerged: the stage's two fields made one here, and Edge Aegis on it.
 	enum class Motion { None, Stage, OpticalFlow, EchoStorm, Vfg, StageMerged };
-	enum class Generator { EchoFG, Vfg, Rife };
+	enum class Generator { EchoFG, Vfg, Rife, OccFGv2 };
 	// What EchoFG's pictures stand on (Settings_t::iMotionMade): Optical Flow as it comes, where
 	// it runs, EchoStorm's estimate where not; Optical Flow cleaned as DLSS SR has it; EchoStorm's
 	// estimate always; or Merged, Optical Flow cleaned with the camera model and given its raw vector
@@ -98,21 +103,26 @@ public:
 
 	// Which makes the pictures, and with VFG which of its models (CVfgGenerator::Mode): VFG is
 	// loaded at the next Prepare, and EchoFG makes them until it is ready, and for good where it
-	// cannot be (VfgStatus says why). Asked again, it takes back the model asked for after a
-	// step down.
-	void SetGenerator(Generator generator, unsigned vfgMode);
+	// cannot be (VfgStatus says why). bOccFGv2: OccFGv2 makes them in EchoFG's place. Asked again,
+	// it takes back the model asked for after a step down, and OccFGv2.
+	void SetGenerator(Generator generator, unsigned vfgMode, bool bOccFGv2 = false);
 	Generator Wanted() const { return m_wanted; }
 	// The lines VFG measures its motion on, 0 for its own: its model is loaded again for others,
 	// as another model is.
 	void SetVfgFlow(UINT lines);
 	// One step cheaper, when the GPU has no room for what is made: VFG's model one lower, high
-	// to medium to low, then EchoFG. False when nothing is cheaper. Not while a picture made is
-	// yet to be composed: EchoFG's turn lets go of VFG's.
+	// to medium to low, then EchoFG, or OccFGv2 where that was asked for in its place. False when
+	// nothing is cheaper. Not while a picture made is yet to be composed: EchoFG's turn lets go of
+	// VFG's.
 	bool StepDown();
-	// EchoFG without its own passes (CEchoSynth11::SetJudged), EchoStorm's synthesis alone, which
-	// takes half the time and less: where the GPU has no time for them, until the pictures' size
-	// changes (Take). False where it is so already.
-	bool StepDownEcho();
+	// OccFGv2 to EchoFG, which takes half the time and less, until the pictures' size changes
+	// (Take). False where EchoFG it is already.
+	bool StepDownOcc();
+	// Who makes the pictures that are neither VFG's nor RIFE's: OccFGv2, or EchoFG.
+	bool MakesOcc() const { return m_bOcc; }
+	const wchar_t* OwnName() const { return m_bOcc ? L"OccFGv2" : L"EchoFG"; }
+	// EchoFG makes them because the GPU had no time for OccFGv2.
+	bool SteppedOffOcc() const { return m_bOccWanted && !m_bOcc; }
 	// What EchoFG takes forgotten: a picture is made and timed again before one is wanted.
 	void TimeEchoAgain();
 	unsigned VfgMode() const { return m_vfgMode; }
@@ -196,7 +206,7 @@ public:
 	// bTime: the GPU time of it measured, when no measurement is waiting to be read.
 	// With Source::Merged, pMotion is the camera field and pRaw the raw one, made one here once
 	// a pair, pBackward (Last's pixels from Before's) checking it where given; without pRaw,
-	// pMotion is taken as it is. EchoFG begins the picture before's own vectors from pBackward too.
+	// pMotion is taken as it is. OccFGv2 begins the picture before's own vectors from pBackward too.
 	// bEchoFG: EchoFG's even where VFG makes the pictures, for a hiccup VFG has no time for
 	// (EchoMs). motionName: the caller's name for what pMotion holds,
 	// the same while it holds the same vectors and never again after: EchoFG then keeps the
@@ -248,7 +258,7 @@ public:
 private:
 	bool EnsurePairMotion(ID3D11DeviceContext* pContext);
 	bool EnsureSynth();
-	void SetJudged(bool bJudged);
+	void SetOcc(bool bOcc);
 	bool MeasurePair(ID3D11DeviceContext* pContext, UINT encoding);
 	// The motion the pair's pictures stand on, measured or made one here where it has to be, and
 	// EchoFG's name for the pair with it (pairKey).
@@ -273,7 +283,8 @@ private:
 	unsigned m_vfgAsked = CVfgGenerator::Medium;   // the model the settings ask for
 	unsigned m_vfgMode = CVfgGenerator::Medium;    // the one loaded, lower after a step down
 	bool m_bSteppedOffVfg = false;
-	bool m_bJudged = true;               // EchoFG's own passes (StepDownEcho)
+	bool m_bOccWanted = false;           // OccFGv2 in EchoFG's place, and whether it is now (StepDownOcc)
+	bool m_bOcc = false;
 	UINT m_vfgFlow = 0;
 	CVfgGenerator m_Vfg;
 	std::thread m_vfgThread;

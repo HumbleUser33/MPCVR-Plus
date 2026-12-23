@@ -1,10 +1,10 @@
-// Trains the small network that says, for each point of a picture EchoFG makes, which motion brought it and
+// Trains the small network that says, for each point of a picture OccFGv2 makes, which motion brought it and
 // which of the two frames shows it (Shaders/d3d11/cs_echo_judge.hlsl), on the processor.
 //
 //   judge <out.net> <iterations> <judged.bin> <learned.bin>...
 //
 // The files are the bench's, of film whose pictures between are known (one picture in two is hidden):
-//   dlssnr_harness --tfggen --nonr --fggens echo --fgsource raw --fgcells 4 --fgfilm <folder> --fgfeatures <file>
+//   dlssnr_harness --tfggen --nonr --fggens occ2 --fgsource raw --fgcells 4 --fgfilm <folder> --fgfeatures <file>
 // The one it is judged on is of films it does not learn from. A motion's facts are given from one frame's side and then
 // from the other's: one network, asked twice. It gives the motion a score and the frame a share; the colours the
 // motions bring, weighed by both, are set against the true one, in code levels, an error counting less than its

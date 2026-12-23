@@ -1264,7 +1264,6 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 				// What it should make: a synthesis of its own, its first picture, in the cells the
 				// renderer takes at this size and for this motion.
 				CEchoSynth11 expectedSynth;
-				expectedSynth.SetJudged(true);
 				expectedSynth.SetAnalysisScale(maker.SynthCells());
 				std::vector<uint8_t> expected;
 				const bool bExpected = expectedSynth.Init(dev) && expectedSynth.Ensure(dev, W, H)
@@ -1275,27 +1274,35 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 					: maker.LastMotion() == CFrameMaker::Motion::EchoStorm ? "EchoStorm on the pair" : "no motion";
 				Out("  the frame maker on its own, %s: PSNR against the picture truly there %.2f dB\n", how, PsnrBgra(truth, own, W, H, true, margin));
 
-				// Where the GPU has no time for EchoFG's own passes (CFrameMaker::StepDownEcho): EchoStorm's
-				// synthesis alone, until the generator is asked for again. Each expected from a synthesis that
-				// has made as many pictures, which the grain's seed counts.
-				std::vector<uint8_t> light, back, plain, judged;
-				const bool bDown = maker.StepDownEcho() && !maker.StepDownEcho()
-					&& maker.Make(ctx, t, 0, flow.MotionView(), 0, false) && ReadTexture(dev, ctx, maker.Made(0).pTexture, 4, light);
-				const uint32_t lightCells = maker.SynthCells();
+				// OccFGv2 asked for, stepped down where the GPU has no time for it (CFrameMaker::StepDownOcc):
+				// EchoFG's picture then, and its own again once asked for again. Each expected from a
+				// synthesis that has made as many pictures, which the grain's seed counts: two so far, by EchoFG.
+				std::vector<uint8_t> occ, light, back, occWant, lightWant, backWant;
+				const auto make = [&](std::vector<uint8_t>& out) {
+					return maker.Make(ctx, t, 0, flow.MotionView(), 0, false) && ReadTexture(dev, ctx, maker.Made(0).pTexture, 4, out);
+				};
+				const uint32_t echoCells = maker.SynthCells();
+				maker.SetGenerator(CFrameMaker::Generator::OccFGv2, maker.VfgMode());
+				bool bSteps = maker.MakesOcc() && make(occ) && maker.StepDownOcc() && maker.SteppedOffOcc() && !maker.StepDownOcc() && make(light);
+				maker.SetGenerator(CFrameMaker::Generator::OccFGv2, maker.VfgMode());
+				bSteps = bSteps && maker.MakesOcc() && make(back);
 				maker.SetGenerator(CFrameMaker::Generator::EchoFG, maker.VfgMode());
-				const bool bUp = bDown && maker.Make(ctx, t, 0, flow.MotionView(), 0, false) && ReadTexture(dev, ctx, maker.Made(0).pTexture, 4, back);
-				CEchoSynth11 made3, made4;
-				made3.SetAnalysisScale(lightCells);
-				made4.SetJudged(true);
-				bool bLight = bUp && made3.Init(dev) && made3.Ensure(dev, W, H) && made4.Init(dev) && made4.Ensure(dev, W, H);
-				for (int i = 0; i < 4 && bLight; i++) {
-					bLight = (i == 3 || made3.Make(ctx, texA.pShaderResource, texC.pShaderResource, flow.MotionView(), outUav, t, 0, 203.0f, 0.6f, 1.0f))
-						&& (i != 2 || ReadTexture(dev, ctx, texOut.pTexture, 4, plain))
-						&& made4.Make(ctx, texA.pShaderResource, texC.pShaderResource, flow.MotionView(), outUav, t, 0, 203.0f, 0.6f, 1.0f)
-						&& (i != 3 || ReadTexture(dev, ctx, texOut.pTexture, 4, judged));
+				bSteps = bSteps && !maker.MakesOcc() && !maker.SteppedOffOcc();
+				CEchoSynth11 want[2];
+				want[0].SetAnalysisScale(echoCells);
+				want[1].SetJudged(true);
+				for (CEchoSynth11& w : want) {
+					bSteps = bSteps && w.Init(dev) && w.Ensure(dev, W, H);
 				}
-				Check(bLight && light == plain && back == judged && light != back,
-					std::format("EchoFG stepped down makes EchoStorm's picture, and its own again once asked for, at {}x{}", W, H).c_str());
+				for (int i = 1; i <= 5 && bSteps; i++) {   // the third picture OccFGv2's, the fourth EchoFG's, the fifth OccFGv2's
+					for (int k = 0; k < 2 && bSteps; k++) {
+						std::vector<uint8_t>* const out = i == 3 && k == 1 ? &occWant : i == 4 && k == 0 ? &lightWant : i == 5 && k == 1 ? &backWant : nullptr;
+						bSteps = want[k].Make(ctx, texA.pShaderResource, texC.pShaderResource, flow.MotionView(), outUav, t, 0, 203.0f, 0.6f, 1.0f)
+							&& (!out || ReadTexture(dev, ctx, texOut.pTexture, 4, *out));
+					}
+				}
+				Check(bSteps && occ == occWant && light == lightWant && back == backWant && occ != light,
+					std::format("OccFGv2 stepped down makes EchoFG's picture, and its own again once asked for, at {}x{}", W, H).c_str());
 			}
 		}
 
@@ -1305,7 +1312,8 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 		// the frame maker given the vectors in a view of the caller's, as the renderer gives the
 		// stage's, under a name -- the vectors changed in the middle of the pair under a new one,
 		// which must be analysed again: kept under the old name, the picture comes out otherwise.
-		{
+		for (const bool bOcc : { false, true }) {
+			const char* const who = bOcc ? "OccFGv2" : "EchoFG";
 			const float times[4] = { 0.2f, 0.4f, 0.6f, 0.8f };
 			D3D11_TEXTURE2D_DESC md = {};
 			flow.Motion()->GetDesc(&md);
@@ -1320,7 +1328,8 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 			// (each its own, from its first picture: the grain's seed counts the pictures made)
 			CEchoSynth11 kept, fresh, fresh2, stale;
 			for (CEchoSynth11* s : { &kept, &fresh }) {
-				s->SetJudged(true);   // EchoFG as the filter has it
+				s->SetJudged(bOcc);
+				s->SetAnalysisScale(4);
 			}
 			bool bKeep = SUCCEEDED(dev->CreateTexture2D(&md, nullptr, &slot)) && SUCCEEDED(dev->CreateTexture2D(&md, &zeroData, &still))
 				&& SUCCEEDED(dev->CreateShaderResourceView(slot, nullptr, &slotView))
@@ -1344,8 +1353,10 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 			bool bMaker = bKeep && sp.Init(dev, spError) && maker.Take(dev, ctx, texA.pTexture, whole, bStarted)
 				&& maker.Take(dev, ctx, texC.pTexture, whole, bStarted)
 				&& maker.Prepare(dev, ctx, sp.InputLayout(), sp.VertexShader(), sp.SamplerPoint(), sp.SamplerLinear());
+			maker.SetGenerator(bOcc ? CFrameMaker::Generator::OccFGv2 : CFrameMaker::Generator::EchoFG, maker.VfgMode());
 			for (CEchoSynth11* s : { &fresh2, &stale }) {
-				s->SetJudged(true);
+				s->SetJudged(bOcc);
+				s->SetAnalysisScale(maker.SynthCells());
 				bMaker = bMaker && s->Init(dev) && s->Ensure(dev, W, H);
 			}
 			int sameMaker = 0, madeMaker = 0;
@@ -1364,12 +1375,12 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 				sameMaker += bMaker && k == f ? 1 : 0;
 				bStaleDiffers = bStaleDiffers || (bMaker && i >= 2 && o != f);
 			}
-			Out("  %dx%d, cells of %u, four pictures of one pair, the pair's passes kept: %d of %d the same to the byte as made from nothing;"
+			Out("  %s, %dx%d, cells of %u, four pictures of one pair, the pair's passes kept: %d of %d the same to the byte as made from nothing;"
 				" through the frame maker, the vectors renamed after two, %d of %d; kept under the old name, the renamed ones %s\n",
-				W, H, kept.AnalysisScale(), same, made, sameMaker, madeMaker, bStaleDiffers ? "come out otherwise" : "come out the same");
-			Check(made == 4 && same == 4, std::format("EchoFG's pictures from the pair's kept passes are those made from nothing at {}x{}", W, H).c_str());
-			Check(madeMaker == 4 && sameMaker == 4, std::format("the frame maker keeps the pair's passes only under the same name at {}x{}", W, H).c_str());
-			Check(bStaleDiffers, std::format("the vectors renamed change the picture, so the check above can fail at {}x{}", W, H).c_str());
+				who, W, H, kept.AnalysisScale(), same, made, sameMaker, madeMaker, bStaleDiffers ? "come out otherwise" : "come out the same");
+			Check(made == 4 && same == 4, std::format("{}'s pictures from the pair's kept passes are those made from nothing at {}x{}", who, W, H).c_str());
+			Check(madeMaker == 4 && sameMaker == 4, std::format("the frame maker keeps {}'s passes of a pair only under the same name at {}x{}", who, W, H).c_str());
+			Check(bStaleDiffers, std::format("the vectors renamed change {}'s picture, so the check above can fail at {}x{}", who, W, H).c_str());
 		}
 
 		// What each part costs the GPU: the detector, the copy of the video area, the motion of
@@ -1387,24 +1398,24 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 				flow.Measure(ctx, texA.pShaderResource, nullptr, 0, 203.0f);
 				flow.Measure(ctx, texC.pShaderResource, texA.pShaderResource, 0, 203.0f);
 			});
-			CEchoSynth11 echo;   // EchoFG as the filter has it, and `synth`, EchoStorm's alone, beside it
-			echo.SetJudged(true);
-			Check(echo.Init(dev) && echo.Ensure(dev, W, H), "EchoFG for its cost");
-			const double plainMs = GpuMs(dev, ctx, 10, [&] {
-				synth.Make(ctx, texA.pShaderResource, texC.pShaderResource, flow.MotionView(), outUav, t, 0, 203.0f, 0.6f, 1.0f);
-			});
-			const double synthMs = GpuMs(dev, ctx, 10, [&] {
-				echo.Make(ctx, texA.pShaderResource, texC.pShaderResource, flow.MotionView(), outUav, t, 0, 203.0f, 0.6f, 1.0f);
-			});
-			// The pictures after the first of a pair: the warming up leaves the pair's passes, which
-			// every timed one keeps.
-			const double keptMs = GpuMs(dev, ctx, 10, [&] {
-				echo.Make(ctx, texA.pShaderResource, texC.pShaderResource, flow.MotionView(), outUav, t, 0, 203.0f, 0.6f, 1.0f, 1);
-			});
-			synth.Forget();
-			Out("  GPU, %dx%d: every picture, the copy %.3f ms and the detector %.3f ms; a made picture, the motion %.2f ms and the synthesis %.2f ms (EchoStorm's alone %.2f)\n",
-				W, H, copyMs, cutMs, flowMs, synthMs, plainMs);
-			Out("  GPU, %dx%d: a picture after the first of its pair, the pair's passes kept, %.2f ms of synthesis\n", W, H, keptMs);
+			Out("  GPU, %dx%d: every picture, the copy %.3f ms and the detector %.3f ms; a made picture's motion %.2f ms\n",
+				W, H, copyMs, cutMs, flowMs);
+			for (const bool bOcc : { false, true }) {
+				CEchoSynth11 own;   // in the cells the filter gives it: EchoStorm's vectors, 2 up to 2560 wide
+				own.SetJudged(bOcc);
+				own.SetAnalysisScale(W > 2560 ? 4 : 2);
+				Check(own.Init(dev) && own.Ensure(dev, W, H), bOcc ? "OccFGv2 for its cost" : "EchoFG for its cost");
+				const double firstMs = GpuMs(dev, ctx, 10, [&] {
+					own.Make(ctx, texA.pShaderResource, texC.pShaderResource, flow.MotionView(), outUav, t, 0, 203.0f, 0.6f, 1.0f);
+				});
+				// The pictures after the first of a pair: the warming up leaves the pair's passes, which
+				// every timed one keeps.
+				const double keptMs = GpuMs(dev, ctx, 10, [&] {
+					own.Make(ctx, texA.pShaderResource, texC.pShaderResource, flow.MotionView(), outUav, t, 0, 203.0f, 0.6f, 1.0f, 1);
+				});
+				Out("  GPU, %dx%d: %s's synthesis %.2f ms the first of a pair, %.2f ms each after it, the pair's passes kept\n",
+					W, H, bOcc ? "OccFGv2" : "EchoFG", firstMs, keptMs);
+			}
 		}
 		Check(bCost, "the costs measured");
 	}

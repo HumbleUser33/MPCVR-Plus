@@ -36,8 +36,8 @@
 // The generators, each only where its runtime is found (none is the project's to ship):
 // - echo: EchoFG, the filter's CEchoSynth11, on the source's vectors, the pair's passes kept
 //   from a picture of the pair to the next as the filter keeps them; echofresh, every pass
-//   every picture, as before; echoplain, EchoStorm's synthesis alone, which EchoFG was until
-//   December 2026;
+//   every picture, as before; occ2: OccFGv2, the same with the filter's own passes round it
+//   (CEchoSynth11::SetJudged);
 // - occ: OccFG (Source/FrameGen/occ/OccSynth11.cpp), on the source's vectors and its motion the
 //   other way round where the source has one; a row for each rule the lists make (--fgoccmodes,
 //   COccSynth11's flags, 7 unless given; and tau, kappa, ramp and cap); with kNext (64) or kPrev
@@ -246,19 +246,19 @@ public:
 class CFgEcho : public IFgGenerator
 {
 public:
-	CFgEcho(bool bFilterCells, UINT cells, bool bFresh, float grain, bool bJudged = true)
+	CFgEcho(bool bFilterCells, UINT cells, bool bFresh, float grain, bool bJudged = false)
 		: m_bFilterCells(bFilterCells), m_cells(cells), m_bFresh(bFresh), m_grain(grain), m_bJudged(bJudged) {}
-	const char* Name() const override { return !m_bJudged ? "EchoFG, EchoStorm's" : m_bFresh ? "EchoFG, every pass" : "EchoFG"; }
+	const char* Name() const override { return m_bJudged ? "OccFGv2" : m_bFresh ? "EchoFG, every pass" : "EchoFG"; }
 	std::string Note() const override
 	{
 		if (!m_checked) {
 			return {};
 		}
-		std::string note = std::format("EchoFG: as made from nothing, {} of {} pictures the same to the byte, {} of the {} after the first of their pair",
-			m_checked - m_differing, m_checked, m_after - m_afterDiffering, m_after);
+		std::string note = std::format("{}: as made from nothing, {} of {} pictures the same to the byte, {} of the {} after the first of their pair",
+			Name(), m_checked - m_differing, m_checked, m_after - m_afterDiffering, m_after);
 		if (m_firstTimed && m_laterTimed) {
-			note += std::format("\n  EchoFG: the GPU a picture, {:.2f} ms the first of a pair, {:.2f} ms each after it",
-				m_firstMs / m_firstTimed, m_laterMs / m_laterTimed);
+			note += std::format("\n  {}: the GPU a picture, {:.2f} ms the first of a pair, {:.2f} ms each after it",
+				Name(), m_firstMs / m_firstTimed, m_laterMs / m_laterTimed);
 		}
 		return note;
 	}
@@ -2748,8 +2748,8 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 	if (wants(L"echo")) {
 		generators.push_back(std::make_unique<CFgEcho>(opt.bFilterCells, opt.cells, false, opt.echoGrain));
 	}
-	if (!gens.empty() && wants(L"echoplain")) {   // EchoStorm's own synthesis, what EchoFG was
-		generators.push_back(std::make_unique<CFgEcho>(opt.bFilterCells, opt.cells, false, opt.echoGrain, false));
+	if (wants(L"occ2")) {
+		generators.push_back(std::make_unique<CFgEcho>(opt.bFilterCells, opt.cells, false, opt.echoGrain, true));
 	}
 	if (!gens.empty() && wants(L"echofresh")) {   // (only when asked for: the filter no longer makes them so)
 		generators.push_back(std::make_unique<CFgEcho>(opt.bFilterCells, opt.cells, true, opt.echoGrain));

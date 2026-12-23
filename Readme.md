@@ -110,16 +110,17 @@ A 24 fps film on a 60Hz screen holds one picture three refreshes and the next tw
 motion judders. Frame generation gives every refresh a picture of its own moment, made
 between two:
 
-- **EchoFG**, EchoStorm's frame interpolation with passes of our own, which keep what moves
-  from leaving a trail on what it uncovers: the cheapest, 2.9 ms a picture at 1080p.
 - **NVIDIA VFG**, the Video Frame Generation of NVIDIA's Video Effects SDK (RTX 40 and
-  later): 38.85 dB at 1080p and 39.14 dB at 4K on the bench, against EchoFG's 38.64 dB at
+  later): 38.85 dB at 1080p and 39.14 dB at 4K on the bench, against EchoFG's 38.37 dB at
   1080p.
+- **OccFGv2**, EchoFG with passes of our own, which keep what moves from leaving a trail on what
+  it uncovers: 38.64 dB on the same bench, 2.9 ms a picture at 1080p on an RTX 4060.
+- **EchoFG**, a port of EchoStorm's frame interpolation: the cheapest, 0.5 ms a picture there.
 - **RIFE** (Practical-RIFE 4.26), from a zip of its own, optionally on NVIDIA's TensorRT for
   RTX: the best pictures at 4K (39.21 dB), for GPUs well above an RTX 4060. Where it falls
   behind, EchoFG takes over.
 - The motion is measured once a picture by Optical Flow for everything that wants it
-  (DLSS 5 NR, DLSS SR, the DLAA, EchoFG), with a list for each step. Edge Aegis (Veyra's)
+  (DLSS 5 NR, DLSS SR, the DLAA, EchoFG and OccFGv2), with a list for each step. Edge Aegis (Veyra's)
   mends the vectors at the edges of what moves.
 
 ### Frame pacing

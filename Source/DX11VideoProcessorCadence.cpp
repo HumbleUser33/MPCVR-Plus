@@ -195,7 +195,7 @@ void CDX11VideoProcessor::CadenceReadTiming()
 		m_PacingTrace.SetGpu(m_cadenceMadeRt, -1.0f, (float)ms);   // on the made picture's own line
 	} else if (FgEvery() == 0) {   // the frame generation makes pictures all along: no note for each
 		m_PacingTrace.Note(std::format(L"cadence slips: {}'s interpolated frame of {}x{} takes {:.1f} ms of GPU",
-			m_FrameMaker.LastReadVfg() ? std::format(L"VFG {}", CFrameMaker::ModeName(m_FrameMaker.VfgMode())) : std::wstring(L"EchoFG"),
+			m_FrameMaker.LastReadVfg() ? std::format(L"VFG {}", CFrameMaker::ModeName(m_FrameMaker.VfgMode())) : std::wstring(m_FrameMaker.OwnName()),
 			m_FrameMaker.Width(), m_FrameMaker.Height(), ms));
 	}
 }
@@ -238,7 +238,7 @@ bool CDX11VideoProcessor::CadenceMake(const float t, const int index, const bool
 			motionName = m_madeMotionName;
 		}
 		// Camera + raw: the raw vectors as well, the frame maker making the two one. And the raw
-		// ones the other way, for Edge Aegis to check that against, and for EchoFG to begin the
+		// ones the other way, for Edge Aegis to check that against, and for OccFGv2 to begin the
 		// picture before's own from: without them it begins from these turned round.
 		CMotionStage::Output raw = o;
 		raw.kind = CMotionStage::Kind::Raw;
@@ -246,7 +246,7 @@ bool CDX11VideoProcessor::CadenceMake(const float t, const int index, const bool
 			pRaw = m_MotionStage.VectorsView(kMotionMadeRaw);
 		}
 		raw.kind = CMotionStage::Kind::RawBack;
-		if (pMotion && m_MotionStage.GetFlow().Bidirectional() && m_MotionStage.Vectors(m_pDeviceContext, kMotionMadeBack, raw)) {
+		if ((bMerged || m_FrameMaker.MakesOcc()) && pMotion && m_MotionStage.GetFlow().Bidirectional() && m_MotionStage.Vectors(m_pDeviceContext, kMotionMadeBack, raw)) {
 			pBack = m_MotionStage.VectorsView(kMotionMadeBack);
 		}
 	}
@@ -311,7 +311,8 @@ void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 	// The generator and VFG's model asked for, once: a step down for want of time
 	// (FgPresentFrames) holds until the setting, the film or the device changes.
 	if (!m_bMadeGeneratorSet) {
-		m_FrameMaker.SetGenerator(FgGenerator(), (unsigned)std::clamp(m_iFrameGenVfgQuality, 0, FRAMEGEN_VFG_COUNT - 1));
+		m_FrameMaker.SetGenerator(FgGenerator(), (unsigned)std::clamp(m_iFrameGenVfgQuality, 0, FRAMEGEN_VFG_COUNT - 1),
+			m_iFrameGen == FRAMEGEN_Auto);
 		m_bMadeGeneratorSet = true;
 		m_fgWarm = m_fgPlanned = m_fgShort = 0;
 	}
@@ -491,13 +492,14 @@ void CDX11VideoProcessor::FilmStarts()
 	ScreenRate::Settle();
 }
 
-// Auto and NVIDIA VFG ask for VFG, which the frame maker loads while EchoFG makes the pictures,
-// and so does the hiccups' interpolated frame with the frame generation off: VFG where it runs
+// Auto and NVIDIA VFG ask for VFG, which the frame maker loads while EchoFG makes the pictures --
+// OccFGv2 at Auto, there and wherever VFG does not run or has no time --, and so does the hiccups' interpolated frame with the frame generation off: VFG where it runs
 // and has the time, EchoFG otherwise (CadenceJudgeVfg, CadencePresentMade). EchoFG alone where it
-// is asked for. RIFE where it is asked for, EchoFG making what it has no time for and the hiccups.
+// is asked for, and OccFGv2. RIFE where it is asked for, EchoFG making what it has no time for and the hiccups.
 CFrameMaker::Generator CDX11VideoProcessor::FgGenerator() const
 {
 	return m_iFrameGen == FRAMEGEN_EchoFG ? CFrameMaker::Generator::EchoFG
+		: m_iFrameGen == FRAMEGEN_OccFGv2 ? CFrameMaker::Generator::OccFGv2
 		: m_iFrameGen == FRAMEGEN_Rife ? CFrameMaker::Generator::Rife : CFrameMaker::Generator::Vfg;
 }
 
@@ -600,7 +602,7 @@ bool CDX11VideoProcessor::FgPresentHeld(CComPtr<ID3D11Texture2D>& pBackBuffer, c
 	return FgPresent(m_fgHeld, pBackBuffer, bTrace, m_fgHeldRow);
 }
 
-// One step cheaper (VFG's model below, down to its low one, then EchoFG) where the GPU cannot do
+// One step cheaper (VFG's model below, down to its low one, then EchoFG, or OccFGv2 and then EchoFG) where the GPU cannot do
 // what is asked: the pictures of an interval take longer than the interval lasts, the drawing not
 // counted -- VFG's high model, 45 ms a picture on the RTX 4060 at 3840x1600, is asked for two of
 // them every 41.7 ms by a 24 fps film at 60 Hz -- which its time says before any of them is late;
@@ -672,11 +674,11 @@ void CDX11VideoProcessor::FgJudge()
 		}
 	}
 	if (!m_FrameMaker.MakesVfg()) {
-		// EchoFG by the count alone: its time is that of a GPU its driver leaves at the clock the film
+		// OccFGv2 by the count alone: its time is that of a GPU its driver leaves at the clock the film
 		// needs, and says little of what it would do faster.
 		if (m_fgPlanned >= 240) {
 			if (m_fgShort * 8 > m_fgPlanned && !m_FrameMaker.MakesRife()) {
-				if (!EchoDown(std::format(L"frame generation: {} of {} pictures with no time", m_fgShort, m_fgPlanned))) {
+				if (!OccDown(std::format(L"frame generation: {} of {} pictures with no time", m_fgShort, m_fgPlanned))) {
 					m_FrameMaker.TimeEchoAgain();   // one time out of the ordinary would keep it from ever making another
 				}
 				m_fgWarm = 0;
@@ -701,7 +703,7 @@ void CDX11VideoProcessor::FgJudge()
 			if (m_PacingTrace.Enabled()) {
 				m_PacingTrace.Note(std::format(L"frame generation: {:.1f} ms a picture, {:.1f} an interval of {:.1f} and more, {} of {} with no time; one step cheaper: {}",
 					madeMs, needMs, filmMs, nShort, planned, m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg
-						? std::format(L"VFG {}", CFrameMaker::ModeName(m_FrameMaker.VfgMode())) : std::wstring(L"EchoFG")));
+						? std::format(L"VFG {}", CFrameMaker::ModeName(m_FrameMaker.VfgMode())) : std::wstring(m_FrameMaker.OwnName())));
 			}
 		}
 		m_fgPlanned = m_fgShort = 0;
@@ -926,30 +928,31 @@ void CDX11VideoProcessor::CadenceJudgeVfg()
 	}
 }
 
-// A hiccup there was no time for: two in a row, VFG's model one step cheaper, or EchoFG without its
-// own passes where it makes them.
+// A hiccup there was no time for: two in a row, VFG's model one step cheaper, or EchoFG where OccFGv2
+// makes them (the frame generation asked for, on a screen at the film's own rate).
 void CDX11VideoProcessor::CadenceShort(const bool bVfg)
 {
 	if (++m_cadenceShort >= 2) {
 		if (bVfg) {
 			CadenceVfgDown(L"had no time for two hiccups in a row");
 		} else {
-			EchoDown(L"cadence slips: no time for two hiccups in a row");
+			OccDown(L"cadence slips: no time for two hiccups in a row");
 		}
 	}
 }
 
-// False where EchoFG makes its pictures without them already.
-bool CDX11VideoProcessor::EchoDown(const std::wstring& why)
+// OccFGv2 to EchoFG. False where EchoFG makes the pictures already.
+bool CDX11VideoProcessor::OccDown(const std::wstring& why)
 {
 	m_cadenceShort = 0;
 	const double ms = m_FrameMaker.EchoMs();
-	if (!m_FrameMaker.StepDownEcho()) {
+	if (!m_FrameMaker.StepDownOcc()) {
 		return false;
 	}
 	if (m_PacingTrace.Enabled()) {
-		m_PacingTrace.Note(std::format(L"{}, EchoFG taking {:.1f} ms each: without its own passes from here", why, ms));
+		m_PacingTrace.Note(std::format(L"{}, OccFGv2 taking {:.1f} ms each: EchoFG from here", why, ms));
 	}
+	UpdateStatsPresent();
 	return true;
 }
 
@@ -965,7 +968,7 @@ void CDX11VideoProcessor::CadenceVfgDown(const std::wstring& why)
 	if (m_PacingTrace.Enabled()) {
 		m_PacingTrace.Note(std::format(L"cadence slips: VFG {} {}; one step cheaper: {}", CFrameMaker::ModeName(mode), why,
 			m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg ? std::format(L"VFG {}", CFrameMaker::ModeName(m_FrameMaker.VfgMode()))
-				: std::wstring(L"EchoFG")));
+				: std::wstring(m_FrameMaker.OwnName())));
 	}
 	UpdateStatsPresent();
 }
@@ -985,7 +988,7 @@ bool CDX11VideoProcessor::CadencePresentMade(const CPresentSchedule::Plan& plan,
 	const double echoMs = m_FrameMaker.EchoMs();
 	const auto TicksFor = [ticksPerMs](const double ms) { return (long long)((ms + 1.0) * ticksPerMs); };
 	const auto Who = [&](const bool bEcho) {
-		return bEcho ? std::format(L"EchoFG's {:.1f} ms", echoMs)
+		return bEcho ? std::format(L"{}'s {:.1f} ms", m_FrameMaker.OwnName(), echoMs)
 			: std::format(L"VFG {}'s {:.1f} ms", CFrameMaker::ModeName(m_FrameMaker.VfgMode()), vfgMs);
 	};
 	const bool bEchoQuicker = !bVfg || echoMs < vfgMs;

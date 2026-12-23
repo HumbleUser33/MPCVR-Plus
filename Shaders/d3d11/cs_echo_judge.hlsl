@@ -18,7 +18,7 @@
  *
  */
 
-// What EchoFG does beyond EchoStorm's synthesis (cs_echo_synth.hlsl, whose passes run between
+// What OccFGv2 does beyond EchoStorm's synthesis, which EchoFG is (cs_echo_synth.hlsl, whose passes run between
 // these): the vectors put right on the pair before anything stands on them, and each point of the
 // picture made given to the frame that shows it.
 //

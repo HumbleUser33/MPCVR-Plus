@@ -481,7 +481,7 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 	// it: without the stage EchoFG took Optical Flow on the pair, and the cut test went without the
 	// global motion, 24 to 26 cuts in 40 s of the film where EchoFG alone found 12.
 	const auto EchoFGMotion = [](const CFrameMaker::Generator g) {
-		return g == CFrameMaker::Generator::EchoFG || g == CFrameMaker::Generator::Rife;
+		return g == CFrameMaker::Generator::EchoFG || g == CFrameMaker::Generator::OccFGv2 || g == CFrameMaker::Generator::Rife;
 	};
 	const bool bEchoFG = m_bMadeGeneratorSet ? EchoFGMotion(m_FrameMaker.Wanted()) || m_FrameMaker.VfgFailed()
 		: EchoFGMotion(FgGenerator());
@@ -555,7 +555,7 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 			addDlaa(L"the DLAA cleaner");
 		}
 		if (bMadeStage && !bMadeMerged) {
-			add(raw, L"EchoFG");
+			add(raw, m_FrameMaker.OwnName());
 		}
 		std::wstring text = m_MotionStage.GetStatusLine();
 		bool bFirst = true;
@@ -568,7 +568,7 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 		say(camera, L"camera");
 		say(strict, L"camera, strict,");
 		say(raw, L"raw");
-		say(bMadeMerged ? L"EchoFG" : L"", L"camera and raw");
+		say(bMadeMerged ? m_FrameMaker.OwnName() : L"", L"camera and raw");
 		if (text != m_strMotion) {
 			m_strMotion = text;
 			UpdateStatsStatic();

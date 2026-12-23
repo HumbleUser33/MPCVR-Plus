@@ -21,10 +21,11 @@
 // generation makes one to nine pictures a pair; what each after the first saves is in
 // tools/dlssnr_probe/FG_BENCH.md.
 //
-// SetJudged(true) is EchoFG as the filter has it since December 2026: the same synthesis with the
+// False, the default, is EchoFG, EchoStorm's picture to the byte. SetJudged(true) is OccFGv2, a
+// generator of its own in the list since December 2026: the same synthesis with the
 // vectors put right on the pair first, and each point of the picture given to the frame that shows
 // it, by the passes of Shaders/d3d11/cs_echo_judge.hlsl run between EchoStorm's. Those are the
-// filter's own, under its licence. False, the default here, is EchoStorm's picture to the byte.
+// filter's own, under its licence.
 //
 // The shaders bind fourteen UAVs, which takes feature level 11_1; Init says no below it.
 
@@ -78,7 +79,7 @@ public:
 	uint32_t CellsHigh() const { return m_ah; }
 	void SetAnalysisScale(uint32_t scale) { m_wantScale = scale <= 1 ? 1 : scale >= 4 ? 4 : 2; }
 	uint32_t AnalysisScale() const { return m_scale; }
-	// EchoFG's own way (above), in cells of 4 pixels, and of 8 on a picture more than 2560 wide,
+	// OccFGv2 (above), in cells of 4 pixels, and of 8 on a picture more than 2560 wide,
 	// whatever SetAnalysisScale asks; taken at the next Ensure.
 	void SetJudged(bool bJudged) { m_bWantJudged = bJudged; }
 	bool Judged() const { return m_bJudged; }
@@ -97,7 +98,7 @@ public:
 	// never again once any of them changes, what they are or what the views hold; the pair's
 	// passes are then run for its first picture only (as long as the three views, the encoding,
 	// the white and whether there is grain stay the same too). 0: every pass, every picture.
-	// pBackward, for EchoFG's own way: the motion the other way round, from pBefore to pNow, as
+	// pBackward, for OccFGv2: the motion the other way round, from pBefore to pNow, as
 	// pMotion's; without it the passes begin from pMotion turned round, which costs little.
 	// beforeId, nowId: names for what the two pictures hold (CEchoViews::Get), for an HDR
 	// picture's view to be drawn once; 0 where the caller has none.
@@ -125,7 +126,7 @@ private:
 	void ReleaseBuffers();
 	HRESULT InitJudge(ID3D11Device* pDevice);
 
-	// What EchoFG's own way keeps of a pair, and Weigh of a picture.
+	// What OccFGv2 keeps of a pair, and Weigh of a picture.
 	struct {
 		CComputeTex half[2];         // the picture before, this one
 		CComputeTex field[2][2];     // this one's vectors, the other's; two in turn

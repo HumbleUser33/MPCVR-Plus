@@ -496,7 +496,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 			} else if (m_FrameMaker.SteppedOffVfg()) {
 				text += L"; VFG's low model is too slow here";
 			}
-			Line(bVfg ? L"    VFG" : L"    EchoFG", text, ms, false);
+			Line(bVfg ? std::wstring(L"    VFG") : std::format(L"    {}", m_FrameMaker.OwnName()), text, ms, false);
 		}
 	}
 
@@ -511,8 +511,10 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		} else if (bRife && m_FrameMaker.RifeReady()) {
 			who = L"RIFE, else EchoFG";
 		} else {
-			who = L"EchoFG";
-			if (bRife) {
+			who = m_FrameMaker.OwnName();
+			if (m_FrameMaker.SteppedOffOcc()) {
+				who += L" (OccFGv2 is too slow here)";
+			} else if (bRife) {
 				const std::wstring why = m_FrameMaker.RifeStatus();
 				who += std::format(L" (RIFE {})", why.empty() ? std::wstring(L"not started") : why);
 			} else if (m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg) {

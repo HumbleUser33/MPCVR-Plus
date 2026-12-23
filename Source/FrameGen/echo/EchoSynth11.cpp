@@ -277,7 +277,7 @@ bool CEchoSynth11::Ensure(ID3D11Device* pDevice, const uint32_t w, const uint32_
 	m_h = h;
 	m_aw = aw;
 	m_ah = ah;
-	m_status = std::format(L"EchoFG, {}x{} in cells of {}", w, h, m_scale);
+	m_status = std::format(L"{}, {}x{} in cells of {}", m_bJudged ? L"OccFGv2" : L"EchoFG", w, h, m_scale);
 	return true;
 }
 
@@ -350,7 +350,7 @@ bool CEchoSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView*
 		}
 		return true;
 	};
-	// EchoFG's own passes: what each reads and writes, beside what stays bound, set for it and let go.
+	// OccFGv2's own passes: what each reads and writes, beside what stays bound, set for it and let go.
 	typedef std::pair<UINT, ID3D11ShaderResourceView*> Srv;
 	typedef std::pair<UINT, ID3D11UnorderedAccessView*> Uav;
 	auto judge = [&](JudgeEntry e, uint32_t mode, uint32_t phase, std::initializer_list<Srv> reads, std::initializer_list<Uav> writes, UINT dw, UINT dh) {

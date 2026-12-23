@@ -845,7 +845,7 @@ Optical Flow raw, on the RTX 4060:
 - **The renderer still times the first picture of a pair**, and counts that time for each picture:
   its schedule plans the later ones at the first one's cost.
 
-### EchoFG's judge (`--tfggen --fggens echo,echoplain`, 23 December 2026)
+### OccFGv2 (`--tfggen --fggens echo,occ2`, 23 December 2026)
 
 **What was wrong, and had not been seen.** The bench's film shows little of it. A tracking shot of
 another one does: 25 pictures a second, 1080p, HEVC at 2.8 Mb/s, the camera drawing back from two
@@ -862,7 +862,8 @@ something covers or uncovers, and three faults were most of it:
 truth, 39.0 dB on the shot; the vector as well, among those of the cells round it, 41.8. So the vectors were
 there. What was missing is the decision, which no rule had made well: OccFG's lost 0.2 to 0.9 dB (above).
 
-**What it does now** (`Shaders/d3d11/cs_echo_judge.hlsl`, between EchoStorm's own passes):
+**What OccFGv2 does about it** (`Shaders/d3d11/cs_echo_judge.hlsl`, between EchoStorm's own passes,
+which are EchoFG):
 
 - **The vectors are put right on the pair.** Each cell compares its vector with those of cells 16, 8, 4, 2 and
   1 away, over 13 points of the half-size pictures, and takes one that fits better by enough: a right vector
@@ -879,7 +880,7 @@ there. What was missing is the decision, which no rule had made well: OccFG's lo
 
 PSNR of the whole picture, and of what covers and uncovers; Optical Flow raw unless said:
 
-| | EchoStorm's synthesis | EchoFG now | VFG, medium | RIFE, the filter's |
+| | EchoFG | OccFGv2 | VFG, medium | RIFE, the filter's |
 |---|---|---|---|---|
 | the tracking shot, 1080p | 36.55 / 30.86 | **37.78 / 32.70** | 37.70 / 32.83 | 37.81 / 33.88 |
 | along its edges | 36.82 | 38.89 | 39.06 | 38.63 |
@@ -895,16 +896,16 @@ PSNR of the whole picture, and of what covers and uncovers; Optical Flow raw unl
 | the film, EchoStorm's vectors | 38.18 / 31.46 | **38.52 / 31.80** | | |
 | the film, Camera + raw, Edge Aegis | 38.15 / 31.55 | **38.64 / 32.35** | | |
 
-It costs 2.9 ms of GPU for the first picture of a pair at 1080p where EchoStorm's took 0.5, and VFG's medium
+It costs 2.9 ms of GPU for the first picture of a pair at 1080p where EchoFG takes 0.5, and VFG's medium
 model 5.3 on the same shot. With three pictures to make between two that are four apart, more of them uncovered,
 3.8 ms for the first and 2.6 for each after it (0.5 and 0.35). On a 4K picture the cells are of 8 pixels, the judge
 works a point in four and keeps the two best motions: 5.0 ms on the stretches above against 2.3. A picture that only
 pans costs less, few of its points being judged (`--tcadencemade`: 2.0 ms at 1080p and 3.3 at 4K, 1.0 and 1.4 for
-each after the first). Where a GPU has no time for it the filter goes on without (`CFrameMaker::StepDownEcho`).
+each after the first). Where a GPU has no time for it the filter goes on without (`CFrameMaker::StepDownOcc`).
 
 **What still shows.** Where a thing moves faster than Optical Flow follows, as the hand in one pair of it, pieces
 are still missing: RIFE, whose network finds its own motion, is 1.2 dB better on what covers and uncovers there.
-Across a cut it is worse than it was (12.7 dB against 14.4 on the shot's one cut): the renderer makes nothing
+Across a cut it is worse than EchoFG (12.7 dB against 14.4 on the shot's one cut): the renderer makes nothing
 across one.
 
 **Tried and left out**: a search round each vector, a quarter of a pixel to four (nothing); two rounds of

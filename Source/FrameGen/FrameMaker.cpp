@@ -67,11 +67,12 @@ HRESULT ReadTiming(ID3D11DeviceContext* pContext, CComPtr<ID3D11Query> (&q)[3], 
 
 } // namespace
 
-void CFrameMaker::SetGenerator(const Generator generator, const unsigned vfgMode)
+void CFrameMaker::SetGenerator(const Generator generator, const unsigned vfgMode, const bool bOccFGv2)
 {
 	const unsigned mode = std::min(vfgMode, (unsigned)CVfgGenerator::High);
-	if (!m_bJudged) {
-		SetJudged(true);   // asked for again: EchoFG has its own passes back
+	m_bOccWanted = generator == Generator::OccFGv2 || bOccFGv2;
+	if (m_bOcc != m_bOccWanted) {
+		SetOcc(m_bOccWanted);   // asked for, asked for again after a step down, or no more
 	}
 	if (generator == m_wanted && mode == m_vfgAsked && mode == m_vfgMode) {
 		return;
@@ -177,13 +178,13 @@ std::wstring CFrameMaker::MotionText() const
 {
 	const wchar_t* const aegis = m_bEdgeAegisHalf && Width() > 2560 ? L"Edge Aegis at half resolution" : L"Edge Aegis";
 	switch (m_shownMotion) {
-	case Motion::OpticalFlow: return std::format(L"{} on the pair, {}, for EchoFG", m_PairFlow.GetStatusLine(),
+	case Motion::OpticalFlow: return std::format(L"{} on the pair, {}, for {}", m_PairFlow.GetStatusLine(),
 		m_source == Source::Merged ? std::format(L"camera and raw, merged with {}", aegis)
-		: m_source != Source::Cleaned ? L"raw" : m_pairFlow.globalModel > 0 ? L"camera" : L"cleaned");
-	case Motion::StageMerged: return std::format(L"merged with {} for EchoFG", aegis);
-	case Motion::EchoStorm:   return std::format(L"EchoStorm {}x{} on the pair{}, for EchoFG",
+		: m_source != Source::Cleaned ? L"raw" : m_pairFlow.globalModel > 0 ? L"camera" : L"cleaned", OwnName());
+	case Motion::StageMerged: return std::format(L"merged with {} for {}", aegis, OwnName());
+	case Motion::EchoStorm:   return std::format(L"EchoStorm {}x{} on the pair{}, for {}",
 		m_EchoFlow.AnalysisWidth(), m_EchoFlow.AnalysisHeight(),
-		!m_bPairAegis ? std::wstring() : std::wstring(L" and ") + aegis);
+		!m_bPairAegis ? std::wstring() : std::wstring(L" and ") + aegis, OwnName());
 	case Motion::Vfg:         return m_vfgMode < CVfgGenerator::High ? std::format(L"NVIDIA VFG's own, on {} lines", VfgMotionLines())
 		: std::wstring(L"NVIDIA VFG's own");
 	default:                  return {};   // the stage's, which says so itself
@@ -206,25 +207,25 @@ bool CFrameMaker::StepDown()
 		m_vfgMode--;
 		return true;
 	}
-	SetGenerator(Generator::EchoFG, m_vfgAsked);
+	SetGenerator(m_bOccWanted ? Generator::OccFGv2 : Generator::EchoFG, m_vfgAsked);
 	m_bSteppedOffVfg = true;
 	return true;
 }
 
-bool CFrameMaker::StepDownEcho()
+bool CFrameMaker::StepDownOcc()
 {
-	if (!m_bJudged || !m_bReady) {
+	if (!m_bOcc || !m_bReady) {
 		return false;
 	}
-	SetJudged(false);
+	SetOcc(false);
 	return true;
 }
 
-// What EchoFG takes is timed again, and the pair's motion measured again: its cells are not the
-// same with its own passes and without, nor the vectors measured for them.
-void CFrameMaker::SetJudged(const bool bJudged)
+// What a picture takes is timed again, and the pair's motion measured again: OccFGv2's cells are
+// not EchoFG's, nor the vectors measured for them.
+void CFrameMaker::SetOcc(const bool bOcc)
 {
-	m_bJudged = bJudged;
+	m_bOcc = bOcc;
 	TimeEchoAgain();
 	m_measuredPair = 0;
 	m_mergedPair = 0;
@@ -441,7 +442,7 @@ void CFrameMaker::Release(const bool bWait)
 	StopRife(bWait);
 	ReapRife(bWait);
 	m_bRifeFailed = false;
-	m_bJudged = true;
+	m_bOcc = m_bOccWanted;
 	Reset();
 	m_Synth.Release();
 	m_PairFlow.Release();
@@ -511,8 +512,8 @@ bool CFrameMaker::Take(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, ID3
 		StopVfg();
 		StopRife(false);
 		m_bRifeFailed = false;
-		if (!m_bJudged) {
-			m_bJudged = true;   // its own passes tried again at this size: what they take is not known
+		if (SteppedOffOcc()) {
+			m_bOcc = true;   // tried again at this size: what it takes is not known
 			TimeEchoAgain();
 		}
 		m_rect = rect;
@@ -610,17 +611,17 @@ std::wstring CFrameMaker::Status() const
 bool CFrameMaker::EnsureSynth()
 {
 	m_bMotionSet = false;
-	m_Synth.SetJudged(m_bJudged);
+	m_Synth.SetJudged(m_bOcc);
 	m_Synth.SetAnalysisScale(Width() > 2560 || (m_source != Source::EchoStorm && m_PairFlow.HasFlow()) ? 4 : 2);
 	if (m_Synth.Ensure(m_pDevice, Width(), Height())) {
 		return true;
 	}
-	if (!m_bJudged) {
+	if (!m_bOcc) {
 		return false;
 	}
-	// Its own passes want shaders and textures of their own: without them EchoStorm's picture, and not none.
-	DLog(L"CFrameMaker::EnsureSynth() : without EchoFG's own passes: {}", m_Synth.Status());
-	m_bJudged = false;
+	// OccFGv2 wants shaders and textures of its own: without them EchoFG's picture, and not none.
+	DLog(L"CFrameMaker::EnsureSynth() : EchoFG in OccFGv2's place: {}", m_Synth.Status());
+	m_bOcc = false;
 	m_Synth.SetJudged(false);
 	return m_Synth.Ensure(m_pDevice, Width(), Height());
 }
