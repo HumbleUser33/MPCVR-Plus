@@ -129,7 +129,7 @@ cl /nologo /EHsc /std:c++20 /O2 /MT /DNOMINMAX /DWINVER=0x0601 /D_WIN32_WINNT=0x
    "%SRC%\DLSS\DlssNR.cpp" "%SRC%\DLSS\DlssOpticalFlow.cpp" "%SRC%\DLSS\DlssStabilizer.cpp" "%SRC%\Motion\MotionStage.cpp" ^
    "%SRC%\DLSS\DlssSR.cpp" "%SRC%\DLSS\DlssCompose.cpp" "%SRC%\Upscale\MpvShader.cpp" ^
    "%SRC%\DX11Helper.cpp" "%SRC%\Utils\Util.cpp" "%SRC%\Logo\LogoAnalysis.cpp" ^
-   "%SRC%\DLSS\DlssTiming.cpp" "%SRC%\Cadence\SceneCut.cpp" "%SRC%\Clean\Deblock.cpp" "%SRC%\FrameGen\echo\EchoFlow.cpp" ^
+   "%SRC%\Times.cpp" "%SRC%\DLSS\DlssTiming.cpp" "%SRC%\Cadence\SceneCut.cpp" "%SRC%\Clean\Deblock.cpp" "%SRC%\FrameGen\echo\EchoFlow.cpp" ^
    "%SRC%\FrameGen\echo\EchoSynth11.cpp" "%SRC%\FrameGen\FrameMaker.cpp" "%SRC%\FrameGen\ScreenRate.cpp" "%SRC%\FrameGen\vfg\VfgGenerator.cpp" ^
    "%SRC%\FrameGen\rife\RifeGenerator.cpp" ^
    "%SRC%\FrameGen\EdgeAegis.cpp" ^

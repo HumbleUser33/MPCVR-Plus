@@ -18,13 +18,16 @@
 //                    the motion from the picture before's pyramid alone (CEchoFlow::Prime) is
 //                    the motion from its vectors, to the byte; how near it comes to the
 //                    picture truly between them, beside the plain blend; and what the detector,
-//                    the motion and the synthesis cost the GPU at 1080p and 4K
+//                    the motion and the synthesis cost the GPU at 1080p and 4K. And the
+//                    detector's answer is there the one time the renderer reads it, as soon as
+//                    CGpuDone says the picture is done
 
 #include <map>
 #include <set>
 #include <wincodec.h>
 #include "DLSS/DlssTiming.h"
 #include "Cadence/SceneCut.h"
+#include "GpuDone.h"
 #include "FrameGen/echo/EchoFlow.h"
 #include "FrameGen/echo/EchoSynth11.h"
 #include "FrameGen/FrameMaker.h"
@@ -1272,6 +1275,44 @@ static int RunCadenceCut(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wcha
 	return (n > 0 && measured > 0 && !g_failures) ? 0 : 1;
 }
 
+// The renderer reads the detector's answer once a picture, when CGpuDone has said the GPU is done
+// with it, and takes no answer for no cut. Shots of four pictures, two by turns -- the detector calls
+// none before it has seen three pictures of a shot --: every answer told at that one reading, and
+// every cut called, on the picture that opens a shot.
+static void CutTold(ID3D11Device* dev, ID3D11DeviceContext* ctx, const Tex2D_t& texA, const std::vector<uint8_t>& a, const UINT W, const UINT H)
+{
+	std::vector<uint8_t> other(a.size());   // the other shot: the picture upside down, in negative
+	for (size_t y = 0; y < H; y++) {
+		for (size_t x = 0; x < 4 * (size_t)W; x++) {
+			other[4 * W * y + x] = (x & 3) == 3 ? 255 : 255 - a[4 * W * (H - 1 - y) + x];
+		}
+	}
+	Tex2D_t texB;
+	CSceneCut cut;
+	CGpuDone done;
+	CPreciseSleep sleep;
+	int asked = 0, told = 0, right = 0, cuts = 0;
+	if (UploadBgra(dev, W, H, other, texB) && cut.Init(dev)) {
+		for (int n = 0; n < 60; n++) {
+			ID3D11ShaderResourceView* pShot = (n / 4) & 1 ? texB.pShaderResource.p : texA.pShaderResource.p;
+			if (!cut.Measure(dev, ctx, pShot, W, H, 0, 203.0f, (uint64_t)n + 1)) {
+				continue;   // the first, which nothing comes before
+			}
+			done.Mark(dev, ctx);
+			const long long tickLatest = (long long)GetPreciseTick() + (long long)GetPreciseTicksPerSecond();
+			const bool bDone = done.WaitUntil(ctx, sleep, tickLatest, [] { return true; }) != 0;
+			const int answer = bDone ? cut.Read(ctx, (uint64_t)n + 1) : -1;
+			asked++;
+			told += answer >= 0 ? 1 : 0;
+			cuts += answer == 1 ? 1 : 0;
+			right += answer == (n % 4 == 0 ? 1 : 0) ? 1 : 0;
+		}
+	}
+	Out("  the detector's answer at %ux%u, read once as soon as the GPU is done: told %d of %d, %d cuts, %d right\n", W, H, told, asked, cuts, right);
+	Check(asked == 59 && told == asked && right == asked,
+		std::format("the detector's answer is there the one time it is read at {}x{}", W, H).c_str());
+}
+
 static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wchar_t* image)
 {
 	Head("Cadence slips: the picture made between two");
@@ -1517,6 +1558,8 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 			Check(madeMaker == 4 && sameMaker == 4, std::format("the frame maker keeps {}'s passes of a pair only under the same name at {}x{}", who, W, H).c_str());
 			Check(bStaleDiffers, std::format("the vectors renamed change {}'s picture, so the check above can fail at {}x{}", who, W, H).c_str());
 		}
+
+		CutTold(dev, ctx, texA, a, (UINT)W, (UINT)H);
 
 		// What each part costs the GPU: the detector, the copy of the video area, the motion of
 		// both pictures from nothing, the synthesis.

@@ -35,6 +35,12 @@
 // -- for a dozen and more wake-ups a picture. The query stays for what has no fences: Direct3D
 // 11.3 and before (Windows 10 1703).
 //
+// It is ended with the fence too, and asked once when the fence has been reached. The event tells the
+// thread and not the driver, which goes on saying "still drawing" of what the GPU has finished until it
+// has been asked something: the first Map of a buffer that does not wait then failed 200 times in 200,
+// 5 ms after the event as at once, and none did after a query (GeForce RTX 4060, 621.40). The scene
+// cut's answer is read once a picture (CStateReadback): no cut was seen, and no hiccup hidden on one.
+//
 // One of these for each thing waited for: a query ended again while it was still being asked never
 // said it was done in time on a 4K film.
 class CGpuDone
@@ -68,17 +74,18 @@ public:
 			}
 			if (!m_hEvent) {
 				m_pFence.Release();
-				const D3D11_QUERY_DESC desc = { D3D11_QUERY_EVENT, 0 };
-				pDevice->CreateQuery(&desc, &m_pQuery);
 			}
+			const D3D11_QUERY_DESC desc = { D3D11_QUERY_EVENT, 0 };
+			pDevice->CreateQuery(&desc, &m_pQuery);
 		}
 		m_tickDone = 0;
 		m_bMarked = false;
+		if (m_pQuery) {
+			pContext->End(m_pQuery);   // before the fence, which then says it is done as well
+			m_bMarked = true;
+		}
 		if (m_pFence) {
 			m_bMarked = SUCCEEDED(m_pContext4->Signal(m_pFence, ++m_value));
-		} else if (m_pQuery) {
-			pContext->End(m_pQuery);
-			m_bMarked = true;
 		}
 		pContext->Flush();   // neither says anything of commands that have not left
 		if (m_bMarked && m_pFence) {
@@ -98,6 +105,10 @@ public:
 				m_bMarked = false;   // the device is gone
 			} else if (reached >= m_value) {
 				m_tickDone = GetPreciseTick();
+				BOOL bDone = FALSE;
+				if (m_pQuery) {
+					pContext->GetData(m_pQuery, &bDone, sizeof(bDone), D3D11_ASYNC_GETDATA_DONOTFLUSH);   // for the driver to know
+				}
 			}
 		} else {
 			BOOL bDone = FALSE;
