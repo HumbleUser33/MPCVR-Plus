@@ -714,8 +714,7 @@ private:
 	void StallForTest();
 	void SetFrameLatency(UINT frames);
 	UINT m_frameLatency = 1;
-	UINT m_flipBuffers = 0;                    // the flip model's, of this swap chain,
-	bool m_bFlipHdr = false;                   // made for HDR output
+	UINT m_flipBuffers = 0;                    // the flip model's, of this swap chain
 	Tex2D_t m_TexFgDraw;                       // the picture drawn beside the back buffer, which holds the held frame
 	Tex2D_t m_TexFgHeld;                       // the last frame of the last interval, composed
 	bool m_bFgHeld = false;

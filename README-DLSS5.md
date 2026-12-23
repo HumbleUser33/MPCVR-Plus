@@ -2716,7 +2716,10 @@ it. In MPC-HC, a 1080p film at 25 fps with DLSS 5 NR and no RTX Video HDR, on an
 
 Six buffers measure as three do, and with nothing heavy in the chain two and three play the
 same: 457 pictures presented of a film's first 18 seconds either way, 4 left out as it
-starts. So an SDR picture gets three, and an HDR one keeps upstream's six.
+starts. So an SDR picture gets three. An HDR one kept upstream's six until December 2026, 100 MB
+more at 2160p for nothing measured: at 23.976Hz and at 60Hz, with the processor's chain alone
+(18 ms a picture) and with DLSS 5 NR and DLSS SR (23.7), and with the GPU held up on purpose, three
+play the same, picture for picture. The frame generation takes seven, some of which wait.
 `MPCVR_SWAPCHAIN_BUFFERS=2` in the player's environment gives the two back, to measure it
 again.
 
