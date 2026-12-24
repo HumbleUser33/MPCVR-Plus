@@ -759,16 +759,18 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 	{ IDC_CADENCE_MADE,
 		L"When no change of shot comes in time, the hiccup's extra refresh shows a frame made between "
 		"the two pictures: NVIDIA VFG's where it runs, with the VFG model (Frame generation tab), "
-		"else EchoFG's. A model too slow for the screen steps down before the first hiccup, then to "
-		"EchoFG; a frame not ready in time leaves the plain hiccup. Direct3D feature level 11_1." },
+		"else OccFGv2's. Too slow for the screen, VFG's model steps down before the first hiccup, then "
+		"OccFGv2 takes over, then EchoFG; a frame not ready in time leaves the plain hiccup. Direct3D "
+		"feature level 11_1." },
 	{ IDC_FRAMEGEN,
 		L"Every refresh shows the film at its own moment, a picture made between the two drawn around "
 		"it: 24 fps on a 60Hz screen moves evenly, without the 3:2 judder.\n"
 		"Auto: NVIDIA VFG where it runs (RTX 40 and later, its runtime installed), OccFGv2 elsewhere. "
-		"NVIDIA VFG: VFG, EchoFG while its model loads; nothing where VFG cannot run. OccFGv2: less "
+		"NVIDIA VFG: the same, but nothing where VFG cannot run. OccFGv2: less "
 		"of a trail behind what moves than EchoFG, for 2.9 ms a picture against 0.5 at 1080p on an "
-		"RTX 4060; EchoFG where the GPU has no time for it. EchoFG: the lightest. Both on any card "
-		"with Direct3D feature level 11_1. RIFE: the RIFE network, for GPUs well above an RTX "
+		"RTX 4060. EchoFG: the lightest. Both on any card "
+		"with Direct3D feature level 11_1. Too slow for the GPU, VFG gives way to OccFGv2, and OccFGv2 "
+		"to EchoFG. RIFE: the RIFE network, for GPUs well above an RTX "
 		"4060, its own download (a folder RIFE beside the 64-bit filter), on NVIDIA's TensorRT for "
 		"RTX where it is in that folder, else on DirectML; each picture it has not made in time is "
 		"EchoFG's.\n"
@@ -777,8 +779,8 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		L"NVIDIA VFG's model, for the frame generation and the hiccups' interpolated frame "
 		"(Presentation tab). On an RTX 4060 at 1080p: low 1.1 ms a picture, medium 4.4, high 31.6, "
 		"too slow for 24 fps at 60Hz.\n"
-		"A model too slow for the screen steps down to the one below, then to EchoFG (OccFGv2 first "
-		"at Auto), and the statistics say so." },
+		"A model too slow for the screen steps down to the one below, then to OccFGv2, then to "
+		"EchoFG, and the statistics say so." },
 	{ IDC_FRAMEGEN_TARGET,
 		L"The pictures a second the frame generation shows. The screen is put at that rate as the film "
 		"starts -- 60 fps is 60Hz -- and back three seconds after it is closed; a player's own "

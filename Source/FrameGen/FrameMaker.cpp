@@ -207,8 +207,13 @@ bool CFrameMaker::StepDown()
 		m_vfgMode--;
 		return true;
 	}
-	SetGenerator(m_bOccWanted ? Generator::OccFGv2 : Generator::EchoFG, m_vfgAsked);
+	// OccFGv2 as it stands: stepped down already on the hiccups VFG left it, it stays EchoFG.
+	m_wanted = m_bOccWanted ? Generator::OccFGv2 : Generator::EchoFG;
+	m_vfgMode = m_vfgAsked;
 	m_bSteppedOffVfg = true;
+	StopVfg();
+	m_Vfg.Release();
+	m_vfgState.store(kVfgNone);
 	return true;
 }
 

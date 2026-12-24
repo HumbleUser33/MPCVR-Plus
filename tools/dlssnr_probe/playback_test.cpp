@@ -2100,8 +2100,9 @@ static int ShowGreying()
 
 	// The motion vectors: each DLSS step's list with that step -- DLSS SR's with DLSS SR, DLSS 5
 	// NR's with DLSS 5 NR, the DLAA's with the Picture cleaner or DLSS SR's own DLAA -- and what
-	// EchoFG's pictures stand on where EchoFG may make them (the frame generation but NVIDIA VFG
-	// alone, or with it off the hiccups' made pictures), which MeasureMotion and CadenceTakePicture
+	// EchoFG's and OccFGv2's pictures stand on where they may make them (the frame generation, what
+	// NVIDIA VFG has no time for included, or with it off the hiccups' made pictures), which
+	// MeasureMotion and CadenceTakePicture
 	// hand it; Optical Flow's resolution with any of them, and with NVIDIA VFG, which measures its
 	// own motion at it (CVfgGenerator); Edge Aegis's half resolution with EchoFG's list on an entry
 	// that has Edge Aegis, Camera + raw or EchoStorm's (CFrameMaker::MeasurePair); and nothing else
@@ -2143,8 +2144,7 @@ static int ShowGreying()
 						const bool bNR = bD3D11 && dlss == 1;
 						const bool bDlaa = bD3D11 && (dlss == 3 || dlss == 4);
 						const bool bList = bD3D11 && bAhead;
-						const bool bMade = bList && (fg == FRAMEGEN_Auto || fg == FRAMEGEN_EchoFG || fg == FRAMEGEN_OccFGv2 || fg == FRAMEGEN_Rife
-							|| (fg == FRAMEGEN_Off && slips == CADENCE_SLIPS_OnCutOrMade));
+						const bool bMade = bList && (fg != FRAMEGEN_Off || slips == CADENCE_SLIPS_OnCutOrMade);
 						const bool bVfg = bList && (fg == FRAMEGEN_Auto || fg == FRAMEGEN_Vfg
 							|| (fg == FRAMEGEN_Off && slips == CADENCE_SLIPS_OnCutOrMade));
 						// Edge Aegis's half resolution: greyed with Auto and plain EchoStorm, live with the two
@@ -4599,7 +4599,7 @@ int wmain(int argc, wchar_t* argv[])
 		// --cadence: who made the hiccups' interpolated frames, VFG and its model or EchoFG, as the
 		// Cadence step says it at the end, and the hiccups counted.
 		if (g_filmCadence >= 0) {
-			for (const wchar_t* who : { L"VFG", L"EchoFG" }) {
+			for (const wchar_t* who : { L"VFG", L"OccFGv2", L"EchoFG" }) {
 				double ms = -1;
 				const std::wstring line = StepLine(r.statsAll, who, &ms);
 				if (!line.empty()) {

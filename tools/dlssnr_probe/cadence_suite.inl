@@ -1464,6 +1464,22 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 				bSteps = bSteps && maker.MakesOcc() && make(back);
 				maker.SetGenerator(CFrameMaker::Generator::EchoFG, maker.VfgMode());
 				bSteps = bSteps && !maker.MakesOcc() && !maker.SteppedOffOcc();
+				// VFG asked for, OccFGv2 standing in: each too slow in its turn, one after the other;
+				// OccFGv2 left first, on the hiccups VFG had no time for, is not taken up again; and
+				// all of it again once asked for again.
+				using Gen = CFrameMaker::Generator;
+				const unsigned mode = maker.VfgMode();
+				bool bLadder = true;
+				for (const bool bOccFirst : { false, true }) {
+					maker.SetGenerator(Gen::Vfg, CVfgGenerator::Medium, true);
+					bLadder = bLadder && maker.Wanted() == Gen::Vfg && maker.VfgMode() == CVfgGenerator::Medium && maker.MakesOcc();
+					bLadder = bLadder && maker.StepDown() && maker.Wanted() == Gen::Vfg && maker.VfgMode() == CVfgGenerator::Low;
+					bLadder = bLadder && (!bOccFirst || maker.StepDownOcc());
+					bLadder = bLadder && maker.StepDown() && maker.Wanted() == Gen::OccFGv2 && maker.SteppedOffVfg() && maker.MakesOcc() == !bOccFirst;
+					bLadder = bLadder && !maker.StepDown() && maker.StepDownOcc() == !bOccFirst && !maker.MakesOcc() && maker.SteppedOffOcc();
+				}
+				maker.SetGenerator(Gen::EchoFG, mode);
+				Check(bLadder, "too slow, VFG gives way to its low model, to OccFGv2, then to EchoFG");
 				CEchoSynth11 want[2];
 				want[0].SetAnalysisScale(echoCells);
 				want[1].SetJudged(true);

@@ -117,6 +117,7 @@ between two:
 - **OccFGv2**, EchoFG with passes of our own, which keep what moves from leaving a trail on what
   it uncovers: 38.64 dB on the same bench, 2.9 ms a picture at 1080p on an RTX 4060.
 - **EchoFG**, a port of EchoStorm's frame interpolation: the cheapest, 0.5 ms a picture there.
+- Too slow for the GPU, VFG gives way to OccFGv2, and OccFGv2 to EchoFG.
 - **RIFE** (Practical-RIFE 4.26), from a zip of its own, optionally on NVIDIA's TensorRT for
   RTX: the best pictures at 4K (39.21 dB), for GPUs well above an RTX 4060. Where it falls
   behind, EchoFG takes over.
@@ -132,7 +133,7 @@ between two:
   its own time, through three buffers instead of two. A chain too heavy for the film's rate
   leaves the next picture out instead of freezing.
 - **The 60Hz hiccup** of a 23.976 fps film is put on a scene change, or replaced by a
-  picture made between the two (VFG, else EchoFG).
+  picture made between the two (VFG, else OccFGv2, else EchoFG).
 - **Windows workarounds**: the stutter after 30 to 55 minutes at 23.976 Hz in fullscreen
   (the swap chain is rebuilt), and irregular motion in a window when nothing else moves on
   the desktop (Windows' compositor is kept composing).

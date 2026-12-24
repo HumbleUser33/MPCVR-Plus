@@ -487,9 +487,9 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 				text = std::format(L"interpolated frame {}x{}, not in the total", m_FrameMaker.Width(), m_FrameMaker.Height());
 				ms = m_FrameMaker.SynthMs();
 			}
-			// Asked for VFG: its model, and the one asked for where that is too slow here (EchoFG
-			// makes a hiccup VFG has no time for); EchoFG until the model is loaded, and for good
-			// where it cannot be or the low model is too slow too.
+			// Asked for VFG: its model, and the one asked for where that is too slow here (OccFGv2
+			// makes a hiccup VFG has no time for); OccFGv2 until the model is loaded, and for good
+			// where it cannot be or the low model is too slow too; EchoFG where OccFGv2 is as well.
 			const bool bVfg = m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg && m_FrameMaker.VfgReady();
 			if (bVfg) {
 				text = m_FrameMaker.VfgStatus() + L", " + text;
@@ -498,6 +498,9 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 				text += std::format(L"; VFG {}", why.empty() ? std::wstring(L"not started") : why);
 			} else if (m_FrameMaker.SteppedOffVfg()) {
 				text += L"; VFG's low model is too slow here";
+			}
+			if (!bVfg && m_FrameMaker.SteppedOffOcc()) {
+				text += L"; OccFGv2 has no time here";
 			}
 			Line(bVfg ? std::wstring(L"    VFG") : std::format(L"    {}", m_FrameMaker.OwnName()), text, ms, false);
 		}

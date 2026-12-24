@@ -669,7 +669,7 @@ private:
 	void CadenceReadTiming();
 	// The picture at t between the last two into the made picture index: on the motion stage's
 	// vectors when it measured this picture for EchoFG, else on the pair's (CFrameMaker::Make).
-	// bEchoFG: EchoFG's even where VFG makes the pictures, a hiccup VFG has no time for.
+	// bEchoFG: OccFGv2's or EchoFG's even where VFG makes the pictures, a hiccup VFG has no time for.
 	// Configure's parts for what is this fork's, each in its file.
 	void TakePlainSettings(const Settings_t& config);
 	bool ConfigureDlss(const Settings_t& config);
@@ -775,8 +775,9 @@ private:
 	void CadenceShort(bool bVfg);
 	void CadenceVfgDown(const std::wstring& why);
 	bool OccDown(const std::wstring& why);
-	unsigned m_cadenceShort = 0;               // hiccups in a row there was no time for
-	bool m_bCadenceRetimeEcho = false;         // a hiccup refused on EchoFG's time: timed again
+	unsigned m_cadenceShort = 0;               // hiccups in a row VFG had no time for
+	unsigned m_cadenceOwnShort = 0;            // and OccFGv2
+	bool m_bCadenceRetimeEcho = false;         // a hiccup refused on OccFGv2's or EchoFG's time: timed again
 	// MPCVR_CADENCE_DUMP: the first made pictures kept with the two they were made between
 	Tex2D_t m_TexCadenceDump[3];
 	bool m_bCadenceDumpPending = false;

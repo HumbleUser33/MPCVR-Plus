@@ -256,7 +256,8 @@ enum : int {
 
 // The frame generation (Settings_t::iFrameGen): who makes the pictures shown between two
 // drawn ones. Auto: NVIDIA VFG where its runtime is installed and the GPU takes it, OccFGv2
-// elsewhere; NVIDIA VFG alone, none where it cannot run; EchoFG, on any card. Appended only.
+// elsewhere; NVIDIA VFG, none where it cannot run; EchoFG, on any card. Too slow for the GPU, VFG
+// gives way to OccFGv2, and OccFGv2 to EchoFG. Appended only.
 // 4 was OccFG's, in the list of builds that never went out and judged poor by eye: it is read
 // as EchoFG (ReadSettings) and stays on the bench (tools/dlssnr_probe/FG_BENCH.md).
 // RIFE: the RIFE network (CRifeGenerator), its runtime a folder of its own beside the filter,

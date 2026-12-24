@@ -111,7 +111,7 @@ public:
 	// as another model is.
 	void SetVfgFlow(UINT lines);
 	// One step cheaper, when the GPU has no room for what is made: VFG's model one lower, high
-	// to medium to low, then EchoFG, or OccFGv2 where that was asked for in its place. False when
+	// to medium to low, then OccFGv2 where that was asked for in its place, else EchoFG. False when
 	// nothing is cheaper. Not while a picture made is yet to be composed: EchoFG's turn lets go of
 	// VFG's.
 	bool StepDown();
