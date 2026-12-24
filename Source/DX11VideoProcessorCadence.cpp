@@ -598,7 +598,7 @@ bool CDX11VideoProcessor::FgHeldByRife(ID3D11Texture2D* pBackBuffer)
 	if (m_FrameMaker.RifeIsMotion()) {
 		// Made again with it, where there is the time to: the pair is still the one it was made of.
 		const long long tickMade = (long long)GetPreciseTick() + (long long)((m_FrameMaker.MadeMs() + 1.0) * GetPreciseTicksPerSecond() / 1000.0);
-		if (tickMade > m_PresentSchedule.ReadyBy(m_fgHeld) || !m_FrameMaker.GiveRife(m_pDeviceContext, k)
+		if (tickMade > m_PresentSchedule.ReadyBy(m_fgHeld) || !m_FrameMaker.GiveRife(m_pDeviceContext, k, m_fgHeld.t)
 				|| !CadenceMake(m_fgHeld.t, 0, false)) {
 			return false;
 		}
@@ -879,7 +879,7 @@ bool CDX11VideoProcessor::FgPresentFrames(const int n, CComPtr<ID3D11Texture2D>&
 				return 0;
 			}
 			// Or its motion, for the picture made below.
-			if (!m_FrameMaker.GiveRife(m_pDeviceContext, rifeOf[i]) && bHeld) {
+			if (!m_FrameMaker.GiveRife(m_pDeviceContext, rifeOf[i], f.t) && bHeld) {
 				m_fgHeldRife = rifeOf[i];
 			}
 		}

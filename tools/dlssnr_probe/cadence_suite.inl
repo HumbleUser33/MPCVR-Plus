@@ -1514,7 +1514,15 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 					for (int i = 0; i < 2000 && bRife && !maker.RifeDone(0); i++) {
 						Sleep(1);
 					}
-					bRife = bRife && !maker.TakeRife(ctx, 0, 0) && maker.GiveRife(ctx, 0) && !maker.GiveRife(ctx, 0) && make(with) && make(after);
+					bRife = bRife && !maker.TakeRife(ctx, 0, 0) && maker.GiveRife(ctx, 0, t) && !maker.GiveRife(ctx, 0, t) && make(with) && make(after);
+					// Given to a picture that is then not made, it is not the next one's.
+					std::vector<uint8_t> other;
+					bRife = bRife && maker.RifePair(ctx) && maker.RifeAsk(0.25f, 0);
+					ctx->Flush();
+					for (int i = 0; i < 2000 && bRife && !maker.RifeDone(0); i++) {
+						Sleep(1);
+					}
+					bRife = bRife && maker.GiveRife(ctx, 0, 0.25f) && make(other);
 					// The grain matching's seed moves from one picture to the next: what RIFE's motion changes is
 					// told from it by how much.
 					const auto Apart = [](const std::vector<uint8_t>& a, const std::vector<uint8_t>& b) {
@@ -1524,8 +1532,8 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 						}
 						return 10 * std::log10(65025.0 * std::max<size_t>(a.size(), 1) / std::max(sum, 1.0));
 					};
-					const double seeds = bRife ? Apart(without, after) : 0, moved = bRife ? Apart(without, with) : 0;
-					Check(bRife && moved < seeds - 1, std::format("OccFGv2 weighs RIFE's motion in the picture given it, and in no other, at {}x{} ({})",
+					const double seeds = bRife ? Apart(without, after) : 0, moved = bRife ? Apart(without, with) : 0, astray = bRife ? Apart(without, other) : 0;
+					Check(bRife && moved < seeds - 1 && std::abs(astray - seeds) < 1, std::format("OccFGv2 weighs RIFE's motion in the picture given it, and in no other, at {}x{} ({})",
 						W, H, (const char*)CW2A(maker.RifeStatus().c_str())).c_str());
 					if (bRife) {
 						Out("  OccFGv2 + RIFE: PSNR against the picture truly there %.2f dB, %.2f without; the two %.2f dB apart, two seeds of the grain %.2f; RIFE %.1f ms\n",
@@ -1537,7 +1545,7 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 					for (int i = 0; i < 2000 && bRife && !maker.RifeDone(0); i++) {
 						Sleep(1);
 					}
-					Check(bRife && !maker.GiveRife(ctx, 0) && maker.TakeRife(ctx, 0, 0) && maker.Made(0).desc.Width == (UINT)W,
+					Check(bRife && !maker.GiveRife(ctx, 0, t) && maker.TakeRife(ctx, 0, 0) && maker.Made(0).desc.Width == (UINT)W,
 						std::format("RIFE asked for its pictures after its motion makes them, at {}x{}", W, H).c_str());
 					maker.SetGenerator(Gen::EchoFG, mode);
 				}

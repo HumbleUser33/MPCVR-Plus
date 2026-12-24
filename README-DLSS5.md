@@ -3499,7 +3499,7 @@ picture in two hidden, PSNR of the whole picture and of what covers and uncovers
 | **OccFGv2 + RIFE** | **38.12, 33.75** | **38.98, 32.62** | **39.26, 36.80** | 14.6, 17.4 ms |
 
 It needs RIFE's zip, as RIFE does, and is asked the same way: nothing waits for the network, and a picture it has
-not answered for in time is OccFGv2's own, which one cannot tell from the others by eye. Where it cannot keep up at
+not answered for in time is OccFGv2's own. Where it cannot keep up at
 all it is left, by the rule above, and OccFGv2 goes on. The statistics say *OccFGv2 + RIFE*, and on the *RIFE*
 line how many pictures had its motion in time.
 

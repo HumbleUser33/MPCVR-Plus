@@ -442,7 +442,7 @@ bool CFrameMaker::TakeRife(ID3D11DeviceContext* pContext, const int k, const int
 	return true;
 }
 
-bool CFrameMaker::GiveRife(ID3D11DeviceContext* pContext, const int k)
+bool CFrameMaker::GiveRife(ID3D11DeviceContext* pContext, const int k, const float t)
 {
 	if (!RifeIsMotion() || !m_bOcc || !RifeDone(k)) {
 		return false;
@@ -453,6 +453,8 @@ bool CFrameMaker::GiveRife(ID3D11DeviceContext* pContext, const int k)
 		return false;
 	}
 	m_pRifeMotion = p->pShaderResource;
+	m_rifeMotionT = t;
+	m_rifeMotionPair = m_pair;
 	m_rifeTaken++;
 	return true;
 }
@@ -746,7 +748,7 @@ bool CFrameMaker::Make(ID3D11DeviceContext* pContext, const float t, const int i
 		return false;
 	}
 	m_rifeMade[index] = nullptr;
-	ID3D11ShaderResourceView* const pRifeMotion = m_pRifeMotion;
+	ID3D11ShaderResourceView* const pRifeMotion = m_rifeMotionT == t && m_rifeMotionPair == m_pair ? m_pRifeMotion : nullptr;
 	m_pRifeMotion = nullptr;
 	// VFG once its model is loaded, timed by CUDA's events; EchoFG until then, if it fails, and
 	// where it is asked for in VFG's place.

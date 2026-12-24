@@ -161,8 +161,9 @@ public:
 	bool RifeIdle() const { return !m_pRife || !m_rifeLastJob || m_pRife->Done(m_rifeLastJob); }
 	// RIFE's picture k as Made(index), the caller's context waiting for it: false where it failed.
 	bool TakeRife(ID3D11DeviceContext* pContext, int k, int index);
-	// Its motion k, where that is what it makes, to the next picture made, and to that one alone.
-	bool GiveRife(ID3D11DeviceContext* pContext, int k);
+	// Its motion k, where that is what it makes, to the picture at t of this pair, the next one made, and
+	// to no other: where that one is not made after all, for want of time, it goes with it.
+	bool GiveRife(ID3D11DeviceContext* pContext, int k, float t);
 	// What one of its pictures costs the GPU from its pair copied to the picture made, on its own
 	// queue: the median of the last nine, from its warming up on; -1 until then (ReadTimes reads
 	// them).
@@ -309,7 +310,9 @@ private:
 	std::wstring m_rifeWhy;
 	uint64_t m_rifeJob[CRifeGenerator::kOutputs] = {};   // the interval's jobs, 0 where none
 	uint64_t m_rifeLastJob = 0;
-	ID3D11ShaderResourceView* m_pRifeMotion = nullptr;   // GiveRife's, one of m_pRife's
+	ID3D11ShaderResourceView* m_pRifeMotion = nullptr;   // GiveRife's, one of m_pRife's, and what it is of
+	float m_rifeMotionT = 0;
+	uint64_t m_rifeMotionPair = 0;
 	Tex2D_t* m_rifeMade[kMaxMade] = {};  // RIFE's picture each made picture is, where it is one
 	uint64_t m_rifeFrames = 0, m_rifeAsked = 0, m_rifeTaken = 0;
 

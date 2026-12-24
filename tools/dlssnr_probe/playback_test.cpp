@@ -29,6 +29,7 @@
 //   playback_test.exe [--seconds 20] [--size 800x450] [--window 1280x720] [--fps 23.976] [--only N] [--scalers]
 //   playback_test.exe --mainpage N    shows the filter's settings page for N seconds
 //                                     --section K picks which of its sections to show
+//                                     --offdesktop keeps its window off the screen, the picture taken all the same
 //   playback_test.exe --chroma10 <png>  --chroma in ten bits: P010 against a Y410 reference
 //   playback_test.exe --chroma <png> --ewa   libplacebo's polar kernels on the chroma instead of the
 //                                     list's methods, each through the Jinc (EWA) entry
@@ -4279,14 +4280,24 @@ int wmain(int argc, wchar_t* argv[])
 	}
 	RECT rc = { 0, 0, window.cx, window.cy };
 	AdjustWindowRect(&rc, WS_OVERLAPPEDWINDOW, FALSE);
-	HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"MPC Video Renderer -- render ahead test",
-		WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_CLIPCHILDREN, 20, 20, rc.right - rc.left, rc.bottom - rc.top,
+	// --offdesktop: past the desktop's right edge, taking nobody's screen nor the keyboard, for the page
+	// (--mainpage, photographed through PrintWindow) and the rules (--greying). A film played there shows
+	// nothing: the desktop does not compose it.
+	bool bOff = false;
+	for (int i = 1; i < argc; i++) {
+		bOff = bOff || !wcscmp(argv[i], L"--offdesktop");
+	}
+	const int left = bOff ? GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN) + 64 : 20;
+	HWND hwnd = CreateWindowExW(bOff ? WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW : 0, wc.lpszClassName, L"MPC Video Renderer -- render ahead test",
+		WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_CLIPCHILDREN, left, 20, rc.right - rc.left, rc.bottom - rc.top,
 		nullptr, nullptr, wc.hInstance, nullptr);
 	// The first ShowWindow of a process takes the show state it was started with,
 	// hidden when a script starts it hidden, and a hidden window is never composed.
-	ShowWindow(hwnd, SW_SHOWNORMAL);
-	ShowWindow(hwnd, SW_SHOWNORMAL);
-	SetForegroundWindow(hwnd);
+	ShowWindow(hwnd, bOff ? SW_SHOWNOACTIVATE : SW_SHOWNORMAL);
+	ShowWindow(hwnd, bOff ? SW_SHOWNOACTIVATE : SW_SHOWNORMAL);
+	if (!bOff) {
+		SetForegroundWindow(hwnd);
+	}
 	Pump(300);
 	if (!IsWindowVisible(hwnd)) {
 		printf("the test window could not be shown\n");

@@ -258,7 +258,7 @@ static constexpr Slider g_sliders[] = {
 	{ IDC_SHARPEN_LEVEL,     IDC_SHARPEN_LEVEL_TEXT,     INT_FIELD(iSharpenLevel),         1, SHARPEN_LEVEL_MIN, SHARPEN_LEVEL_MAX, 1, 1, NumberText, false, false },
 	{ IDC_DEBLOCK_LEVEL,     IDC_DEBLOCK_LEVEL_TEXT,     INT_FIELD(iDeblockLevel),         1, CLEAN_LEVEL_MIN, CLEAN_LEVEL_MAX, 1, 1, NumberText, false, false },
 	{ IDC_DEBAND_LEVEL,      IDC_DEBAND_LEVEL_TEXT,      INT_FIELD(iDebandLevel),          1, CLEAN_LEVEL_MIN, CLEAN_LEVEL_MAX, 1, 1, NumberText, false, false },
-	{ IDC_CLEAN_GRAIN,       IDC_CLEAN_GRAIN_TEXT,       INT_FIELD(iCleanGrain),           1, 0, CLEAN_LEVEL_MAX, 1, 1, GrainText, false, false },
+	{ IDC_CLEAN_GRAIN,       IDC_CLEAN_GRAIN_TEXT,       INT_FIELD(iCleanGrain),           1, 0, CLEAN_LEVEL_MAX, 3, 1, GrainText, false, false },
 	{ IDC_LOGO_MARGIN,       IDC_LOGO_MARGIN_TEXT,       INT_FIELD(iLogoMargin),           1, LOGO_MARGIN_MIN, LOGO_MARGIN_MAX, 1, 1, PixelsText, false, false },
 	{ IDC_SLIDER1,           0,                          INT_FIELD(iHdrOsdBrightness),     1, 0, 2, 1, 0, nullptr, false, false },
 	{ IDC_SLIDER2,           IDC_EDIT1,                  INT_FIELD(iSDRDisplayNits),       SDR_NITS_STEP, SDR_NITS_MIN, SDR_NITS_MAX, SDR_NITS_DEF, 5, NumberText, true, false },
