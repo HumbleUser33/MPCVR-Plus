@@ -1,9 +1,9 @@
 # The reference numbers
 
-`run_all_report.txt` here is what the whole battery measured on 23 December 2026, on an
+`run_all_report.txt` here is what the whole battery measured on 24 December 2026, on an
 RTX 4060 (driver 621.40) with the Windows desktop in HDR, Windows' hardware-accelerated GPU
 scheduling on and NVIDIA's *Prefer maximum performance* set in the driver's global settings,
-all forty-nine steps green. The filter and the tools are the code of `eb36a337`, as the
+all forty-nine steps green. The filter and the tools are the code of `b1b581c8`, as the
 report's commit line says, both built by MSVC 14.44. `run_all.cmd` masks
 the working folder and the user's profile in it (`<repo>`, `%USERPROFILE%`). It is the thing a
 merge from upstream is compared against, at step 8 of
@@ -38,6 +38,24 @@ down. The tables move with:
 So the baseline is a local artefact of a known-good state, not a universal truth. When a
 merge lands and the numbers are explained, replace this file with the new report — that is
 step 10.
+
+## 24 December 2026: the code of 3.6
+
+Against the report of the evening before (`eb36a337`), 4205 rows compared, 16 moved, none gone and 1 new, no
+failure in either; forty-nine steps, on the same machine, driver and saved settings. The code since is
+`29ca612f` to `b1b581c8`: a scene cut told again, the settings window's title, VFG giving way to OccFGv2 and
+OccFGv2 to EchoFG, and two switches for the tests.
+
+- The new row is of "the HDR curve's tune and the player's Play": one place more measured before Play stops
+  it. What the code since adds is told in verdicts and sentences, which the comparison does not count as rows:
+  the cut detector's answer read the one time the renderer reads it, 59 of 59 told at both sizes, and the
+  whole way down from VFG to EchoFG, both in "the picture made for a cadence slip".
+- 16 rows moved, none of them the code's:
+  - 11 of the logo step, its logos through x264 alone, as from one run to the next;
+  - 3 of "HDR settings changed while playing", 0.7 of a picture a second counted over a moment, and the Total
+    of the HDR curve's step, 0.1 ms;
+  - the pipeline's upload to done, 10.23 ms for 7.88: the three batteries before measured 11.71 to 12.40,
+    and the low one was that evening's.
 
 ## 23 December 2026, evening: the deblocking network, OccFGv2 and Auto
 
