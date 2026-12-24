@@ -86,6 +86,8 @@ numbers and how they were taken.
   XviD and DivX, which leaves a picture without blocks untouched; PP7 and SPP, which soften the
   whole picture. And **debanding** (libplacebo's), on the decoded picture: the
   artifact removal madVR has.
+- **Grain**, off by default: a fine texture laid only where the deblocking or the debanding
+  repaired something, for a wall or a cheek the codec had wiped smooth.
 - **Hide the channel logo**: *Find the logo* finds a TV channel's logo on the film playing,
   its exact shape, and hides it. A list keeps the logos found.
 - **Sharpening**, three methods: Adaptive-Sharpen (best quality, heavier), Unsharp + Clamp
@@ -119,8 +121,10 @@ between two:
 - **EchoFG**, a port of EchoStorm's frame interpolation: the cheapest, 0.5 ms a picture there.
 - Too slow for the GPU, VFG gives way to OccFGv2, and OccFGv2 to EchoFG.
 - **RIFE** (Practical-RIFE 4.26), from a zip of its own, optionally on NVIDIA's TensorRT for
-  RTX: the best pictures at 4K (39.21 dB), for GPUs well above an RTX 4060. Where it falls
-  behind, EchoFG takes over.
+  RTX: 39.21 dB at 4K, for GPUs well above an RTX 4060. Where it falls behind, EchoFG takes over.
+- **OccFGv2 + RIFE**, with the same zip: RIFE finds the motion on a smaller picture and OccFGv2
+  makes the frame. The best of the bench at 1080p (38.98 dB, 14.6 ms) and at 4K (39.26 dB, 17.4 ms).
+  A motion that comes too late is left out, and OccFGv2 goes on alone.
 - The motion is measured once a picture by Optical Flow for everything that wants it
   (DLSS 5 NR, DLSS SR, the DLAA, EchoFG and OccFGv2), with a list for each step. Edge Aegis (Veyra's)
   mends the vectors at the edges of what moves.

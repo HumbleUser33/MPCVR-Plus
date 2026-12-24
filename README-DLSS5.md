@@ -4803,7 +4803,9 @@ dlssnr_harness.exe --tclean --study   the comparison the methods were chosen on 
 dlssnr_harness.exe --tclean --netfilm <in.yuv> <w> <h> <level> <out.yuv>   a clip through the network, 8 bits in, 10 out
 dlssnr_harness.exe --tclean --files <clips.bin>   every method on clips.py's real clips; --net <x.net>: another network than the filter's
 python deblock_net\clips.py learn|judge|soft   the film clips the deblocking network learns on, and those that judge it (FFmpeg); soft: as television has them
-deblock_net\train.exe            the network's trainer, on the processor (train.cpp says how to build and call it); to_resource.py embeds what it makes
+python deblock_net\open_clips.py learn|judge   clips of films anyone may use, HDR10, skies and fades among them, through the graphics cards' encoders too; it reads a list of its own, open_sources.json
+python deblock_net\train_gpu.py train|eval|film   the network's trainer, on the graphics card (PyTorch), and its scores on the clips above
+deblock_net\train.exe            the same network's trainer, on the processor (train.cpp says how to build and call it); to_resource.py embeds what either makes
 dlssnr_harness.exe --warp ...     any suite that takes no NVIDIA card, on Direct3D's software device: exactness checked while the card is busy
 python clean_refs.py              real encodes and FFmpeg's filters on them, then --tclean --files clean_refs and --cambi
 dlssnr_harness.exe --tlogo        six logos laid over a film, found, fitted and taken out; the shaders against the reference
