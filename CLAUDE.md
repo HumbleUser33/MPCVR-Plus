@@ -20,6 +20,8 @@ It is published as **MPCVR-Plus**: `origin` is HumbleUser33/MPCVR-Plus, the bran
   RIFE zip it makes beside it once `tools\rife_folder.py` has assembled `_bin\RIFE`, renamed
   `MPCVR-Plus-RIFE-<version>.zip`, the name the manual gives it. `git ls-remote
   --tags origin` says which numbers are taken; the local tag list does not.
+  `PLUS_VERSION_STR` in `Include/Version.h` is that number, shown at the foot of the settings
+  window: raise it before the build a release is made of.
 
 - **The installed player is theirs.** Never write into its folder or its registry keys. Try a
   build in a copy of the player's folder, with the `.ax` under test put in its `MPCVR\`.

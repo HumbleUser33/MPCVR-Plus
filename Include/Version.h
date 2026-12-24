@@ -31,3 +31,7 @@
 #define VERSION_STR    MAKE_STR(VER_MAJOR) "." MAKE_STR(VER_MINOR) "." MAKE_STR(VER_BUILD) "." MAKE_STR(REV_NUM)
 
 #define BRANCH_STR     MAKE_STR(REV_BRANCH)
+
+// MPCVR-Plus's own version, raised for each release. The numbers above are those of the MPC Video
+// Renderer it is based on, but for the last, which counts the commits of both.
+#define PLUS_VERSION_STR "3.6"

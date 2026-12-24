@@ -51,7 +51,7 @@ std::wstring GetVersionStr()
 
 LPCWSTR GetNameAndVersion()
 {
-	static std::wstring version = L"MPC Video Renderer " + GetVersionStr();
+	static std::wstring version = std::format(L"MPCVR-Plus {} - Based on MPC Video Renderer {}", _CRT_WIDE(PLUS_VERSION_STR), GetVersionStr());
 
 	return version.c_str();
 }
