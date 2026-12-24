@@ -17,6 +17,16 @@ pixels round one: the errors wider than 33 stayed as they were. So below the flo
 sixteenth of the cells, where three layers, their taps up to 4 apart, see 130 pixels and cost a tenth of the whole. It is told
 the mean of its cell against those of 32 and 128 pixels round it, in codes, for what a band is: a step of one code on a
 slope of less.
+
+What came of it (December 2026): the filter still ships the network of two floors. One of three, taught in three goes,
+155 000 iterations in all, on open_clips.py's clips beside the others, against it at level 3, the default:
+    luma, PSNR gained: films in SDR 0.33 dB for 0.33, as television has them 0.65 for 0.67, films in HDR 0.08 for 0.09
+    chroma: 0.79 dB for 0.55, 1.47 for 1.00, 0.20 for 0.04
+    skies and fades made by open_clips.change: SDR 1.82 dB for 1.71; HDR 0.22 for 0.48, though its steps are lower
+    the patches of the manual's car scene: 0.95 for 0.94; at level 5, 0.92 for 0.85
+Nothing there is seen, a tenth more work is not free, and the strongest level is weaker. The errors wider than 33 pixels
+hardly moved, for all the third floor sees: a codec's error that wide looks like the picture.
+Judge at the slider's levels (--level): eval's own, which fits each picture, hid that the second go did harm to HDR.
 """
 import argparse
 import glob
@@ -515,7 +525,10 @@ def train(a):
         clean = torch.rand(B, device="cuda") < 0.125
         grid = torch.where(clean, 0.0, pool.grid[i])
         base = (torch.log2(pool.rmse[i].clamp(min=0.01) / 0.7) / 3).clamp(0, 1)
-        level = torch.where(clean, torch.rand(B, device="cuda") * 0.7, base + torch.rand(B, device="cuda") * 0.5 - 0.25).clamp(0, 1)
+        # The level is set once and left there, whatever the film: some are told any at all. Taught on the right one only, give or
+        # take a quarter, a network does harm where the damage is slight and the level the one that ships.
+        any_ = clean | (torch.rand(B, device="cuda") < a.any)
+        level = torch.where(any_, torch.rand(B, device="cuda"), base + torch.rand(B, device="cuda") * 0.5 - 0.25).clamp(0, 1)
         T, D = pool.data[i, 0], pool.data[i, 1]
         t = cells(T, PH, PW, X, Y, P, P, grid)
         d = torch.where(clean.view(-1, 1, 1, 1), t, cells(D, PH, PW, X, Y, P, P, grid))
@@ -579,7 +592,7 @@ def main():
     p.add_argument("--low-dil", default="124")
     p.add_argument("--judge", action="append", default=[])
     p.add_argument("--judge-every", type=int, default=5)
-    for name, value in (("lr", 2e-3), ("tex", 0.15), ("grad", 0.3), ("low", 3.0), ("wide", 1.5), ("chroma", 0.5), ("clean", 1.5), ("clip", 5.0)):
+    for name, value in (("lr", 2e-3), ("tex", 0.15), ("grad", 0.3), ("low", 3.0), ("wide", 1.5), ("chroma", 0.5), ("clean", 1.5), ("clip", 5.0), ("any", 0.3)):
         p.add_argument("--" + name, type=float, default=value)
     for name, value in (("patch", 128), ("batch", 16), ("pool", 2000), ("turn", 3), ("say", 1000), ("margin", 16), ("seed", 1)):
         p.add_argument("--" + name, type=int, default=value)
