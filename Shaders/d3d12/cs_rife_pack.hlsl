@@ -6,7 +6,7 @@
 //   6    t                             7-8  x and y from -1 to 1 across the network's size
 //   9-10 the step from one pixel to the next of each, 2 / (Wp - 1) and 2 / (Hp - 1)
 // The pictures at Wn x Hn: their own size, or half of it, where each pixel of the network is the
-// four it covers, averaged by the sampler; carried to the network's size by their last row and
+// four it covers, averaged by the sampler, or a quarter, where it is the sixteen; carried to the network's size by their last row and
 // column. R10G10B10A2's values are taken as they are coded (PQ), as the bench gives them.
 //
 // A thread writes two pixels side by side: in half floats they make one 32-bit word. What is
@@ -42,7 +42,13 @@ float3 Pixel(Texture2D<float4> picture, uint2 p)
 {
 	float3 c = picture.Load(int3(p, 0)).rgb;
 	[branch] if (Wn != W || Hn != H) {
-		c = picture.SampleLevel(Linear, (p + 0.5) / float2(Wn, Hn), 0).rgb;
+		const float2 at = (p + 0.5) / float2(Wn, Hn), one = 1.0 / float2(W, H);
+		[branch] if (W > 3 * Wn) {
+			c = 0.25 * (picture.SampleLevel(Linear, at + float2(-one.x, -one.y), 0).rgb + picture.SampleLevel(Linear, at + float2(one.x, -one.y), 0).rgb
+				+ picture.SampleLevel(Linear, at + float2(-one.x, one.y), 0).rgb + picture.SampleLevel(Linear, at + one, 0).rgb);
+		} else {
+			c = picture.SampleLevel(Linear, at, 0).rgb;
+		}
 	}
 	return saturate(c);
 }

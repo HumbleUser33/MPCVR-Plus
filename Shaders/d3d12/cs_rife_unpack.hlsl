@@ -16,7 +16,11 @@ Texture2D<float4> After  : register(t1);
 SamplerState Linear : register(s0);   // bilinear, clamped
 // Read through a UAV: the buffer stays in the state DirectML is given it in.
 RWByteAddressBuffer Tensor : register(u1);
+#ifdef MOTION
+RWTexture2D<float4> Made : register(u0);
+#else
 RWTexture2D<unorm float4> Made : register(u0);
+#endif
 
 cbuffer Constants : register(b0)
 {
@@ -40,6 +44,16 @@ float Get(uint plane, uint2 p)
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID)
 {
+#ifdef MOTION
+	// The network's own words, for another to weigh: at its size, the two flows in the pictures'
+	// pixels, and below them the share of the picture before.
+	if (id.x < Wn && id.y < 2 * Hn) {
+		const uint2 p = uint2(id.x, id.y % Hn);
+		const float2 up = float2(W, H) / float2(Wn, Hn);
+		Made[id.xy] = id.y < Hn ? float4(Get(0, p), Get(1, p), Get(2, p), Get(3, p)) * up.xyxy : Get(4, p);
+	}
+	return;
+#endif
 	if (id.x >= W || id.y >= H) {
 		return;
 	}

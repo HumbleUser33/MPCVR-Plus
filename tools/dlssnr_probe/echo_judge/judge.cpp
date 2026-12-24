@@ -15,6 +15,8 @@
 //
 // To build it, in a Visual Studio x64 prompt:
 //   cl /EHsc /std:c++20 /O2 /arch:AVX2 /fp:fast /openmp /MT judge.cpp
+// /DLEARNED for the judge that weighs RIFE's motion too, whose files the bench writes with --fggens occrife, and whose
+// 514 weights to_hlsl.py writes into echo_judge_learned.hlsli.
 #define _CRT_SECURE_NO_WARNINGS
 #define NOMINMAX
 #include <windows.h>
@@ -27,8 +29,12 @@
 #include <random>
 #include <vector>
 
-constexpr int kPoints = 16384, kMotions = 9;           // a picture's record (fggen_suite.inl, FgFeatures)
-constexpr int kOwn = 7, kBoth = 11, kIn = 2 * kOwn + kBoth, kValues = kIn + 8;
+#ifdef LEARNED                                         // with RIFE's motion among the others: nine each frame's side has, eleven motions
+constexpr int kPoints = 16384, kMotions = 11, kOwn = 9;
+#else
+constexpr int kPoints = 16384, kMotions = 9, kOwn = 7; // a picture's record (fggen_suite.inl, FgFeatures)
+#endif
+constexpr int kBoth = 11, kIn = 2 * kOwn + kBoth, kValues = kIn + 8;
 constexpr int kHidden = 16;                            // cs_echo_judge.hlsl, Net
 constexpr int kWeights = kIn * kHidden + 3 * kHidden + 2;   // the layer, its biases, the score's, the share's, their biases
 constexpr float kSoft = 4.0f;                          // code levels

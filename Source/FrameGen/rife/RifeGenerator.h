@@ -108,6 +108,9 @@ public:
 	bool Start(ID3D11Device* pDevice, UINT w, UINT h, DXGI_FORMAT format, const std::wstring& dir, const std::wstring& modelDir = {});
 	// Waits for its thread, which may be making the session (seconds): the caller that cannot wait
 	// asks it to Stop, and releases it once Finished.
+	// Before Start: what it makes is not the picture but the motion it found, for OccFGv2 to weigh
+	// (cs_rife_unpack.hlsl, MOTION), at half the pictures' size, a quarter above 2560x1440.
+	void SetMotion(bool bMotion) { m_bMotion = bMotion; }
 	void Release();
 	void Stop();
 	bool Finished() const { return m_bFinished.load(); }
@@ -160,7 +163,7 @@ private:
 	bool CreateSession(const std::wstring& modelPath, const std::wstring& trtDir);
 	bool AddTensorRT(OrtSessionOptions* so, const std::wstring& trtDir);
 	bool ShareWithTensorRT(ID3D12Resource* pBuffer, const int64_t* shape, int type, OrtExternalMemoryHandle*& mem, OrtValue*& value, const char* what);
-	bool Shared(Tex2D_t& tex, DXGI_FORMAT format, Tex2DType type, CComPtr<ID3D12Resource>& out12, const wchar_t* what);
+	bool Shared(Tex2D_t& tex, DXGI_FORMAT format, UINT w, UINT h, Tex2DType type, CComPtr<ID3D12Resource>& out12, const wchar_t* what);
 	bool EnsureOutput(int out);
 	bool Run(const Job& job, bool bTimed);
 	bool OrtOk(OrtStatus* status, const char* what);
@@ -247,6 +250,7 @@ private:
 	CComPtr<ID3D12Fence> m_pFenceBack12;   // signalled once the run is done, waited on by the queue before the unpacking
 
 	UINT m_w = 0, m_h = 0, m_Wn = 0, m_Hn = 0, m_Wp = 0, m_Hp = 0;   // the pictures, at the network, the network's
+	bool m_bMotion = false;
 	DXGI_FORMAT m_format = DXGI_FORMAT_UNKNOWN;
 	std::atomic<uint64_t> m_jobsOk = 0;
 	uint64_t m_timedUpTo = 0;           // the jobs whose times were read

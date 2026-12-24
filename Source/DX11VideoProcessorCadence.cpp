@@ -366,7 +366,7 @@ void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 	CadenceJudgeVfg();
 	// RIFE's state in the trace as it changes: ready, its model and what a picture took it as it
 	// was warmed up, or why it cannot run.
-	if (m_PacingTrace.Enabled() && m_FrameMaker.Wanted() == CFrameMaker::Generator::Rife) {
+	if (m_PacingTrace.Enabled() && m_FrameMaker.WantsRife()) {
 		const int state = m_FrameMaker.RifeReady() ? 2 : m_FrameMaker.RifeFailed() ? 3 : m_FrameMaker.RifeLoading() ? 1 : 0;
 		if (state != m_fgRifeTraced) {
 			m_fgRifeTraced = state;
@@ -496,12 +496,13 @@ void CDX11VideoProcessor::FilmStarts()
 // generation off (CadenceJudgeVfg, CadencePresentMade). OccFGv2 makes the pictures while its model
 // loads, where it does not run -- there NVIDIA VFG makes none, FgAsked -- and once its low model has
 // no time; EchoFG once OccFGv2 has none either. OccFGv2 where it is asked for, down to EchoFG the
-// same; EchoFG alone where it is. RIFE where it is asked for, EchoFG making what it has no time for,
+// same; EchoFG alone where it is; OccFGv2 + RIFE, OccFGv2 with RIFE's motion. RIFE where it is asked for, EchoFG making what it has no time for,
 // in the little that is left then, and the hiccups.
 CFrameMaker::Generator CDX11VideoProcessor::FgGenerator() const
 {
 	return m_iFrameGen == FRAMEGEN_EchoFG ? CFrameMaker::Generator::EchoFG
 		: m_iFrameGen == FRAMEGEN_OccFGv2 ? CFrameMaker::Generator::OccFGv2
+		: m_iFrameGen == FRAMEGEN_OccRife ? CFrameMaker::Generator::OccRife
 		: m_iFrameGen == FRAMEGEN_Rife ? CFrameMaker::Generator::Rife : CFrameMaker::Generator::Vfg;
 }
 
@@ -591,7 +592,17 @@ bool CDX11VideoProcessor::FgHeldByRife(ID3D11Texture2D* pBackBuffer)
 {
 	const int k = m_fgHeldRife;
 	m_fgHeldRife = -1;
-	if (k < 0 || !(m_fgHeld.t > 0.0f && m_fgHeld.t < 1.0f) || !m_FrameMaker.TakeRife(m_pDeviceContext, k, 0)) {
+	if (k < 0 || !(m_fgHeld.t > 0.0f && m_fgHeld.t < 1.0f)) {
+		return false;
+	}
+	if (m_FrameMaker.RifeIsMotion()) {
+		// Made again with it, where there is the time to: the pair is still the one it was made of.
+		const long long tickMade = (long long)GetPreciseTick() + (long long)((m_FrameMaker.MadeMs() + 1.0) * GetPreciseTicksPerSecond() / 1000.0);
+		if (tickMade > m_PresentSchedule.ReadyBy(m_fgHeld) || !m_FrameMaker.GiveRife(m_pDeviceContext, k)
+				|| !CadenceMake(m_fgHeld.t, 0, false)) {
+			return false;
+		}
+	} else if (!m_FrameMaker.TakeRife(m_pDeviceContext, k, 0)) {
 		return false;
 	}
 	FgCompose(pBackBuffer, m_fgHeld, 0, nullptr, m_fgHeldRow.rtStart);
@@ -682,7 +693,7 @@ void CDX11VideoProcessor::FgJudge()
 				m_fgHeldRife = -1;
 				m_fgWarm = m_fgPlanned = m_fgShort = m_fgShortLate = 0;   // RIFE's, and no fault of EchoFG's
 				if (m_PacingTrace.Enabled()) {
-					m_PacingTrace.Note(L"frame generation: RIFE left for EchoFG, " + m_FrameMaker.RifeStatus());
+					m_PacingTrace.Note(std::format(L"frame generation: RIFE left for {}, {}", m_FrameMaker.OwnName(), m_FrameMaker.RifeStatus()));
 				}
 				UpdateStatsPresent();
 			}
@@ -740,9 +751,11 @@ void CDX11VideoProcessor::FgAhead(const int n)
 	if (!bAny || !m_FrameMaker.Ready() || !m_FrameMaker.HavePair() || m_FrameMaker.MakesVfg()) {
 		return;
 	}
-	if (!m_FrameMaker.MakesRife()) {
+	if (!m_FrameMaker.MakesRife() || m_FrameMaker.RifeIsMotion()) {
 		CadenceMake(0.5f, 0, false, false, true);
 		m_pDeviceContext->Flush();
+	}
+	if (!m_FrameMaker.MakesRife()) {
 		return;
 	}
 	// RIFE is asked for the interval's pictures at once, on a queue of its own: a picture takes it
@@ -865,7 +878,8 @@ bool CDX11VideoProcessor::FgPresentFrames(const int n, CComPtr<ID3D11Texture2D>&
 				made++;
 				return 0;
 			}
-			if (bHeld) {
+			// Or its motion, for the picture made below.
+			if (!m_FrameMaker.GiveRife(m_pDeviceContext, rifeOf[i]) && bHeld) {
 				m_fgHeldRife = rifeOf[i];
 			}
 		}

@@ -155,6 +155,9 @@ HRESULT CEchoSynth11::InitJudge(ID3D11Device* pDevice)
 			hr = GpuPass::LoadShader(pDevice, ids[e], &m_pCSJudge[e]);
 		}
 	}
+	for (int k = 0; k < 2 && SUCCEEDED(hr); k++) {
+		if (!m_pCSLearned[k]) hr = GpuPass::LoadShader(pDevice, k ? IDF_CS_11_ECHO_JUDGE_WEIGH_LEARNED : IDF_CS_11_ECHO_JUDGE_JUDGE_LEARNED, &m_pCSLearned[k]);
+	}
 	return hr;
 }
 
@@ -284,7 +287,7 @@ bool CEchoSynth11::Ensure(ID3D11Device* pDevice, const uint32_t w, const uint32_
 bool CEchoSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pBefore, ID3D11ShaderResourceView* pNow,
 	ID3D11ShaderResourceView* pMotion, ID3D11UnorderedAccessView* pOut, const float t,
 	const uint32_t encoding, const float whiteNits, const float soften, const float grain, const uint64_t pairKey,
-	const uint64_t beforeId, const uint64_t nowId, ID3D11ShaderResourceView* pBackward)
+	const uint64_t beforeId, const uint64_t nowId, ID3D11ShaderResourceView* pBackward, ID3D11ShaderResourceView* pLearned)
 {
 	if (!IsReady() || !m_pBuf[0] || !pContext || !pBefore || !pNow || !pMotion || (!pOut && !pairKey)) {
 		return false;
@@ -368,7 +371,7 @@ bool CEchoSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView*
 		for (const Uav& u : writes) {
 			pContext->CSSetUnorderedAccessViews(u.first, 1, &u.second, nullptr);
 		}
-		pContext->CSSetShader(m_pCSJudge[e], nullptr, 0);
+		pContext->CSSetShader(pLearned && (e == Judge || e == Weigh) ? m_pCSLearned[e == Weigh] : m_pCSJudge[e], nullptr, 0);
 		if (s_passHook) {
 			s_passHook(pContext, JudgeFirst + e, false);
 		}
@@ -475,6 +478,7 @@ bool CEchoSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView*
 		if (!m_bJudged) {
 			bOk = bOk && pass(Synth, 0, 0, 0.0f, true);
 		} else {
+			pContext->CSSetShaderResources(12, 1, &pLearned);
 			const std::initializer_list<Srv> known = { { 3, m_judge.half[0].pSrv }, { 4, m_judge.half[1].pSrv }, { 5, m_judge.own[0].pSrv }, { 6, m_judge.own[1].pSrv } };
 			if (m_scale <= 4) {
 				bOk = bOk && judge(Judge, 0, 0, known, { { kBuffers, pOut } }, m_w, m_h);
@@ -488,7 +492,7 @@ bool CEchoSynth11::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView*
 		m_pairKey = 0;
 	}
 
-	ID3D11ShaderResourceView* noSrv[11] = {};
+	ID3D11ShaderResourceView* noSrv[13] = {};
 	ID3D11UnorderedAccessView* noUav[kBuffers + 1] = {};
 	ID3D11Buffer* noCb = nullptr;
 	pContext->CSSetShaderResources(0, (UINT)std::size(noSrv), noSrv);

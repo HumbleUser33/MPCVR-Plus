@@ -70,17 +70,18 @@ HRESULT ReadTiming(ID3D11DeviceContext* pContext, CComPtr<ID3D11Query> (&q)[3], 
 void CFrameMaker::SetGenerator(const Generator generator, const unsigned vfgMode, const bool bOccFGv2)
 {
 	const unsigned mode = std::min(vfgMode, (unsigned)CVfgGenerator::High);
-	m_bOccWanted = generator == Generator::OccFGv2 || bOccFGv2;
+	m_bOccWanted = generator == Generator::OccFGv2 || generator == Generator::OccRife || bOccFGv2;
 	if (m_bOcc != m_bOccWanted) {
 		SetOcc(m_bOccWanted);   // asked for, asked for again after a step down, or no more
 	}
 	if (generator == m_wanted && mode == m_vfgAsked && mode == m_vfgMode) {
 		return;
 	}
+	const bool bSameRife = generator == m_wanted;
 	m_wanted = generator;
 	m_vfgAsked = mode;
 	m_bSteppedOffVfg = false;
-	if (generator != Generator::Rife) {
+	if (!WantsRife() || !bSameRife) {   // its pictures and its motion are two sessions
 		StopRife(false);
 		m_bRifeFailed = false;
 	}
@@ -355,6 +356,7 @@ void CFrameMaker::StartRife()
 	}
 	m_pRife = std::make_unique<CRifeGenerator>();
 	m_rifeFrames = m_rifeAsked = m_rifeTaken = 0;
+	m_pRife->SetMotion(RifeIsMotion());
 	if (!m_pRife->Start(m_pDevice, Width(), Height(), m_format, dir)) {
 		m_pRife.reset();
 		m_bRifeFailed = true;
@@ -373,6 +375,7 @@ void CFrameMaker::StopRife(const bool bWait)
 {
 	std::fill(std::begin(m_rifeJob), std::end(m_rifeJob), 0);
 	std::fill(std::begin(m_rifeMade), std::end(m_rifeMade), nullptr);
+	m_pRifeMotion = nullptr;
 	m_rifeLastJob = 0;
 	if (!m_pRife) {
 		return;
@@ -425,7 +428,7 @@ bool CFrameMaker::RifeDone(const int k) const
 
 bool CFrameMaker::TakeRife(ID3D11DeviceContext* pContext, const int k, const int index)
 {
-	if (index < 0 || index >= kMaxMade || !RifeDone(k)) {
+	if (RifeIsMotion() || index < 0 || index >= kMaxMade || !RifeDone(k)) {
 		return false;
 	}
 	Tex2D_t* const p = m_pRife->Output(pContext, m_rifeJob[k], k);
@@ -435,6 +438,21 @@ bool CFrameMaker::TakeRife(ID3D11DeviceContext* pContext, const int k, const int
 	}
 	m_rifeMade[index] = p;
 	m_madeByVfg[index] = false;
+	m_rifeTaken++;
+	return true;
+}
+
+bool CFrameMaker::GiveRife(ID3D11DeviceContext* pContext, const int k)
+{
+	if (!RifeIsMotion() || !m_bOcc || !RifeDone(k)) {
+		return false;
+	}
+	Tex2D_t* const p = m_pRife->Output(pContext, m_rifeJob[k], k);
+	m_rifeJob[k] = 0;
+	if (!p) {
+		return false;
+	}
+	m_pRifeMotion = p->pShaderResource;
 	m_rifeTaken++;
 	return true;
 }
@@ -559,7 +577,7 @@ bool CFrameMaker::Prepare(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, 
 		}
 		if (m_wanted == Generator::Vfg) {
 			StartVfg();   // asked for once EchoFG was ready, or another size
-		} else if (m_wanted == Generator::Rife) {
+		} else if (WantsRife()) {
 			StartRife();
 		}
 		return true;
@@ -594,7 +612,7 @@ bool CFrameMaker::Prepare(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, 
 	m_bReady = true;
 	if (m_wanted == Generator::Vfg) {
 		StartVfg();
-	} else if (m_wanted == Generator::Rife) {
+	} else if (WantsRife()) {
 		StartRife();
 	}
 	return true;
@@ -728,6 +746,8 @@ bool CFrameMaker::Make(ID3D11DeviceContext* pContext, const float t, const int i
 		return false;
 	}
 	m_rifeMade[index] = nullptr;
+	ID3D11ShaderResourceView* const pRifeMotion = m_pRifeMotion;
+	m_pRifeMotion = nullptr;
 	// VFG once its model is loaded, timed by CUDA's events; EchoFG until then, if it fails, and
 	// where it is asked for in VFG's place.
 	if (!bEchoFG && m_wanted == Generator::Vfg && VfgReady() && MakeVfg(pContext, t, index)) {
@@ -760,7 +780,7 @@ bool CFrameMaker::Make(ID3D11DeviceContext* pContext, const float t, const int i
 		pContext->End(m_pTimingPair);
 	}
 	const bool bMade = pair.pMotion && m_Synth.Make(pContext, Before(), Last(), pair.pMotion, m_madeUav[index], t,
-		encoding, kWhiteNits, kSoften, encoding == 0 ? kGrain : 0.0f, pair.key, m_pair - 1, m_pair, pair.pBackward);
+		encoding, kWhiteNits, kSoften, encoding == 0 ? kGrain : 0.0f, pair.key, m_pair - 1, m_pair, pair.pBackward, pRifeMotion);
 	if (bTime) {
 		pContext->End(m_pTiming[2]);
 		pContext->End(m_pTiming[0]);

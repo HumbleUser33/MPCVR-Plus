@@ -267,8 +267,9 @@ bool CRifeGenerator::Init(ID3D11Device* pDevice, const UINT w, const UINT h, con
 	const ULONGLONG started = GetTickCount64();
 	m_w = w;
 	m_h = h;
-	m_Wn = HalfSize(w, h) ? (w + 1) / 2 : w;
-	m_Hn = HalfSize(w, h) ? (h + 1) / 2 : h;
+	const UINT by = (HalfSize(w, h) ? 2 : 1) * (m_bMotion ? 2 : 1);
+	m_Wn = (w + by - 1) / by;
+	m_Hn = (h + by - 1) / by;
 	m_Wp = (m_Wn + kMultiple - 1) / kMultiple * kMultiple;
 	m_Hp = (m_Hn + kMultiple - 1) / kMultiple * kMultiple;
 	m_format = format;
@@ -283,7 +284,7 @@ bool CRifeGenerator::Init(ID3D11Device* pDevice, const UINT w, const UINT h, con
 		return false;
 	}
 	for (int s = 0; s < kSlots; s++) {
-		if (!Shared(m_slot[s], format, Tex2D_DefaultShaderRTargetShared, m_slot12[s], L"a picture's copy")) {
+		if (!Shared(m_slot[s], format, m_w, m_h, Tex2D_DefaultShaderRTargetShared, m_slot12[s], L"a picture's copy")) {
 			return false;
 		}
 		D3D12_SHADER_RESOURCE_VIEW_DESC srv = {};
@@ -545,7 +546,7 @@ bool CRifeGenerator::CreatePasses()
 		p->ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
 	}
 	if (!make(pack, (UINT)std::size(pack), IDF_CS_12_RIFE_PACK, m_pPackRoot, m_pPack)
-			|| !make(unpack, (UINT)std::size(unpack), IDF_CS_12_RIFE_UNPACK, m_pUnpackRoot, m_pUnpack)) {
+			|| !make(unpack, (UINT)std::size(unpack), m_bMotion ? IDF_CS_12_RIFE_MOTION : IDF_CS_12_RIFE_UNPACK, m_pUnpackRoot, m_pUnpack)) {
 		Fail(L"its Direct3D 12 passes not made");
 		return false;
 	}
@@ -560,11 +561,11 @@ bool CRifeGenerator::CreatePasses()
 }
 
 // A texture of the renderer's, the pictures' size, opened on the device here.
-bool CRifeGenerator::Shared(Tex2D_t& tex, const DXGI_FORMAT format, const Tex2DType type, CComPtr<ID3D12Resource>& out12, const wchar_t* what)
+bool CRifeGenerator::Shared(Tex2D_t& tex, const DXGI_FORMAT format, const UINT width, const UINT height, const Tex2DType type, CComPtr<ID3D12Resource>& out12, const wchar_t* what)
 {
 	CComPtr<IDXGIResource1> pRes;
 	HANDLE h = nullptr;
-	HRESULT hr = tex.Create(m_pDev11, format, m_w, m_h, type);
+	HRESULT hr = tex.Create(m_pDev11, format, width, height, type);
 	if (SUCCEEDED(hr) && SUCCEEDED(hr = tex.pTexture->QueryInterface(IID_PPV_ARGS(&pRes)))
 			&& SUCCEEDED(hr = pRes->CreateSharedHandle(nullptr, DXGI_SHARED_RESOURCE_READ | DXGI_SHARED_RESOURCE_WRITE, nullptr, &h))) {
 		hr = m_pDev12->OpenSharedHandle(h, IID_PPV_ARGS(&out12));
@@ -583,10 +584,11 @@ bool CRifeGenerator::EnsureOutput(const int out)
 	if (m_out12[out]) {
 		return true;
 	}
-	const DXGI_FORMAT format = m_format == DXGI_FORMAT_R10G10B10A2_UNORM ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
+	const DXGI_FORMAT format = m_bMotion ? DXGI_FORMAT_R16G16B16A16_FLOAT
+		: m_format == DXGI_FORMAT_R10G10B10A2_UNORM ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
 	Tex2D_t tex;
 	CComPtr<ID3D12Resource> p12;
-	if (!Shared(tex, format, Tex2D_DefaultShaderRTargetUAVShared, p12, L"a picture made")) {
+	if (!Shared(tex, format, m_bMotion ? m_Wn : m_w, m_bMotion ? 2 * m_Hn : m_h, Tex2D_DefaultShaderRTargetUAVShared, p12, L"a picture made")) {
 		return false;
 	}
 	D3D12_UNORDERED_ACCESS_VIEW_DESC uav = {};
@@ -909,7 +911,7 @@ bool CRifeGenerator::Run(const Job& job, const bool bTimed)
 			m_pListUnpack->SetComputeRootDescriptorTable(2, { gpu.ptr + (UINT64)(kSlots + job.out) * m_heapStep });
 			m_pListUnpack->SetComputeRootDescriptorTable(3, { gpu.ptr + (UINT64)job.before * m_heapStep });
 			m_pListUnpack->SetComputeRootDescriptorTable(4, { gpu.ptr + (UINT64)job.after * m_heapStep });
-			m_pListUnpack->Dispatch((m_w + 7) / 8, (m_h + 7) / 8, 1);
+			m_pListUnpack->Dispatch(((m_bMotion ? m_Wn : m_w) + 7) / 8, ((m_bMotion ? 2 * m_Hn : m_h) + 7) / 8, 1);
 			std::swap(b.Transition.StateBefore, b.Transition.StateAfter);
 			m_pListUnpack->ResourceBarrier(1, &b);
 			m_pListUnpack->EndQuery(m_pTimestamps, D3D12_QUERY_TYPE_TIMESTAMP, 2 * r + 1);

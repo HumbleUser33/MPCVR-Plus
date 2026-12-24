@@ -514,11 +514,11 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 	// is the picture alone: the motion measured on the pair for it is on the Motion step.
 	if (const int every = FgEvery(); every > 0) {
 		std::wstring who;
-		const bool bRife = m_FrameMaker.Wanted() == CFrameMaker::Generator::Rife;
+		const bool bRife = m_FrameMaker.WantsRife();
 		if (m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg && m_FrameMaker.VfgReady()) {
 			who = L"NVIDIA VFG, " + m_FrameMaker.VfgStatus();
 		} else if (bRife && m_FrameMaker.RifeReady()) {
-			who = L"RIFE, else EchoFG";
+			who = m_FrameMaker.RifeIsMotion() ? std::format(L"{} + RIFE", m_FrameMaker.OwnName()) : std::wstring(L"RIFE, else EchoFG");
 		} else {
 			who = m_FrameMaker.OwnName();
 			if (m_FrameMaker.SteppedOffOcc()) {
@@ -548,8 +548,9 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		// their refresh came, and those it could not have made in time, which were not asked of it.
 		if (bRife && m_FrameMaker.RifeReady()) {
 			const uint64_t frames = m_FrameMaker.RifeFrames(), asked = m_FrameMaker.RifeAsked(), taken = m_FrameMaker.RifeTaken();
-			Line(L"    RIFE", std::format(L"{}; {} of {} in time, {} late, {} no time: EchoFG's", m_FrameMaker.RifeStatus(),
-				taken, frames, asked > taken ? asked - taken : 0, frames > asked ? frames - asked : 0), m_FrameMaker.RifeMs(), false);
+			Line(L"    RIFE", std::format(L"{}; {} of {} in time, {} late, {} no time: {}", m_FrameMaker.RifeStatus(),
+				taken, frames, asked > taken ? asked - taken : 0, frames > asked ? frames - asked : 0,
+				m_FrameMaker.RifeIsMotion() ? L"without it" : L"EchoFG's"), m_FrameMaker.RifeMs(), false);
 		}
 		// The player's own display mode, which the target took the place of.
 		if (screen.askedHz > 0) {

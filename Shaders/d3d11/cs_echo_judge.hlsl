@@ -45,7 +45,12 @@
 // The network learned on film with the picture truly between at hand (tools/dlssnr_probe/echo_judge).
 
 #include "cs_echo_synth.hlsl"
+#ifdef LEARNED
+#include "echo_judge_learned.hlsli"
+Texture2D<float4> tLearned : register(t12);   // RIFE's two flows, and under them the share of the picture before
+#else
 #include "echo_judge_net.hlsli"
+#endif
 
 Texture2D<float4> tHalfX : register(t3);    // the half-size pictures: X, whose field is refined, and Y; for Judge the one before, and this one
 Texture2D<float4> tHalfY : register(t4);
@@ -211,7 +216,26 @@ static const float2 kFar[8] = { float2(-6, -6), float2(6, -6), float2(-6, 6), fl
 }
 
 // ---- the judge
+#ifdef LEARNED
+static const int kCands = 11;    // and the motion RIFE sees from each frame's side
+#else
 static const int kCands = 9;     // the four cells round a point, two hypotheses each, and no motion
+#endif
+#ifdef LEARNED
+// RIFE's at a point of the picture made: the motion the frame before would have, this one's, and which of
+// the two it would take the point from, over nought the one before.
+void Learned(float2 q, out float2 ua, out float2 uc, out float side)
+{
+	uint w, h;
+	tLearned.GetDimensions(w, h);
+	float2 at = (q + 0.5) / float2(fsize);
+	at.y = clamp(at.y * 0.5, 0.5 / h, 0.5 - 0.5 / h);
+	const float4 flow = tLearned.SampleLevel(sLin, at, 0);
+	ua = flow.xy / t;
+	uc = -flow.zw / (1.0 - t);
+	side = clamp(tLearned.SampleLevel(sLin, at + float2(0, 0.5), 0).x, -8.0, 8.0) * 0.25;
+}
+#endif
 bool In(float2 p) { return all(p >= -0.5) && all(p <= float2(fsize) - 0.5); }
 float4 OwnAt(Texture2D<float4> o, float2 a) { return o[clamp(int2(round(a)), 0, int2(fsize) - 1) / int(kDown)]; }
 float Spread(Texture2D<float4> o, float2 a, float2 v)
@@ -221,16 +245,25 @@ float Spread(Texture2D<float4> o, float2 a, float2 v)
 	return s * 0.25;
 }
 // the score of a motion as one frame's point sees it (own), then the share that frame is given
+#ifdef LEARNED
+#define FACTS 29
+float2 Net(float4 own0, float3 own1, float2 own2, float4 other0, float3 other1, float2 other2, float4 both0, float4 both1, float3 both2)
+{
+	const float x[FACTS] = { own0.x, own0.y, own0.z, own0.w, own1.x, own1.y, own1.z, own2.x, own2.y,
+		other0.x, other0.y, other0.z, other0.w, other1.x, other1.y, other1.z, other2.x, other2.y,
+#else
+#define FACTS 25
 float2 Net(float4 own0, float3 own1, float4 other0, float3 other1, float4 both0, float4 both1, float3 both2)
 {
-	const float x[25] = { own0.x, own0.y, own0.z, own0.w, own1.x, own1.y, own1.z, other0.x, other0.y, other0.z, other0.w, other1.x, other1.y, other1.z,
+	const float x[FACTS] = { own0.x, own0.y, own0.z, own0.w, own1.x, own1.y, own1.z, other0.x, other0.y, other0.z, other0.w, other1.x, other1.y, other1.z,
+#endif
 		both0.x, both0.y, both0.z, both0.w, both1.x, both1.y, both1.z, both1.w, both2.x, both2.y, both2.z };
-	float2 r = kNet[112].xy;
+	float2 r = kNet[4 * FACTS + 12].xy;
 	[unroll] for (int h = 0; h < 4; h++) {
-		float4 v = kNet[100 + h];
-		[unroll] for (int i = 0; i < 25; i++) v += x[i] * kNet[i * 4 + h];
+		float4 v = kNet[4 * FACTS + h];
+		[unroll] for (int i = 0; i < FACTS; i++) v += x[i] * kNet[i * 4 + h];
 		v = max(v, 0.0);
-		r += float2(dot(v, kNet[104 + h]), dot(v, kNet[108 + h]));
+		r += float2(dot(v, kNet[4 * FACTS + 4 + h]), dot(v, kNet[4 * FACTS + 8 + h]));
 	}
 	return r;
 }
@@ -258,6 +291,11 @@ int Gather(float2 q, out float4 list[kCands], out float2 still)
 	}
 	cand[8] = float2(0, 0);
 	share[8] = 0.25;
+#ifdef LEARNED
+	float side;
+	Learned(q, cand[9], cand[10], side);
+	share[9] = share[10] = 0.25;
+#endif
 
 	float2 lo = cand[0], up = cand[0], mean = 0;
 	[unroll] for (int k = 0; k < 8; k++) {
@@ -266,6 +304,10 @@ int Gather(float2 q, out float4 list[kCands], out float2 still)
 		if (k < 4) mean += cand[k] * share[k];
 	}
 	mean /= share[0] + share[1] + share[2] + share[3];
+#ifdef LEARNED
+	// RIFE of another mind, by more than what its half size leaves uncertain
+	if (any(abs(cand[9] - mean) > 4.0 * kSize) || any(abs(cand[10] - mean) > 4.0 * kSize)) doubt = 100.0;
+#endif
 	// a vector of a fraction of a pixel is the estimate's noise on a picture that stands still, and
 	// moving by it would only blur
 	still = mean * smoothstep(0.2, 0.6, length(mean) / kSize);
@@ -295,7 +337,11 @@ float3 Seen(float2 q, float2 u)
 }
 
 // What the network is told of a motion: of the point it takes in each frame, and of the two together.
-struct Facts { float4 a1, c1; float3 a2, c2; float4 b1, b2; float3 b3; };
+struct Facts { float4 a1, c1; float3 a2, c2; float4 b1, b2; float3 b3;
+#ifdef LEARNED
+	float2 a3, c3;
+#endif
+};
 Facts Told(float2 q, float4 motion, float3 seen, float3 least)
 {
 	const float2 u = motion.xy, a = q + t * u, c = q - (1.0 - t) * u;
@@ -315,6 +361,13 @@ Facts Told(float2 q, float4 motion, float3 seen, float3 least)
 	f.b1 = float4(seen.x, 0.5 * Lg(Lev(A - C)), 0.5 * Lg(length(u) / kSize), motion.w < 4);
 	f.b2 = float4(motion.w == 8, seen.x - least.x, 0.5 * (seen.z - least.z), least.x);
 	f.b3 = float3(seen.y, seen.y - least.y, motion.z);
+#ifdef LEARNED
+	float2 ua, uc;
+	float side;
+	Learned(q, ua, uc, side);
+	f.a3 = float2(Lg(length(u - ua) / kSize), side);
+	f.c3 = float2(Lg(length(u - uc) / kSize), -side);
+#endif
 	return f;
 }
 
@@ -343,7 +396,11 @@ Verdict Weighed(float2 q)
 		[loop] for (int z = 0; z < n; z++) {
 			const float2 u = list[z].xy;
 			const Facts f = Told(q, list[z], seen[z], least);
+#ifdef LEARNED
+			const float2 na = Net(f.a1, f.a2, f.a3, f.c1, f.c2, f.c3, f.b1, f.b2, f.b3), nc = Net(f.c1, f.c2, f.c3, f.a1, f.a2, f.a3, f.b1, f.b2, f.b3);
+#else
 			const float2 na = Net(f.a1, f.a2, f.c1, f.c2, f.b1, f.b2, f.b3), nc = Net(f.c1, f.c2, f.a1, f.a2, f.b1, f.b2, f.b3);
+#endif
 			const float2 part = exp(clamp(na.x + nc.x, -30.0, 30.0)) * list[z].z
 				* float2((1.0 - t) * (f.a1.z / (1.0 + exp(-na.y)) + 1e-4), t * (f.c1.z / (1.0 + exp(-nc.y)) + 1e-4));
 			sum += part.x * tA.SampleLevel(sLin, Uv(q + t * u), 0).rgb + part.y * tC.SampleLevel(sLin, Uv(q - (1.0 - t) * u), 0).rgb;

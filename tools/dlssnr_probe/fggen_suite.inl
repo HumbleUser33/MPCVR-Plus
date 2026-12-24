@@ -118,7 +118,9 @@ struct FgPair {
 // record: four floats a point (the truth's colour, and 1 for a point taken anywhere), then the points' features
 // (echo_judge\features.hlsl), which runs with all the Judge pass has bound, from the hook called before it.
 struct FgFeatures {
-	static constexpr int kPoints = 16384, kMotions = 9, kValues = 33;
+	static constexpr int kPoints = 16384;
+	int kMotions = 9, kValues = 33;
+	bool bLearned = false;
 	FILE* file = nullptr;
 	const FgPair* pair = nullptr;
 	CComPtr<ID3D11ComputeShader> cs;
@@ -133,7 +135,7 @@ struct FgFeatures {
 			return true;
 		}
 		CComPtr<ID3DBlob> code;
-		if (FAILED(D3DReadFileToBlob(L"cs_echo_judge_features.cso", &code))) {   // build.cmd's, from echo_judge\features.hlsl
+		if (FAILED(D3DReadFileToBlob(bLearned ? L"cs_echo_judge_featuresL.cso" : L"cs_echo_judge_features.cso", &code))) {   // build.cmd's, from echo_judge\features.hlsl
 			printf("cs_echo_judge_features.cso cannot be read\n");
 			return false;
 		}
@@ -246,9 +248,10 @@ public:
 class CFgEcho : public IFgGenerator
 {
 public:
-	CFgEcho(bool bFilterCells, UINT cells, bool bFresh, float grain, bool bJudged = false)
-		: m_bFilterCells(bFilterCells), m_cells(cells), m_bFresh(bFresh), m_grain(grain), m_bJudged(bJudged) {}
-	const char* Name() const override { return m_bJudged ? "OccFGv2" : m_bFresh ? "EchoFG, every pass" : "EchoFG"; }
+	CFgEcho(bool bFilterCells, UINT cells, bool bFresh, float grain, bool bJudged = false, bool bLearned = false)
+		: m_bFilterCells(bFilterCells), m_cells(cells), m_bFresh(bFresh), m_grain(grain), m_bJudged(bJudged), m_bLearned(bLearned) {}
+	~CFgEcho() override { m_rife.Release(); }
+	const char* Name() const override { return m_bLearned ? "OccFGv2 + RIFE" : m_bJudged ? "OccFGv2" : m_bFresh ? "EchoFG, every pass" : "EchoFG"; }
 	std::string Note() const override
 	{
 		if (!m_checked) {
@@ -286,6 +289,14 @@ public:
 			m_W = p.W;
 			m_H = p.H;
 		}
+		double rifeMs = 0;
+		ID3D11ShaderResourceView* learned = nullptr;
+		if (m_bLearned) {
+			learned = Learned(dev, ctx, p, t, rifeMs, error);
+			if (!learned) {
+				return false;
+			}
+		}
 		const uint32_t encoding = p.bHdr ? 2 : 0;
 		// The two pictures' names, as the filter counts them: the picture before is most often the
 		// last pair's picture now.
@@ -295,7 +306,7 @@ public:
 			m_pairId = p.pairId;
 		}
 		auto make = [&](CEchoSynth11& synth, uint64_t key, uint64_t beforeId, uint64_t nowId) {
-			return synth.Make(ctx, p.beforeView, p.nowView, p.vectors, m_uav, t, encoding, 203.0f, 0.6f, m_grain, key, beforeId, nowId, p.backward);
+			return synth.Make(ctx, p.beforeView, p.nowView, p.vectors, m_uav, t, encoding, 203.0f, 0.6f, m_grain, key, beforeId, nowId, p.backward, learned);
 		};
 		bool ok = true;
 		int calls = 0;
@@ -311,6 +322,8 @@ public:
 			(index > 1 ? m_laterMs : m_firstMs) += ms;
 			(index > 1 ? m_laterTimed : m_firstTimed)++;
 		}
+		if (ms >= 0) ms += rifeMs;
+		if (m_bLearned) { g_fgFeatures.bLearned = true; g_fgFeatures.kMotions = 11; g_fgFeatures.kValues = 37; }
 		if (ok && m_bJudged && g_fgFeatures.file && p.truth && !p.bHdr && p.W <= 2560 && g_fgFeatures.Init(dev)) {
 			g_fgFeatures.pair = &p;
 			CEchoSynth11::s_passHook = [](ID3D11DeviceContext* x, int entry, bool bEnd) {
@@ -361,6 +374,59 @@ private:
 	UINT m_cells;
 	bool m_bFresh;
 	float m_grain;
+	bool m_bLearned = false;
+	CRifeGenerator m_rife;
+	int m_rW = 0, m_rH = 0;
+	uint64_t m_rPair = 0;
+	ID3D11ShaderResourceView* Learned(ID3D11Device* dev, ID3D11DeviceContext* ctx, const FgPair& p, float t, double& ms, std::string& error)
+	{
+		CComPtr<ID3D11Resource> pBefore, pNow;
+		p.beforeView->GetResource(&pBefore);
+		p.nowView->GetResource(&pNow);
+		CComQIPtr<ID3D11Texture2D> pBeforeTex(pBefore), pNowTex(pNow);
+		if (m_rW != p.W || m_rH != p.H) {
+			m_rife.Release();
+			wchar_t exe[MAX_PATH] = {};
+			GetModuleFileNameW(nullptr, exe, MAX_PATH);
+			std::wstring dir = exe;
+			dir.resize(dir.find_last_of(L'\\'));
+			D3D11_TEXTURE2D_DESC d = {};
+			pNowTex->GetDesc(&d);
+			m_rife.SetMotion(true);
+			if (!m_rife.Start(dev, (UINT)p.W, (UINT)p.H, d.Format, dir, dir + L"\\models\\rife")) {
+				error = "RIFE not started";
+				return nullptr;
+			}
+			for (int i = 0; i < 1800 && m_rife.GetState() == CRifeGenerator::Loading; i++) {
+				Sleep(100);
+			}
+			if (m_rife.GetState() != CRifeGenerator::Ready) {
+				error = "RIFE: " + std::string(CW2A(m_rife.Status().c_str()));
+				return nullptr;
+			}
+			m_rW = p.W;
+			m_rH = p.H;
+			m_rPair = 0;
+		}
+		if (p.pairId != m_rPair && !m_rife.SetPair(ctx, pBeforeTex, 2 * p.pairId + 1, pNowTex, 2 * p.pairId + 2)) {
+			error = "RIFE: the pair not given";
+			return nullptr;
+		}
+		m_rPair = p.pairId;
+		const uint64_t job = m_rife.Submit(t, 0);
+		ctx->Flush();
+		for (int i = 0; job && i < 10000 && !m_rife.Done(job); i++) {
+			Sleep(1);
+		}
+		Tex2D_t* const made = job ? m_rife.Output(ctx, job, 0) : nullptr;
+		m_rife.ReadTimes();
+		ms = m_rife.LastMs();
+		if (!made) {
+			error = "RIFE made nothing";
+			return nullptr;
+		}
+		return made->pShaderResource;
+	}
 	bool m_bJudged;
 	std::unique_ptr<CEchoSynth11> m_synth, m_twin;
 	Tex2D_t m_out;
@@ -2750,6 +2816,9 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 	}
 	if (wants(L"occ2")) {
 		generators.push_back(std::make_unique<CFgEcho>(opt.bFilterCells, opt.cells, false, opt.echoGrain, true));
+	}
+	if (!gens.empty() && wants(L"occrife")) {
+		generators.push_back(std::make_unique<CFgEcho>(opt.bFilterCells, opt.cells, false, opt.echoGrain, true, true));
 	}
 	if (!gens.empty() && wants(L"echofresh")) {   // (only when asked for: the filter no longer makes them so)
 		generators.push_back(std::make_unique<CFgEcho>(opt.bFilterCells, opt.cells, true, opt.echoGrain));

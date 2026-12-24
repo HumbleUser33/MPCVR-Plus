@@ -105,7 +105,7 @@ public:
 	bool Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pBefore, ID3D11ShaderResourceView* pNow,
 		ID3D11ShaderResourceView* pMotion, ID3D11UnorderedAccessView* pOut, float t,
 		uint32_t encoding, float whiteNits, float soften, float grain, uint64_t pairKey = 0,
-		uint64_t beforeId = 0, uint64_t nowId = 0, ID3D11ShaderResourceView* pBackward = nullptr);
+		uint64_t beforeId = 0, uint64_t nowId = 0, ID3D11ShaderResourceView* pBackward = nullptr, ID3D11ShaderResourceView* pLearned = nullptr);
 	// The pair's passes are run again at the next Make, whatever its key.
 	void Forget() { m_pairKey = 0; }
 
@@ -135,6 +135,7 @@ private:
 		UINT hw = 0, hh = 0;         // half's and own's size
 	} m_judge;
 	CComPtr<ID3D11ComputeShader> m_pCSJudge[JudgeCount];
+	CComPtr<ID3D11ComputeShader> m_pCSLearned[2];   // Judge and Weigh with RIFE's motion among the others
 	bool m_bWantJudged = false, m_bJudged = false;
 	int m_field = 0;                 // of the two in turn, where the vectors are
 

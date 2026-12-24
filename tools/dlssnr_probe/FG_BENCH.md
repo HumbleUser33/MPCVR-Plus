@@ -998,6 +998,42 @@ What these numbers say:
   one whoever makes the pictures (the manual's *Across a cut nothing is made*).
 - **What would make it faster** is TensorRT, NVIDIA's own runtime, not built yet.
 
+### OccFGv2 with RIFE's motion (`--fggens occ2,occrife`, 24 December 2026)
+
+**Why RIFE is slow.** Not for its products. Its lite model does half of them (20 thousand million a 1080p picture against
+43) and is 12 % faster, 56 ms against 64 in 32-bit floats: what it moves is nearly the same, 3.1 thousand million values
+against 3.7, over half of it between the network's five blocks, where the flow is enlarged and the pictures warped at
+their full size each time. Eight-bit weights, or two in four at nothing, act on the products alone, and TensorRT-RTX
+takes neither a warp nor a resize in eight bits. What helps is a smaller picture.
+
+**RIFE at half size**, by DirectML, whole picture, occlusions, GPU:
+
+| | film, 1080p | the tracking shot | GPU |
+|---|---|---|---|
+| RIFE at the picture's size | 38.84 / 32.81 | 37.81 / 33.88 | 46.9 ms |
+| at half of it | 38.68 / 32.41 | 37.01 / 33.17 | 10.8 ms |
+| OccFGv2 | 38.64 / 32.33 | 37.78 / 32.70 | 2.9 ms |
+
+At 4K, a quarter of the size for the half the filter's RIFE takes: 38.93 dB and 11.2 ms, against 39.21 and 48.3.
+
+**The two together.** Of the pictures OccFGv2 and half-size RIFE make of the shot, the better of the two chosen by the truth
+in blocks of 8 is at 38.97 dB, 1.2 above OccFGv2; their mean at 37.96. So RIFE's motion goes among those OccFGv2's
+judge weighs (`cs_echo_judge.hlsl`, LEARNED), one as each frame sees it, since a flow is no good on the side that is hidden.
+The judge is told, for each motion and from each frame's side, how far it is from RIFE's there, and the share RIFE gives
+that frame: 29 facts for 25, 514 weights for 450, learned on the same 24 stretches in ten seconds
+(`judge.cpp` with `/DLEARNED`; five times as long did 0.1 dB worse on the films it never saw).
+
+| | OccFGv2 | OccFGv2 + RIFE | VFG, medium | RIFE at full size |
+|---|---|---|---|---|
+| the tracking shot, 1080p | 37.78 / 32.70 | **38.12 / 33.75** | 37.70 / 32.83 | 37.81 / 33.88 |
+| the film, 1080p | 38.64 / 32.33 | **38.98 / 32.62** | 38.85 / 32.64 | 38.84 / 32.81 |
+| the shot in HDR | 41.17 / 36.23 | **41.55 / 37.46** | | |
+| the shot, 4K, two stretches | 39.07 / 36.33 | **39.26 / 36.80** | | |
+| GPU a picture, 1080p, 4K | 2.9, 4.9 ms | 14.6, 17.4 ms | 5.3 ms | 46.9, 48.3 ms |
+
+Along the picture's edges at 4K it is 0.2 dB behind OccFGv2 alone. Of its time, 10.8 ms are RIFE's, on a queue of its own
+as the picture is drawn, and 3.8 the synthesis, which is all there is to do when the refresh comes.
+
 ## 3. What each needs, and what may be shipped
 
 | Generator | API | Its runtime | Ships with the filter? |

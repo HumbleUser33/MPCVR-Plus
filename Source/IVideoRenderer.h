@@ -263,7 +263,9 @@ enum : int {
 // RIFE: the RIFE network (CRifeGenerator), its runtime a folder of its own beside the filter,
 // EchoFG's picture in place of each it has not made in time. OccFGv2: EchoFG's synthesis with
 // passes of our own round it, which leave less of a trail behind what moves (CEchoSynth11's
-// SetJudged), on any card; EchoFG where the GPU has no time for them.
+// SetJudged), on any card; EchoFG where the GPU has no time for them. OccRife: OccFGv2 with the
+// motion RIFE's network finds among those it weighs, its own picture in place of each RIFE has not
+// answered for in time.
 enum : int {
     FRAMEGEN_Off = 0,
     FRAMEGEN_Auto,
@@ -272,6 +274,7 @@ enum : int {
     FRAMEGEN_OccFGRetired,
     FRAMEGEN_Rife,
     FRAMEGEN_OccFGv2,
+    FRAMEGEN_OccRife,
     FRAMEGEN_COUNT
 };
 // The pictures a second asked for (Settings_t::iFrameGenTarget): the screen is put in that rate

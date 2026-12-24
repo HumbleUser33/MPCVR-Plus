@@ -785,6 +785,9 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"4060, its own download (a folder RIFE beside the 64-bit filter), on NVIDIA's TensorRT for "
 		"RTX where it is in that folder, else on DirectML; each picture it has not made in time is "
 		"EchoFG's.\n"
+		"OccFGv2 + RIFE: OccFGv2 with the motion RIFE finds among those it weighs, the best pictures here; "
+		"RIFE then works at half size, 11 ms a picture on an RTX 4060 and the same download. What it has "
+		"not answered for in time is made without it.\n"
 		"Each picture is asked for a frame earlier. Needs Direct3D 11 and render ahead." },
 	{ IDC_FRAMEGEN_VFG,
 		L"NVIDIA VFG's model, for the frame generation and the hiccups' interpolated frame "
@@ -1060,6 +1063,7 @@ void CVRSettingsPPage::FillCombos()
 	Combo_AddData(Item(IDC_FRAMEGEN), L"Auto (VFG, else OccFGv2)", FRAMEGEN_Auto);
 	Combo_AddData(Item(IDC_FRAMEGEN), L"NVIDIA VFG",              FRAMEGEN_Vfg);
 	Combo_AddData(Item(IDC_FRAMEGEN), L"OccFGv2",                 FRAMEGEN_OccFGv2);
+	Combo_AddData(Item(IDC_FRAMEGEN), L"OccFGv2 + RIFE",          FRAMEGEN_OccRife);
 	Combo_AddData(Item(IDC_FRAMEGEN), L"EchoFG",                  FRAMEGEN_EchoFG);
 	Combo_AddData(Item(IDC_FRAMEGEN), L"RIFE (EchoFG when late)", FRAMEGEN_Rife);
 	Combo_AddData(Item(IDC_FRAMEGEN_VFG), L"Low",                  FRAMEGEN_VFG_Low);
@@ -2047,10 +2051,12 @@ void CVRSettingsPPage::SeeCurve(const Settings_t& from)
 void CVRSettingsPPage::ShowFrameGenStatus()
 {
 #ifdef _WIN64
-	if (m_SetsPP.iFrameGen == FRAMEGEN_Rife) {
+	if (m_SetsPP.iFrameGen == FRAMEGEN_Rife || m_SetsPP.iFrameGen == FRAMEGEN_OccRife) {
 		// TensorRT for RTX is NVIDIA's own download, put by the user in the folder RIFE.
 		const std::wstring dir = CRifeGenerator::FindRuntime();
-		SetText(IDC_FRAMEGEN_STATUS, dir.empty() ? L"RIFE: no folder RIFE beside the filter (the RIFE zip): the pictures are EchoFG's."
+		SetText(IDC_FRAMEGEN_STATUS, dir.empty() ? (m_SetsPP.iFrameGen == FRAMEGEN_Rife
+				? L"RIFE: no folder RIFE beside the filter (the RIFE zip): the pictures are EchoFG's."
+				: L"RIFE: no folder RIFE beside the filter (the RIFE zip): the pictures are OccFGv2's.")
 			: !CRifeGenerator::FindTensorRT(dir).empty() ? L"RIFE: its folder is beside the filter, NVIDIA's TensorRT for RTX in it."
 			: L"RIFE: its folder is beside the filter; on DirectML, NVIDIA's TensorRT for RTX not in it.");
 		return;
@@ -2060,6 +2066,7 @@ void CVRSettingsPPage::ShowFrameGenStatus()
 		: L"NVIDIA VFG: its runtime is not installed (a folder nvidia-vfx beside the filter): Auto makes the pictures with OccFGv2.");
 #else
 	SetText(IDC_FRAMEGEN_STATUS, m_SetsPP.iFrameGen == FRAMEGEN_Rife ? L"RIFE: in the 64-bit filter only. The pictures are EchoFG's."
+		: m_SetsPP.iFrameGen == FRAMEGEN_OccRife ? L"RIFE: in the 64-bit filter only. The pictures are OccFGv2's."
 		: L"NVIDIA VFG: in the 64-bit filter only. Auto makes the pictures with OccFGv2.");
 #endif
 }

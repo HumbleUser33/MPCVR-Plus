@@ -224,6 +224,10 @@
 #define IDF_CS_11_NET_UP                1979
 #define IDF_CS_11_NET_JOIN              1980
 #define IDF_PS_11_DLSS_STAB_SHARP       1981
+// RIFE's motion, and OccFGv2's judge that weighs it among the others
+#define IDF_CS_12_RIFE_MOTION           1986
+#define IDF_CS_11_ECHO_JUDGE_JUDGE_LEARNED 1987
+#define IDF_CS_11_ECHO_JUDGE_WEIGH_LEARNED 1988
 // The grain where the cleaning took the codec's patches out (Clean/Grain.h)
 #define IDF_CS_11_GRAIN_SUMS            1982
 #define IDF_CS_11_GRAIN_DOSE            1983

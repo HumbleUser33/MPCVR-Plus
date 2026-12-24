@@ -73,7 +73,8 @@ public:
 	static constexpr float kWhiteNits = 203.0f;   // the SDR white an HDR picture is compared and made under
 	// StageMerged: the stage's two fields made one here, and Edge Aegis on it.
 	enum class Motion { None, Stage, OpticalFlow, EchoStorm, Vfg, StageMerged };
-	enum class Generator { EchoFG, Vfg, Rife, OccFGv2 };
+	// OccRife: OccFGv2 with RIFE's motion among those it weighs.
+	enum class Generator { EchoFG, Vfg, Rife, OccFGv2, OccRife };
 	// What EchoFG's pictures stand on (Settings_t::iMotionMade): Optical Flow as it comes, where
 	// it runs, EchoStorm's estimate where not; Optical Flow cleaned as DLSS SR has it; EchoStorm's
 	// estimate always; or Merged, Optical Flow cleaned with the camera model and given its raw vector
@@ -142,7 +143,10 @@ public:
 	bool RifeReady() const { return m_pRife && m_pRife->GetState() == CRifeGenerator::Ready; }
 	bool RifeLoading() const { return m_pRife && m_pRife->GetState() == CRifeGenerator::Loading; }
 	bool RifeFailed() const { return m_bRifeFailed || (m_pRife && m_pRife->GetState() == CRifeGenerator::Failed); }
-	bool MakesRife() const { return m_wanted == Generator::Rife && RifeReady(); }
+	bool WantsRife() const { return m_wanted == Generator::Rife || m_wanted == Generator::OccRife; }
+	bool MakesRife() const { return WantsRife() && RifeReady(); }
+	// What RIFE makes is its motion, for OccFGv2 to weigh (GiveRife), and not the pictures (TakeRife).
+	bool RifeIsMotion() const { return m_wanted == Generator::OccRife; }
 	std::wstring RifeStatus() const;
 	// RIFE stopped, EchoFG making every picture, until the pictures' size changes (Take) or the
 	// generator is asked for again: why, for RifeStatus.
@@ -157,6 +161,8 @@ public:
 	bool RifeIdle() const { return !m_pRife || !m_rifeLastJob || m_pRife->Done(m_rifeLastJob); }
 	// RIFE's picture k as Made(index), the caller's context waiting for it: false where it failed.
 	bool TakeRife(ID3D11DeviceContext* pContext, int k, int index);
+	// Its motion k, where that is what it makes, to the next picture made, and to that one alone.
+	bool GiveRife(ID3D11DeviceContext* pContext, int k);
 	// What one of its pictures costs the GPU from its pair copied to the picture made, on its own
 	// queue: the median of the last nine, from its warming up on; -1 until then (ReadTimes reads
 	// them).
@@ -303,6 +309,7 @@ private:
 	std::wstring m_rifeWhy;
 	uint64_t m_rifeJob[CRifeGenerator::kOutputs] = {};   // the interval's jobs, 0 where none
 	uint64_t m_rifeLastJob = 0;
+	ID3D11ShaderResourceView* m_pRifeMotion = nullptr;   // GiveRife's, one of m_pRife's
 	Tex2D_t* m_rifeMade[kMaxMade] = {};  // RIFE's picture each made picture is, where it is one
 	uint64_t m_rifeFrames = 0, m_rifeAsked = 0, m_rifeTaken = 0;
 
