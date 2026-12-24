@@ -194,6 +194,8 @@ REM The grain laid where the cleaning took the patches out: how much, and the gr
 %fxc_cs5% /Fo "%workdir%\cs_net_join.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=6 /DPLANES=2
 %fxc_cs5% /Fo "%workdir%\cs_net_last2.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=7 /DPLANES=2
 %fxc_cs5% /Fo "%workdir%\cs_net_last3.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=7 /DPLANES=3
+%fxc_cs5% /Fo "%workdir%\cs_net_deep.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=8 /DPLANES=2
+%fxc_cs5% /Fo "%workdir%\cs_net_rise.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=9 /DPLANES=2
 
 REM Hiding a channel's logo, Source\Logo\LogoParams.h: the planes copied out (the luma
 REM the logo is looked for in, its box, the whole plane), and the logo taken out.

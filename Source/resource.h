@@ -228,6 +228,9 @@
 #define IDF_CS_12_RIFE_MOTION           1986
 #define IDF_CS_11_ECHO_JUDGE_JUDGE_LEARNED 1987
 #define IDF_CS_11_ECHO_JUDGE_WEIGH_LEARNED 1988
+// The deblocking network's third floor
+#define IDF_CS_11_NET_DEEP              1989
+#define IDF_CS_11_NET_RISE              1990
 // The grain where the cleaning took the codec's patches out (Clean/Grain.h)
 #define IDF_CS_11_GRAIN_SUMS            1982
 #define IDF_CS_11_GRAIN_DOSE            1983

@@ -95,3 +95,5 @@ _nvngx.dll
 /tools/dlssnr_probe/afternr_*.bmp
 /tools/dlssnr_probe/vpturns_*.bmp
 /tools/dlssnr_probe/vpturns_*.pfm
+# The films open_clips.py reads, by their addresses.
+/tools/dlssnr_probe/deblock_net/open_sources.json

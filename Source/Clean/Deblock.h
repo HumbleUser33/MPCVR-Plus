@@ -134,14 +134,17 @@ private:
 	HRESULT CreateFeatures(UINT width, UINT height);
 
 	CComPtr<ID3D11Device> m_pDevice;
-	enum { Means, Halve, First, Down, Middle, Up, Join, Last, PassCount };
+	enum { Means, Halve, First, Down, Middle, Up, Join, Last, Deep, Rise, PassCount };
 	CComPtr<ID3D11ComputeShader> m_pCS[PassCount][2]; // Cb and Cr together, a plane each: Means, First and Last alone differ
 	CComPtr<ID3D11Buffer> m_pConstants;
 	CComPtr<ID3D11SamplerState> m_pNearest, m_pLinear;
-	std::vector<Layer> m_layers;                      // First, Down, the middle ones, Up, Join, Last
-	Features m_means[2];
+	std::vector<Layer> m_layers;                      // First, Down, the middle ones, Up, Join, Last, then the third floor's
+	size_t m_middles = 0;
+	size_t m_thirds = 0;                              // the third floor's after Deep; 0 for a network of two
+	Features m_means[5];                              // of 4, 8, 16, 32 and 64 cells a side
 	Features m_upper[2];                              // First's, Join's
 	Features m_lower[3];                              // Down's, and two in turn
+	Features m_third[3];                              // Deep's, and two in turn
 	Features m_up;
 	UINT m_width = 0;
 	UINT m_height = 0;

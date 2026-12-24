@@ -186,6 +186,8 @@ IDF_CS_11_NET_UP                FILE                    "..\\_bin\\shaders\\cs_n
 IDF_CS_11_NET_JOIN              FILE                    "..\\_bin\\shaders\\cs_net_join.cso"
 IDF_CS_11_NET_LAST2             FILE                    "..\\_bin\\shaders\\cs_net_last2.cso"
 IDF_CS_11_NET_LAST3             FILE                    "..\\_bin\\shaders\\cs_net_last3.cso"
+IDF_CS_11_NET_DEEP              FILE                    "..\\_bin\\shaders\\cs_net_deep.cso"
+IDF_CS_11_NET_RISE              FILE                    "..\\_bin\\shaders\\cs_net_rise.cso"
 IDR_DEBLOCK_NET                 FILE                    "res\\deblock_net.bin"
 IDF_CS_11_LOGO_LUMA             FILE                    "..\\_bin\\shaders\\cs_logo_luma.cso"
 IDF_CS_11_LOGO_CROP1            FILE                    "..\\_bin\\shaders\\cs_logo_crop1.cso"

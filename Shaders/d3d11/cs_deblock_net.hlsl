@@ -6,13 +6,18 @@
 // left is a door or a cheek made of flat patches a code or two apart. A network that sees 18 pixels
 // round it cannot tell one from the picture. So it works on two floors: cells of two pixels by two
 // and their Cb and Cr, luma and chroma repairing each other, and a floor of 2 x 2 cells where most of
-// its layers are, and from where a pixel sees 40 on every side.
+// its layers are, and from where a pixel sees 40 on every side. And a band is as wide as the sky lets
+// it be: a third floor, of 4 x 4 cells, whose three layers see 130 pixels for a tenth of the time.
 //
-//   MEANS   the mean of 4 x 4 cells, and HALVE that of 8 x 8, which a cell is compared with.
+//   MEANS   the mean of 4 x 4 cells, and HALVE that of 8 x 8, which a cell is compared with; HALVE
+//           again to 64 x 64, for the third floor.
 //   FIRST   the cells read from the planes and shown as differences, and the first convolution.
 //   DOWN    2 x 2 cells into one of the lower floor.
 //   MIDDLE  a convolution there, its taps `dilation` apart; the last has the floor's first features
 //           added before it is rectified.
+//   DEEP    2 x 2 cells of the lower floor into one of the third, with how far its mean is from those
+//           of 16 x 16 and 64 x 64 cells round it, in codes. MIDDLE is its other layers too.
+//   RISE    MIDDLE with the third floor enlarged and added to what it reads.
 //   UP      back to the upper floor's count of features.
 //   JOIN    the lower floor enlarged and added to the first layer's, and a convolution.
 //   LAST    the last one, and the planes written: what was read plus the change.
@@ -36,6 +41,8 @@
 #define PASS_UP 5
 #define PASS_JOIN 6
 #define PASS_LAST 7
+#define PASS_DEEP 8
+#define PASS_RISE 9
 
 #ifndef PASS
 #define PASS PASS_MIDDLE
@@ -56,10 +63,14 @@
 #define IN_GROUPS (4 * UPPER)
 #define OUT_GROUPS LOWER
 #define TAPS 1
-#elif PASS == PASS_MIDDLE
+#elif PASS == PASS_MIDDLE || PASS == PASS_RISE
 #define IN_GROUPS LOWER
 #define OUT_GROUPS LOWER
 #define TAPS 9
+#elif PASS == PASS_DEEP
+#define IN_GROUPS (4 * LOWER + 2)
+#define OUT_GROUPS LOWER
+#define TAPS 1
 #elif PASS == PASS_UP
 #define IN_GROUPS LOWER
 #define OUT_GROUPS UPPER
@@ -82,13 +93,15 @@ cbuffer LayerWeights : register(b0)
 cbuffer NetConstants : register(b1)
 {
 	int2  cells;        // the picture's, a cell for two pixels each way
-	int2  lower;        // the lower floor's
-	int2  means4;       // the means' sizes
+	int2  lower;        // the lower floor's, or the third's for its own layers
+	int2  means4;       // the means' sizes; HALVE's, what it reads and what it writes
 	int2  means8;
 	int   dilation;
 	uint  addFirst;     // MIDDLE: the floor's first features are added
 	float quantStep;
 	uint  pad;
+	int2  third;        // the third floor's, which is the means of 4 x 4 cells'
+	int2  pad2;
 	float4 biases[8];
 };
 
@@ -163,6 +176,11 @@ void main(uint3 id : SV_DispatchThreadID)
 
 // ------------------------------------------------------------------- the layers --
 
+float4 Squeeze(float4 v)
+{
+	return v / (1.0 + abs(v) * 0.125) * 0.5;
+}
+
 #if PASS == PASS_FIRST
 
 ByteAddressBuffer gridState : register(t0);
@@ -173,11 +191,6 @@ RWTexture2DArray<float4> dst : register(u0);
 #define GROUP 8
 #define APRON 1
 #define HAS_CACHE
-
-float4 Squeeze(float4 v)
-{
-	return v / (1.0 + abs(v) * 0.125) * 0.5;
-}
 
 // A cell's word on the grid: + on the right of a line, - on its left; whole on a line of the
 // chroma's blocks, half on one of the luma's alone.
@@ -210,10 +223,19 @@ Texture2DArray<float4> src : register(t0);
 RWTexture2DArray<float4> dst : register(u0);
 #define GROUP 8
 
-#elif PASS == PASS_MIDDLE
+#elif PASS == PASS_DEEP
 
 Texture2DArray<float4> src : register(t0);
-Texture2DArray<float4> first : register(t1);
+Texture2D<float4> mean4 : register(t1);         // a cell of the third floor's own
+Texture2D<float4> mean16 : register(t2);
+Texture2D<float4> mean64 : register(t3);
+RWTexture2DArray<float4> dst : register(u0);
+#define GROUP 8
+
+#elif PASS == PASS_MIDDLE || PASS == PASS_RISE
+
+Texture2DArray<float4> src : register(t0);
+Texture2DArray<float4> first : register(t1);    // RISE: the third floor's last layer
 RWTexture2DArray<float4> dst : register(u0);
 #define GROUP 12
 #define APRON 4         // the widest dilation (CNetDeblock::Create refuses a wider one)
@@ -223,6 +245,9 @@ void Cell(int2 c, out float4 x[IN_GROUPS])
 {
 	[unroll] for (uint g = 0; g < IN_GROUPS; g++) {
 		x[g] = src.Load(int4(c, g, 0));
+#if PASS == PASS_RISE
+		x[g] += first.SampleLevel(linear_, float3((float2(c) + 0.5) / 2.0 / float2(third), g), 0);
+#endif
 	}
 }
 
@@ -273,8 +298,10 @@ void Cell(int2 c, out float4 x[IN_GROUPS])
 
 #endif
 
-#if PASS == PASS_MIDDLE || PASS == PASS_DOWN
+#if PASS == PASS_MIDDLE || PASS == PASS_RISE || PASS == PASS_DOWN
 #define FLOOR lower
+#elif PASS == PASS_DEEP
+#define FLOOR third
 #else
 #define FLOOR cells
 #endif
@@ -322,6 +349,14 @@ void main(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint3 local 
 	if (any(cell >= FLOOR)) {
 		return;
 	}
+#if PASS == PASS_DEEP
+	const float3 own = mean4.Load(int3(cell, 0)).xyz;
+	const int2 count16 = (third + 3) >> 2;
+	const float2 size16 = count16, size64 = (count16 + 3) >> 2;
+	const float4 far[2] = {
+		float4(Squeeze(float4(own - mean16.SampleLevel(linear_, (float2(cell) + 0.5) / 4.0 / size16, 0).xyz, 0)).xyz, 0),
+		float4(Squeeze(float4(own - mean64.SampleLevel(linear_, (float2(cell) + 0.5) / 16.0 / size64, 0).xyz, 0)).xyz, 0) };
+#endif
 	float4 sum[OUT_GROUPS];
 	uint o;
 	[unroll] for (o = 0; o < OUT_GROUPS; o++) {
@@ -333,9 +368,13 @@ void main(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint3 local 
 			// the four cells below this one, in reading order, each with its features
 			const uint s = g / UPPER;
 			const float4 x = src.Load(int4(min(2 * cell + int2(s & 1, s >> 1), cells - 1), g % UPPER, 0));
+#elif PASS == PASS_DEEP
+			// as DOWN, on the floor below, then the means
+			const uint s = min(g / LOWER, 3);
+			const float4 x = g < 4 * LOWER ? src.Load(int4(min(2 * cell + int2(s & 1, s >> 1), lower - 1), g % LOWER, 0)) : g == 4 * LOWER ? far[0] : far[1];
 #elif PASS == PASS_UP
 			const float4 x = src.Load(int4(cell, g, 0));
-#elif PASS == PASS_MIDDLE
+#elif PASS == PASS_MIDDLE || PASS == PASS_RISE
 			const float4 x = Cached(int2(local.xy) + APRON + int2(t % 3 - 1, t / 3 - 1) * dilation, g);
 #else
 			const float4 x = Cached(int2(local.xy) + APRON + int2(t % 3 - 1, t / 3 - 1), g);
