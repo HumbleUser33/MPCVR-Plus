@@ -157,7 +157,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		Step(L"Logo", m_bLogoActive ? m_Logo.Status() : m_strLogoWhyNot, bWorks ? Ms(CGpuStageTimes::Logo) : -1.0);
 	}
 	if (m_iDeblock != DEBLOCK_Off || m_bDeband) {
-		Step(L"Artifacts", m_strCleanStatus + GridText(), Sum(Ms(CGpuStageTimes::Deblock), Ms(CGpuStageTimes::Deband)));
+		Step(L"Artifacts", m_strCleanStatus + GridText(), Sum(Sum(Ms(CGpuStageTimes::Deblock), Ms(CGpuStageTimes::Deband)), Ms(CGpuStageTimes::Grain)));
 	}
 
 	// The chroma rebuilt by the shaders and handed to the processor in 4:4:4, as the
@@ -457,6 +457,9 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		}
 		if (m_pPostScaleShaders.size()) {
 			Add(std::format(L"shaders[{}]", m_pPostScaleShaders.size()));
+		}
+		if (GrainIsAStep()) {
+			Add(std::format(L"grain {}", m_iCleanGrain));
 		}
 		if (m_bDitherUsed) {
 			Add(m_bDitherWithResize ? L"dither, put on by the scaling" : L"dither");

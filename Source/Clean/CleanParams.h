@@ -117,6 +117,15 @@ inline const DeblockLevel& DeblockLevelFor(int method, int level)
 constexpr float kDeblockGrid[kLevels] = { 1.0f, 1.5f, 2.2f, 3.0f, 5.0f };
 constexpr float kDeblockNet[kLevels]  = { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f };
 
+// The grain (Clean/Grain.h): the fine texture a repaired place is brought to, what a pixel has more
+// than its mean of 3 x 3, rms in codes of 8 bits. RTX Video Super Resolution leaves 0.53 to 0.60 on
+// the flat places of a television film whose own is 0.26 to 0.33, at 1080p as at 4K: level 3.
+constexpr float kGrain[kLevels] = { 0.30f, 0.45f, 0.60f, 0.80f, 1.00f };
+// And what a channel of the picture is given for a code of it in luma: white noise keeps 0.943 of its
+// rms through that mean, three channels that share 0.65 of its power 0.92 of it in luma, and a code
+// of luma is 219 / 255 of a channel's.
+constexpr float kGrainStrength = 1.34f;
+
 // Five points along the banding the smoothing leaves against the detail it takes, on 88
 // pictures through x264, x265 and SVT-AV1 (clean_refs.py; CAMBI, libvmaf's banding
 // score, 10.0 and 11.5 untouched at 10 bits): 0.56, 0.33, 0.10, 0.05 and 0.02. Levels 1

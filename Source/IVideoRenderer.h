@@ -555,6 +555,10 @@ struct Settings_t {
 	int  iMotionNR;
 	int  iMotionDlaa;
 
+	// The grain laid where the deblocking or the debanding took the codec's patches out, 0 (none)
+	// to CLEAN_LEVEL_MAX.
+	int  iCleanGrain;
+
 	Settings_t() {
 		SetDefault();
 	}
@@ -677,6 +681,7 @@ struct Settings_t {
 		iMotionSR                       = MOTION_VEC_Auto;
 		iMotionNR                       = MOTION_VEC_Auto;
 		iMotionDlaa                     = MOTION_VEC_Auto;
+		iCleanGrain                     = 0;
 	}
 };
 

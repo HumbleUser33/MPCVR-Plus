@@ -55,6 +55,7 @@ CALL :Run "upscalers on film"                  "dlssnr_harness.exe --tupscale --
 CALL :Run "chroma upsamplers on film"          "dlssnr_harness.exe --tchroma --nonr"
 CALL :Run "sharpeners on film"                 "dlssnr_harness.exe --tsharpen --nonr --nomodels"
 CALL :Run "the dither before output"           "dlssnr_harness.exe --tdither --nonr"
+CALL :Run "the grain over the cleaning"        "dlssnr_harness.exe --tgrain --nonr"
 CALL :Run "the peak HDR tone mapping follows"  "dlssnr_harness.exe --ttonemap --nonr"
 REM The HDR curve: the shader against its sum, and the sum against Veyra's.
 CALL :Run "the HDR curve against its sum"      "dlssnr_harness.exe --thdrcurve --nonr"

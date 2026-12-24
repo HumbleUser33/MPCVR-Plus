@@ -1011,6 +1011,7 @@ static int RunOracle(ID3D11Device* dev, ID3D11DeviceContext* ctx, CDlssNR& dlss,
 #include "downscale_port_suite.inl"
 #include "downscale_quality_suite.inl"
 #include "dither_suite.inl"
+#include "grain_suite.inl"
 #include "hdrcurve_suite.inl"
 #include "hdrtune_suite.inl"
 #include "tonemap_suite.inl"
@@ -1148,6 +1149,13 @@ int wmain(int argc, wchar_t** argv)
 	const bool temporalDownPort = hasArg(L"--tdownport");
 	const bool temporalDownscale = hasArg(L"--tdownscale");
 	const bool temporalDither = hasArg(L"--tdither");
+	const bool temporalGrain = hasArg(L"--tgrain");
+	wchar_t** grainFilm = nullptr;   // --film and its eight words, with --tgrain
+	for (int i = 1; i + 8 < argc; i++) {
+		if (temporalGrain && !wcscmp(argv[i], L"--film")) {
+			grainFilm = argv + i + 1;
+		}
+	}
 	const bool temporalToneMap = hasArg(L"--ttonemap");
 	const bool temporalHdrCurve = hasArg(L"--thdrcurve");
 	const bool temporalHdrTune = hasArg(L"--thdrtune");
@@ -1342,7 +1350,7 @@ int wmain(int argc, wchar_t** argv)
 	// stabilizer's port check never ran in it. Two named is refused, out loud.
 	const bool suites[] = { temporal, temporalOracle, temporalEffect, temporalFlow, temporalStab || temporalStabPort,
 		temporalStabBench, temporalStabSharp, temporalUpscale, temporalUpscaleCost, temporalChroma, temporalSharpen, temporalClean, temporalMpvPort,
-		temporalDownPort, temporalDownscale, temporalDither, temporalToneMap, temporalHdrCurve, temporalHdrTune, temporalSR, temporalSRQuality, temporalSRStill, temporalSRPort,
+		temporalDownPort, temporalDownscale, temporalDither, temporalGrain, temporalToneMap, temporalHdrCurve, temporalHdrTune, temporalSR, temporalSRQuality, temporalSRStill, temporalSRPort,
 		temporalPipeline, temporalNRScale, temporalSRClip, temporalSRCut, temporalCutScan, temporalAutoMask, temporalLogo,
 		temporalCadence, temporalCadenceCut, temporalCadenceMade, temporalEchoPerf, temporalFgMotion, temporalFgGen, temporalMotionShare, temporalFgPort, temporalDlaa };
 	if (std::count(std::begin(suites), std::end(suites), true) > 1) {
@@ -1354,7 +1362,7 @@ int wmain(int argc, wchar_t** argv)
 		return 4;
 	}
 	if (temporal || temporalOracle || temporalEffect || temporalFlow
-			|| temporalStab || temporalStabPort || temporalStabBench || temporalStabSharp || temporalUpscale || temporalUpscaleCost || temporalChroma || temporalSharpen || temporalClean || temporalMpvPort || temporalDownPort || temporalDownscale || temporalDither || temporalToneMap || temporalHdrCurve || temporalHdrTune || temporalSR || temporalSRQuality || temporalSRStill || temporalSRPort || temporalPipeline || temporalNRScale || temporalSRClip || temporalSRCut || temporalCutScan || temporalAutoMask || temporalLogo
+			|| temporalStab || temporalStabPort || temporalStabBench || temporalStabSharp || temporalUpscale || temporalUpscaleCost || temporalChroma || temporalSharpen || temporalClean || temporalMpvPort || temporalDownPort || temporalDownscale || temporalDither || temporalGrain || temporalToneMap || temporalHdrCurve || temporalHdrTune || temporalSR || temporalSRQuality || temporalSRStill || temporalSRPort || temporalPipeline || temporalNRScale || temporalSRClip || temporalSRCut || temporalCutScan || temporalAutoMask || temporalLogo
 			|| temporalCadence || temporalCadenceCut || temporalCadenceMade || temporalEchoPerf || temporalFgMotion || temporalFgGen
 			|| temporalMotionShare || temporalFgPort || temporalDlaa) {
 		int srRefs = 0;   // --srrefs N: only the first N references
@@ -1403,6 +1411,7 @@ int wmain(int argc, wchar_t** argv)
 			: temporalSR ? temporal::RunSR(dev, ctx, dlss, srDllPath.c_str())
 			: temporalDownscale ? temporal::RunDownscaleQuality(dev, ctx, mpvExtra.c_str())
 			: temporalDither ? temporal::RunDither(dev, ctx, hasArg(L"--study"))
+			: temporalGrain ? temporal::RunGrain(dev, ctx, grainFilm)
 			: temporalToneMap ? temporal::RunToneMap(dev, ctx)
 			: temporalHdrCurve ? temporal::RunHdrCurve(dev, ctx)
 			: temporalHdrTune ? temporal::RunHdrTune(dev, ctx)

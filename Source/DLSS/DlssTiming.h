@@ -896,9 +896,10 @@ public:
 	// copied; the write back into the processor's input is the last one's. Cadence: the
 	// picture copied out for the cadence slips and measured for a scene cut. SRDownscale:
 	// the Downscaling method shrinking the picture for DLSS SR's DLAA at the screen's size.
-	// Motion: the shared measurement (CMotionStage), once a picture whoever wants it.
+	// Motion: the shared measurement (CMotionStage), once a picture whoever wants it. Grain:
+	// how much of it each place is to be given; laying it is part of Finish.
 	enum Stage { Motion, NRStabilize, SR, MpvLuma, MpvChroma, VPScale, NRReduce, NRCompose,
-		VP, ShaderConvert, Prepass, Resize, Finish, Deblock, Deband, Logo, Cadence, SRDownscale, StageCount };
+		VP, ShaderConvert, Prepass, Resize, Finish, Deblock, Deband, Logo, Cadence, SRDownscale, Grain, StageCount };
 
 	void Release();
 

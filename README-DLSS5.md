@@ -10,7 +10,7 @@ stutter. The rest waits until you turn it on.
 |---|---|
 | **Scaling** | seven upscalers chosen by measurement — ArtCNN C4F16 DS, Anime4K CNN x2 M AR, FSRCNNX 8/16, RAVU-zoom and the anti-ringing versions — and Spline36 among the downscalers, both lists ordered best first |
 | **Chroma** | six more methods, libplacebo's EWA Lanczos Sharp the default, and a 4:4:4 pre-pass that hands the hardware video processor a full picture: its own chroma comes out 5.6 to 7.0 dB under the shaders' on 10-bit film |
-| **Detail** | deblocking (on the codec's own grid, by a network of our own, PP7 or SPP) and debanding on the decoded planes, and sharpening after the resize (Adaptive-Sharpen, Unsharp + Clamp, AMD CAS), each with five calibrated levels; DLSS's DLAA as a picture cleaner; a dither whose pattern moves; a TV channel's logo found and hidden |
+| **Detail** | deblocking (on the codec's own grid, by a network of our own, PP7 or SPP) and debanding on the decoded planes, a fine grain where they repaired something, and sharpening after the resize (Adaptive-Sharpen, Unsharp + Clamp, AMD CAS), each with five calibrated levels; DLSS's DLAA as a picture cleaner; a dither whose pattern moves; a TV channel's logo found and hidden |
 | **DLSS 5 NR** | NVIDIA neural reconstruction (NGX feature 18) with a temporal stabilizer made for video, on the picture reduced where the card cannot carry it whole |
 | **DLSS SR** | DLSS Super Resolution 4.5 for enlarging, and DLAA at native size or after downscaling (experimental) |
 | **HDR** | Veyra's curve on the light of every picture sent in HDR, with its presets and a tune to the film playing; the measured peak started over at a scene cut; RTX Video HDR on films smaller than the driver takes |
@@ -1817,6 +1817,41 @@ grid filter is for where the film has a grid.
 The network's levels say how damaged it is to take the film for, from hardly at 1 to ruined at 5: it was
 taught with that word beside the picture, off by up to a quarter, so that it also goes by what it sees. The
 grid filter's are how far past the measured excess a pixel may move.
+
+### The grain
+
+*Grain*, 0 to 5 on the Detail tab, off by default. A codec short of bits wipes the fine texture off a wall or a
+cheek and leaves flat patches in its place. The deblocking takes the patches down, and what remains is
+smoother than any film: the little that is left of a step shows better on it, not worse.
+
+RTX Video Super Resolution goes the other way, and that is most of what one likes in it on such a film. On the
+flat places of the car scene above, at the picture's own size (*patches*: the bends left in what is flat;
+*texture*: what a pixel has more than its mean of 3 x 3, rms, both in codes of 8 bits):
+
+| | patches | texture |
+|---|---|---|
+| the film | 1.55 | 0.25 |
+| RTX Video Super Resolution | 1.40 | **0.54** |
+| Neural Deblock, 3 | **0.95** | 0.10 |
+| Neural Deblock, 3, and Grain, 3 | **1.03** | **0.54** |
+
+It takes a tenth of the patches out and draws a fine texture over them, twice the film's own; at 4K it leaves
+0.60, where the processor alone leaves 0.16. It is no grain laid everywhere: on a plain grey it draws nothing, and
+on patches of 16 pixels one code apart, with no noise at all in them, it draws 0.53.
+
+The grain here follows the same rule, without a network. As the planes are cleaned, each tile of 8 x 8 pixels is asked
+how much the cleaning moved its luma, smoothed, and how fine a texture it has left. Where something was
+repaired, the grain brings that texture up to the level's, 0.30, 0.45, 0.60, 0.80 or 1.00, what the film has of its
+own counted in it. A sound picture gets none, to the bit; nor do leaves or an edge, which have more already.
+
+It is laid as the last step, at the size the picture is shown at, so that nothing enlarges or sharpens it: white, a
+pixel of the screen each, 0.65 of its power common to the three channels as Super Resolution's is, and new with
+every picture of the film; a picture drawn again keeps its own. On a picture that leaves in PQ it is laid on what
+the codes of an SDR one would be, with white at 203 nits. The dither goes on in the same pass. The pictures the
+player saves have none.
+
+It works behind any of the deblockings and behind the debanding, and measures 0.22 ms on a 1080p film (0.86 on a 2160p
+one) and 0.50 ms to lay on a 4K screen, dither included, on an RTX 4060 (`dlssnr_harness --tgrain`).
 
 ### Deblocking: PP7 or SPP
 
@@ -3938,6 +3973,7 @@ until the Picture cleaner took them to the Detail tab; a line in the box says wh
 |---|---|---|
 | Deblocking | Off | Takes out the 8x8 blocks and the ringing of MPEG-2 and XviD-like sources, on the decoded planes before anything converts or resizes the picture. *Neural Deblock*, a network, the one for H.264, HEVC and AV1 short of bits, whose flat patches lie on no grid: it takes them out and keeps the detail; *Grid Deblock (DVD, XviD, DivX)*, which touches nothing where the picture shows no grid; *PP7 (soft)* and *SPP (soft)*, which soften the picture with its blocks. See *Deblocking and debanding*. Progressive video. Steps aside on a film RTX Video Super Resolution takes, and the line under the two says so; until December 2026 it greyed as soon as Super Resolution was chosen. Greyed without Direct3D 11 |
 | Strength | 3 | Five levels, each made for one strength of damage, for each method: level 3 for MPEG-2 at quantizer 8, and for the network a film neither hardly damaged nor ruined. Greyed while Deblocking is Off |
+| Grain | Off | Lays a fine grain, new with every picture, where the deblocking or the debanding repaired something, so that a wall or a face is not left too smooth. A sound picture gets none. 3 is about what RTX Video Super Resolution leaves there. See *The grain* |
 | Debanding | off | Smooths the steps compression leaves in gradients, on the decoded planes. Same conditions as Deblocking |
 | Strength | 3 | Five levels; see *Deblocking and debanding*. Greyed while Debanding is off |
 | Sharpening: Method | Off | *Adaptive-Sharpen*, *Unsharp + Clamp* or *AMD CAS*, run after the resize, so it also reaches a film already at the screen's size. See *Sharpening* for what each is worth. Needs Direct3D 11 |
@@ -4195,7 +4231,7 @@ steps work in.
 | DLSS 5 NR | The network's tuning, or why it is not running. *working* is the reduction and the composition at a working size below the picture's; *stabilizer* the stabilizer, on the motion measured once (*Motion*). The network runs on a Direct3D 12 device of its own and is timed there, by timestamps on its queue |
 | Scaling | From what size to what size, and what does it, with all it costs: the processor's second turn after DLSS 5 NR or the Picture cleaner, DLSS SR, or an mpv prescaler, each with the resize shader that finishes the job; under DLSS SR a *motion* line only when it was given no vectors, and why. `SuperResolution*` when the driver's Super Resolution runs, and `(No Super Resolution when chroma by shaders)` when it was asked for on a 4:4:4 picture. When the processor resized in its own step, a time here is only the resize shader copying the picture to its place -- a film with black bars, or one in a window -- and the line says `placed by the shaders`: 0.5 ms for a 2.39:1 film on a 4K screen, which is not Super Resolution's (that is in the processor's time). With *DLSS SR* ticked and not enlarging, a sub-line says why |
 | DLAA | *Apply DLAA Picture Cleaner*: DLSS's DLAA, its mode, its preset and the size it runs at; its vectors are on the *Motion* step. Where it runs: before the *Scaling* step at the film's size, or after it at the size the picture is shown at; before DLSS 5 NR on the same side, or after it with *Run it after DLSS 5 NR*. Asked for and not running, it says why |
-| Finish | What runs at the size the picture is shown at: a correction, the tone mapping, the sharpening and its level, the player's shaders, the dither |
+| Finish | What runs at the size the picture is shown at: a correction, the tone mapping, the sharpening and its level, the player's shaders, the grain, the dither |
 | Cadence | With *Hide the cadence hiccup at a scene change*: the picture copied out of the back buffer and measured for a scene change, every picture while a hiccup may come. Under it, *VFG*, *OccFGv2* or *EchoFG* is the interpolated frame (*Otherwise, an interpolated frame (VFG, else OccFGv2)*), VFG with its model: VFG's time a low one of its last nine, the others' the median of their last five on the GPU, each brought to the GPU's clock of the moment, and not in the total, since it is made every few seconds and not for every picture. The motion it stands on, where it is measured on the pair, is on the *Motion* step; the two together decide whether one is made |
 | Frame gen | With *Frame generation*: who makes the pictures (VFG and its model, the one left as too slow for this GPU, or OccFGv2 or EchoFG and why not VFG or OccFGv2, or *RIFE, else EchoFG*, and under it a line *RIFE*: its model, and of the pictures it was asked for how many it made in time, how many came late and how many it had no time for), the target, *every refresh* without one or *no N Hz mode* on a screen that has none for it, and what one picture made costs the GPU, not in the total; their motion is on the *Motion* step, and EchoFG's time here is the picture alone. Under it, how many were made; how many shown as the drawn picture nearer them, for a cut (`cuts`) and for want of time (`no time`); how many `skipped`, their refresh past already; and *screen*, the display mode the player asked for and was given the target's rate instead of. Where the film is on the screen against its time is *On screen*'s. On a screen no faster than the film, *nothing to make* and the two rates |
 
@@ -4742,6 +4778,7 @@ playback_test.exe --chroma <png> --size 1920x800 --upscale [--ewa]   the same en
 playback_test.exe --chroma10 <png> the same in 10 bits: P010 against Y410 (--interlaced: who converts)
 playback_test.exe --clean <png>   the picture coded as MPEG-2 intra blocks, deblocked by each path (--clean10: P010)
 playback_test.exe --file <film> --deblock 3 --deband 2   a real film with the artifact removal at those levels (--spp: SPP)
+dlssnr_harness.exe --tgrain       the grain over the cleaning: its levels, nothing on a sound picture, where it falls, what it costs
 dlssnr_harness.exe --tclean       the four deblockings and the debanding at their five levels, their shaders against the references, an undamaged picture to the bit
 dlssnr_harness.exe --tclean --study   the comparison the methods were chosen on (--ladder, --cost, --withnr: parts of it)
 dlssnr_harness.exe --tclean --netfilm <in.yuv> <w> <h> <level> <out.yuv>   a clip through the network, 8 bits in, 10 out

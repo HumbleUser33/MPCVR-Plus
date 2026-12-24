@@ -32,6 +32,7 @@
 #include "GpuDone.h"
 #include "Clean/CleanParams.h"
 #include "Clean/Deblock.h"
+#include "Clean/Grain.h"
 #include "D3DUtil/D3D11Font.h"
 #include "OsdPlus/Overlay.h"
 #include "D3DUtil/D3D11Geometry.h"
@@ -271,7 +272,7 @@ private:
 	// before it: one pass to the screen where there were two.
 	CComPtr<ID3D11PixelShader> m_pPSSharpenDither;
 	bool SharpenTakesDither() const {
-		return m_bFinalPass && m_pPSSharpen && m_pPSSharpenDither && m_pPostScaleShaders.empty() && !m_pPSHalfOUtoInterlace;
+		return m_bFinalPass && m_pPSSharpen && m_pPSSharpenDither && m_pPostScaleShaders.empty() && !m_pPSHalfOUtoInterlace && !m_bGrainStep;
 	}
 	void UpdateSharpenDitherShader();
 	// So do the HDR curve and Jinc2m where nothing else comes between them and the dither.
@@ -279,9 +280,9 @@ private:
 	bool m_bDitherWithResize = false;   // the last picture's was put on by Jinc2m
 	CComPtr<ID3D11PixelShader> m_pPSDitherTail[TAIL_COUNT];   // made when first asked for, for the swap chain's depth
 	bool HdrCurveTakesDither() const {
-		return m_bFinalPass && HdrCurveStepCounted() && !m_pPSSharpen && m_pPostScaleShaders.empty() && !m_pPSHalfOUtoInterlace;
+		return m_bFinalPass && HdrCurveStepCounted() && !m_pPSSharpen && m_pPostScaleShaders.empty() && !m_pPSHalfOUtoInterlace && !m_bGrainStep;
 	}
-	bool DitherIsAStep() const { return m_bFinalPass && !SharpenTakesDither() && !HdrCurveTakesDither(); }
+	bool DitherIsAStep() const { return m_bFinalPass && !SharpenTakesDither() && !HdrCurveTakesDither() && !GrainIsAStep(); }
 	bool JincTakesDither(const CRect& srcRect, const CRect& dstRect, int rotation, UINT numSteps);
 	ID3D11PixelShader* DitherTailShader(DitherTail tail);
 	bool SetDitherTail(bool bSet);
@@ -335,6 +336,15 @@ private:
 		CComPtr<ID3D11RenderTargetView> pLuma, pChroma;
 	};
 	std::vector<CleanTarget> m_CleanTargets;   // the processor's input textures, a render target a plane
+	// The grain given back where the cleaning took patches out (Clean/Grain.h): measured with the
+	// cleaning, laid as the last step of the picture, which takes the dither on. Decided with the
+	// count of the steps, and never on a snapshot nor after the 3D conversion.
+	int  m_iCleanGrain = 0;
+	bool m_bGrainStep = false;
+	CCleanGrain m_Grain;
+	bool GrainWanted() const;
+	bool GrainIsAStep() const { return m_bGrainStep && !m_pPSHalfOUtoInterlace; }
+	HRESULT GrainPass(const Tex2D_t& input, ID3D11Texture2D* pRT, const CRect& rRead, const CRect& rect, const CRect& srcRect, const CRect& dstRect, int rotation);
 	bool m_bCleanFilters = false;  // the deblocking or the debanding runs on this media type
 	bool m_bCleanByNet = false;    // and the network does the deblocking: it takes 4:2:0 alone
 	bool m_bCleanDeep = false;     // and an 8-bit film is worked on in ten bits for it (CleanDeepWanted)

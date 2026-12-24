@@ -100,6 +100,7 @@ static constexpr SettingRow kSettings[] = {
 	ROW_INT("DeblockLevel", iDeblockLevel, CLEAN_LEVEL_DEF, CLEAN_LEVEL_MIN, CLEAN_LEVEL_MAX),
 	ROW_BOOL("Deband", bDeband),
 	ROW_INT("DebandLevel", iDebandLevel, CLEAN_LEVEL_DEF, CLEAN_LEVEL_MIN, CLEAN_LEVEL_MAX),
+	ROW_INT("CleanGrain", iCleanGrain, 0, 0, CLEAN_LEVEL_MAX),
 	ROW_BOOL("HideLogo", bHideLogo),
 	ROW_INT("LogoMargin", iLogoMargin, LOGO_MARGIN_DEF, LOGO_MARGIN_MIN, LOGO_MARGIN_MAX),
 	ROW_INT("ChromaUpsampling", iChromaScaling, CHROMA_EwaLanczosSharp, 0, CHROMA_COUNT - 1),

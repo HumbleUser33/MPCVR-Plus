@@ -137,6 +137,11 @@ static std::wstring PercentText(int value)
 	return std::format(L"{} %", value);
 }
 
+static std::wstring GrainText(int value)
+{
+	return value ? std::to_wstring(value) : L"Off";
+}
+
 static std::wstring PixelsText(int value)
 {
 	return std::format(L"{} px", value);
@@ -253,6 +258,7 @@ static constexpr Slider g_sliders[] = {
 	{ IDC_SHARPEN_LEVEL,     IDC_SHARPEN_LEVEL_TEXT,     INT_FIELD(iSharpenLevel),         1, SHARPEN_LEVEL_MIN, SHARPEN_LEVEL_MAX, 1, 1, NumberText, false, false },
 	{ IDC_DEBLOCK_LEVEL,     IDC_DEBLOCK_LEVEL_TEXT,     INT_FIELD(iDeblockLevel),         1, CLEAN_LEVEL_MIN, CLEAN_LEVEL_MAX, 1, 1, NumberText, false, false },
 	{ IDC_DEBAND_LEVEL,      IDC_DEBAND_LEVEL_TEXT,      INT_FIELD(iDebandLevel),          1, CLEAN_LEVEL_MIN, CLEAN_LEVEL_MAX, 1, 1, NumberText, false, false },
+	{ IDC_CLEAN_GRAIN,       IDC_CLEAN_GRAIN_TEXT,       INT_FIELD(iCleanGrain),           1, 0, CLEAN_LEVEL_MAX, 1, 1, GrainText, false, false },
 	{ IDC_LOGO_MARGIN,       IDC_LOGO_MARGIN_TEXT,       INT_FIELD(iLogoMargin),           1, LOGO_MARGIN_MIN, LOGO_MARGIN_MAX, 1, 1, PixelsText, false, false },
 	{ IDC_SLIDER1,           0,                          INT_FIELD(iHdrOsdBrightness),     1, 0, 2, 1, 0, nullptr, false, false },
 	{ IDC_SLIDER2,           IDC_EDIT1,                  INT_FIELD(iSDRDisplayNits),       SDR_NITS_STEP, SDR_NITS_MIN, SDR_NITS_MAX, SDR_NITS_DEF, 5, NumberText, true, false },
@@ -485,6 +491,11 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 	{ IDC_DEBAND_LEVEL,
 		L"Strength from 1 to 5. Raise it until the bands are gone; too high flattens soft "
 		"shading." },
+	{ IDC_CLEAN_GRAIN,
+		L"Lays a fine grain, new with every picture, where Deblocking or Debanding repaired something, so "
+		"that a wall or a face is not left too smooth. A sound picture gets none.\n"
+		"3 is about what RTX Video Super Resolution leaves there. Very light.\n"
+		"Off by default." },
 	{ IDC_DLAA_AFTER,
 		L"NVIDIA DLSS in its DLAA mode cleans the picture without resizing it: grain, compression "
 		"noise and jagged edges, steadied from one picture to the next by the motion.\n"
@@ -1280,6 +1291,9 @@ void CVRSettingsPPage::EnableControls()
 	}
 	for (const int id : { IDC_DEBAND_LEVEL, IDC_DEBAND_LEVEL_TEXT }) {
 		Enable(id, bDebandLevel);
+	}
+	for (const int id : { IDC_STATIC_CLEAN_GRAIN, IDC_CLEAN_GRAIN, IDC_CLEAN_GRAIN_TEXT }) {
+		Enable(id, grey.bCleaning && (m_SetsPP.iDeblock != DEBLOCK_Off || m_SetsPP.bDeband));
 	}
 	SetText(IDC_STATIC_CLEAN_NOTE,
 		!grey.bCleaning ? L"Needs Direct3D 11."

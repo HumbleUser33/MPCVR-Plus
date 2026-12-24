@@ -224,6 +224,11 @@
 #define IDF_CS_11_NET_UP                1979
 #define IDF_CS_11_NET_JOIN              1980
 #define IDF_PS_11_DLSS_STAB_SHARP       1981
+// The grain where the cleaning took the codec's patches out (Clean/Grain.h)
+#define IDF_CS_11_GRAIN_SUMS            1982
+#define IDF_CS_11_GRAIN_DOSE            1983
+#define IDF_PS_11_GRAIN                 1984
+#define IDF_PS_11_GRAIN_10              1985
 // EchoStorm's motion estimate and its FlowFix (Source/FrameGen/echo), numbered as the
 // frame generation branch numbers them
 #define IDF_CS_11_ECHO_LUMA             2100
@@ -553,6 +558,9 @@
 #define IDC_MOTION_NR                      4038
 #define IDC_STATIC_MOTION_DLAA             4039
 #define IDC_MOTION_DLAA                    4040
+#define IDC_STATIC_CLEAN_GRAIN             4041
+#define IDC_CLEAN_GRAIN                    4042
+#define IDC_CLEAN_GRAIN_TEXT               4043
 #define IDC_STATIC_SDRTM                1066
 #define IDC_COMBO_SDRTM                 1067
 #define IDC_STATIC_DVTM                 1068

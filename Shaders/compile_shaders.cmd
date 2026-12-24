@@ -173,6 +173,11 @@ SET fxc_cs5=%fxcexe% /nologo /O2 /T cs_5_0
 %fxc_cs5% /Fo "%workdir%\cs_deblock_spp2.cso"  "d3d11\cs_deblock.hlsl" /DMODE=0 /DSHIFTS=8 /DCHANNELS=2
 %fxc_cs5% /Fo "%workdir%\cs_deband1.cso"   "d3d11\cs_deband.hlsl" /DCHANNELS=1
 %fxc_cs5% /Fo "%workdir%\cs_deband2.cso"   "d3d11\cs_deband.hlsl" /DCHANNELS=2
+REM The grain laid where the cleaning took the patches out: how much, and the grain
+%fxc_cs5% /Fo "%workdir%\cs_grain_sums.cso" "d3d11\cs_grain_dose.hlsl" /DPASS=0
+%fxc_cs5% /Fo "%workdir%\cs_grain_dose.cso" "d3d11\cs_grain_dose.hlsl" /DPASS=1
+%fxc_ps5% /Fo "%workdir%\ps_grain.cso"      "d3d11\ps_grain.hlsl" /DQUANTIZATION=255
+%fxc_ps5% /Fo "%workdir%\ps_grain_10.cso"   "d3d11\ps_grain.hlsl" /DQUANTIZATION=1023
 %fxc_cs5% /Fo "%workdir%\cs_grid_measure1.cso"  "d3d11\cs_deblock_grid.hlsl" /DPASS=0 /DCHANNELS=1
 %fxc_cs5% /Fo "%workdir%\cs_grid_measure2.cso"  "d3d11\cs_deblock_grid.hlsl" /DPASS=0 /DCHANNELS=2
 %fxc_cs5% /Fo "%workdir%\cs_grid_decide.cso"  "d3d11\cs_deblock_grid.hlsl" /DPASS=1

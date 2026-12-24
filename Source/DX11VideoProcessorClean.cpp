@@ -199,7 +199,10 @@ void CDX11VideoProcessor::ReleaseClean(const bool bShaders)
 		m_NetDeblock.Release();
 	}
 	m_Logo.Release(bShaders);
+	m_Grain.Nothing();
 	if (bShaders) {
+		m_Grain.Release();
+		m_bGrainStep = false;
 		for (int c = 0; c < 2; c++) {
 			m_pCSDeblock[0][c].Release();
 			m_pCSDeblock[1][c].Release();
@@ -286,6 +289,10 @@ void CDX11VideoProcessor::UpdateCleanStatus()
 	}
 	if (m_bDeband) {
 		what += std::format(L"{}deband {}", what.empty() ? L"" : L", ", m_iDebandLevel);
+	}
+
+	if (m_iCleanGrain && m_bCleanFilters) {
+		what += std::format(L", grain {}", m_iCleanGrain);
 	}
 
 	if (m_bCleanFilters) {
@@ -381,6 +388,7 @@ HRESULT CDX11VideoProcessor::CleanTargets(CleanPlane* set)
 void CDX11VideoProcessor::CleanRun(const REFERENCE_TIME rt, const bool newPicture)
 {
 	m_iCleanResult = 0;
+	m_Grain.Nothing();
 	if (!m_bCleanActive) {
 		return;
 	}
@@ -400,6 +408,7 @@ void CDX11VideoProcessor::CleanRun(const REFERENCE_TIME rt, const bool newPictur
 		m_DlssStageTimes.End(m_pDeviceContext, CGpuStageTimes::Logo);
 	}
 
+	ID3D11ShaderResourceView* const pDecodedLuma = in[0];
 	const bool bDeblock = m_bCleanFilters && m_iDeblock != DEBLOCK_Off;
 	const bool bDeband = m_bCleanFilters && m_bDeband;
 	CComPtr<ID3D11ComputeShader>* const deblock = m_pCSDeblock[m_iDeblock == DEBLOCK_SPP ? 1 : 0];
@@ -495,6 +504,14 @@ void CDX11VideoProcessor::CleanRun(const REFERENCE_TIME rt, const bool newPictur
 		m_DlssStageTimes.End(m_pDeviceContext, CGpuStageTimes::Deband);
 		m_iCleanResult = 2;
 	}
+	if (m_bGrainStep && (bDeblock || bDeband)) {
+		m_DlssStageTimes.Begin(m_pDeviceContext, CGpuStageTimes::Grain);
+		const bool bTurned = m_iRotation == 90 || m_iRotation == 270;
+		const int across = bTurned ? m_videoRect.Height() : m_videoRect.Width();
+		m_Grain.Measure(m_pDeviceContext, pDecodedLuma, SrcPlane(0), m_TexSrcVideo.desc.Width, m_TexSrcVideo.desc.Height,
+			Clean::kGrain[Clean::LevelIndex(m_iCleanGrain)], m_srcRect.Width() > 0 ? (float)across / m_srcRect.Width() : 1.0f);
+		m_DlssStageTimes.End(m_pDeviceContext, CGpuStageTimes::Grain);
+	}
 	m_pDeviceContext->CSSetShader(nullptr, nullptr, 0);
 }
 
@@ -503,6 +520,7 @@ void CDX11VideoProcessor::CleanRun(const REFERENCE_TIME rt, const bool newPictur
 void CDX11VideoProcessor::CleanPass(IMediaSample* pSample)
 {
 	m_iCleanResult = 0;
+	m_Grain.Nothing();
 	if (!m_bCleanActive || m_SampleFormat != D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE) {
 		return;
 	}
@@ -517,6 +535,40 @@ void CDX11VideoProcessor::CleanPass(IMediaSample* pSample)
 	}
 	m_rtCleaned = rtStart;
 	CleanRun(rtStart, true);
+}
+
+// Whether the grain is laid: asked for, on a film something is cleaned on, for a screen and not a file.
+bool CDX11VideoProcessor::GrainWanted() const
+{
+	return m_iCleanGrain > 0 && m_bCleanFilters && !m_bSnapshot
+		&& (m_SwapChainFmt == DXGI_FORMAT_B8G8R8A8_UNORM || m_SwapChainFmt == DXGI_FORMAT_R10G10B10A2_UNORM);
+}
+
+// The last step of the picture where there is a grain: it is laid at the size the picture is shown at,
+// after what enlarges and sharpens it, and the dither goes on in the same pass.
+HRESULT CDX11VideoProcessor::GrainPass(const Tex2D_t& input, ID3D11Texture2D* pRT, const CRect& rRead, const CRect& rect,
+	const CRect& srcRect, const CRect& dstRect, const int rotation)
+{
+	CCleanGrain::Draw draw;
+	draw.src = srcRect;
+	draw.dst = dstRect;
+	draw.rotation = rotation;
+	draw.bFlip = m_bFlip;
+	draw.seed = m_uCleanSeed;
+	draw.bPQ = HdrOutput();
+	draw.b10 = m_SwapChainFmt == DXGI_FORMAT_R10G10B10A2_UNORM;
+	if (m_bFinalPass) {
+		draw.pDither = m_TexDither.pShaderResource;
+		NextDitherOffset(draw.cellX, draw.cellY);
+		draw.cellX *= 32;   // in cells of the matrix
+		draw.cellY *= 32;
+		m_bDitherUsed = true;
+	}
+	ID3D11Buffer* pConstants = nullptr;
+	ID3D11PixelShader* const pShader = m_Grain.Begin(m_pDeviceContext, draw, &pConstants);
+	const HRESULT hr = TextureCopyRect(input, pRT, rRead, rect, pShader ? pShader : m_pPS_Simple.p, pConstants, 0, false);
+	m_Grain.End(m_pDeviceContext);
+	return hr;
 }
 
 // The cleaned planes into the processor's next input, a plane at a time, each through
@@ -644,11 +696,12 @@ bool CDX11VideoProcessor::ConfigureClean(const Settings_t& config)
 {
 	if (config.iDeblock != m_iDeblock || config.iDeblockLevel != m_iDeblockLevel
 			|| config.bDeband != m_bDeband || config.iDebandLevel != m_iDebandLevel
-			|| config.bHideLogo != m_bHideLogo || config.iLogoMargin != m_iLogoMargin) {
+			|| config.iCleanGrain != m_iCleanGrain || config.bHideLogo != m_bHideLogo || config.iLogoMargin != m_iLogoMargin) {
 		m_iDeblock      = config.iDeblock;
 		m_iDeblockLevel = config.iDeblockLevel;
 		m_bDeband       = config.bDeband;
 		m_iDebandLevel  = config.iDebandLevel;
+		m_iCleanGrain   = config.iCleanGrain;
 		m_bHideLogo     = config.bHideLogo;
 		m_iLogoMargin   = config.iLogoMargin;
 		return true;

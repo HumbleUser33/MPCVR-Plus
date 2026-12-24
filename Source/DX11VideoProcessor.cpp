@@ -454,6 +454,7 @@ CDX11VideoProcessor::CDX11VideoProcessor(CMpcVideoRenderer* pFilter, const Setti
 	m_iDeblockLevel        = config.iDeblockLevel;
 	m_bDeband              = config.bDeband;
 	m_iDebandLevel         = config.iDebandLevel;
+	m_iCleanGrain          = config.iCleanGrain;
 	m_bHideLogo            = config.bHideLogo;
 	m_iLogoMargin          = config.iLogoMargin;
 	m_iChromaScaling       = config.iChromaScaling;
@@ -999,6 +1000,9 @@ UINT CDX11VideoProcessor::GetPostScaleSteps()
 		nSteps++;
 	}
 	if (m_pPSHalfOUtoInterlace) {
+		nSteps++;
+	}
+	if (GrainIsAStep()) {
 		nSteps++;
 	}
 	if (DitherIsAStep()) {
@@ -4053,6 +4057,7 @@ void CDX11VideoProcessor::UpdatePostScaleTexures()
 			(m_SwapChainFmt == DXGI_FORMAT_R10G10B10A2_UNORM) ? IDF_PS_11_FINAL_PASS_10 : IDF_PS_11_FINAL_PASS
 		));
 	}
+	m_bGrainStep = GrainWanted() && SUCCEEDED(m_Grain.Create(m_pDevice));
 	// Sharpening takes the dither on when it is the last step before it, which the
 	// count below has to know.
 	UpdateSharpenDitherShader();
@@ -4608,7 +4613,7 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 		// subtitles first on what it reads. rRead is the part of its input a step reads:
 		// the picture where it lies, the first time, and where it was put from then on.
 		const bool bFirstStepDraws = m_pPSCorrection || m_pPSHDR10ToneMapping || HdrCurveStepCounted() || m_pPSSharpen
-			|| !m_pPostScaleShaders.empty() || (m_bFinalPass && !m_pPSHalfOUtoInterlace);
+			|| !m_pPostScaleShaders.empty() || ((m_bFinalPass || m_bGrainStep) && !m_pPSHalfOUtoInterlace);
 		const bool bDlaaStep = DlaaAfterStepCounted();
 		const bool bPlaceInFirstStep = rSrc != dstRect && rSrc.Size() == dstRect.Size() && rotation == 0 && !m_bFlip
 			&& rect == dstRect && bFirstStepDraws && !(m_bDlssNRActive && bAllowDlss && m_bDlssNRAfterUpscale)
@@ -4783,6 +4788,11 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 			}
 			hr = TextureCopyRect(*pInputTexture, pRT, rRead, rect, m_pPSHalfOUtoInterlace, m_pHalfOUtoInterlaceConstantBuffer, 0, false);
 			rRead = rect;
+		}
+
+		if (GrainIsAStep()) {
+			StepSetting();
+			hr = GrainPass(*pInputTexture, pRT, rRead, rect, srcRect, dstRect, m_iRotation);
 		}
 
 		if (DitherIsAStep()) {
@@ -5620,6 +5630,9 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 	// cleaned again, so that a paused one shows the change.
 	if (changeClean || changeDeep) {
 		UpdateClean();
+		if (GrainWanted() != m_bGrainStep) {
+			UpdatePostScaleTexures();
+		}
 		if (changeDeep && bPictureHeld && m_bChromaReplacedVP) {
 			// The processor's input went from AYUV to Y410 or back, and nothing in the one
 			// could be handed to the other: the picture is written there from its planes.

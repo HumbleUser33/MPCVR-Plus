@@ -204,15 +204,18 @@ FONT 8, "MS Shell Dlg", 400, 0, 0x0
 BEGIN
     LTEXT           "Cleaning the decoded video, before anything else, and the picture with DLSS; finishing touches after resizing.",IDC_STATIC_DESC_DETAIL,7,4,446,8
     GROUPBOX        "Artifact removal",IDC_CARD_CLEANING,7,16,222,78
-    LTEXT           "Deblocking",IDC_STATIC_DEBLOCK,14,32,40,8
-    COMBOBOX        IDC_DEBLOCK,56,30,166,90,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "Strength",IDC_STATIC_DEBLOCK_LEVEL,22,48,46,8
-    CONTROL         "",IDC_DEBLOCK_LEVEL,"msctls_trackbar32",WS_TABSTOP | 0x400,70,46,134,14
-    LTEXT           "3",IDC_DEBLOCK_LEVEL_TEXT,208,48,14,8
-    CONTROL         "Debanding",IDC_DEBAND,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,64,54,10
-    CONTROL         "",IDC_DEBAND_LEVEL,"msctls_trackbar32",WS_TABSTOP | 0x400,70,62,134,14
-    LTEXT           "3",IDC_DEBAND_LEVEL_TEXT,208,64,14,8
-    LTEXT           "",IDC_STATIC_CLEAN_NOTE,14,80,208,8
+    LTEXT           "Deblocking",IDC_STATIC_DEBLOCK,14,29,40,8
+    COMBOBOX        IDC_DEBLOCK,56,27,166,90,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Strength",IDC_STATIC_DEBLOCK_LEVEL,22,43,46,8
+    CONTROL         "",IDC_DEBLOCK_LEVEL,"msctls_trackbar32",WS_TABSTOP | 0x400,70,41,134,13
+    LTEXT           "3",IDC_DEBLOCK_LEVEL_TEXT,208,43,14,8
+    CONTROL         "Debanding",IDC_DEBAND,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,56,54,10
+    CONTROL         "",IDC_DEBAND_LEVEL,"msctls_trackbar32",WS_TABSTOP | 0x400,70,55,134,13
+    LTEXT           "3",IDC_DEBAND_LEVEL_TEXT,208,57,14,8
+    LTEXT           "Grain",IDC_STATIC_CLEAN_GRAIN,14,71,54,8
+    CONTROL         "",IDC_CLEAN_GRAIN,"msctls_trackbar32",WS_TABSTOP | 0x400,70,69,134,13
+    LTEXT           "Off",IDC_CLEAN_GRAIN_TEXT,208,71,14,8
+    LTEXT           "",IDC_STATIC_CLEAN_NOTE,14,84,208,8
     GROUPBOX        "Dithering",IDC_STATIC,7,98,222,26
     CONTROL         "Use dithering",IDC_CHECK10,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,110,84,10
     CONTROL         "A new pattern each picture",IDC_DITHER_MOVING,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,102,110,120,10

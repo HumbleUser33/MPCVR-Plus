@@ -79,6 +79,22 @@ static std::vector<ParityCase> ParityCases()
 	for (int k = 1; k <= 3; k++) {
 		c.push_back({ std::format("frame generation {}", k), large, 8, [=](Settings_t& s) { s.iFrameGen = k; } });
 	}
+	// The network, and the grain over it as the last step, after each of the steps that take the dither
+	// on without it: two in a row, none and then level 3, whose difference is the grain and nothing else.
+	const std::tuple<const char*, SIZE, int, std::function<void(Settings_t&)>> grained[] = {
+		{ "shaders 1:1", even, 8, shaders },
+		{ "the processor's planes, enlarged", large, 8, [](Settings_t&) {} },
+		{ "chroma before the processor, ten bits", twice, 10, [](Settings_t& s) { s.bVPReplaceChroma = true; } },
+		{ "Jinc2m", twice, 8, [=](Settings_t& s) { shaders(s); s.bVPScaling = false; s.iUpscaling = UPSCALE_Jinc2; } },
+		{ "FSRCNNX and CAS", twice, 8, [=](Settings_t& s) { shaders(s); s.bVPScaling = false; s.iUpscaling = UPSCALE_FSRCNNX8AR; s.iSharpen = SHARPEN_CAS; } },
+		{ "no dither", even, 8, [=](Settings_t& s) { shaders(s); s.bUseDither = false; } },
+		{ "HDR film to SDR", large, 2084, shaders },
+	};
+	for (const auto& [name, window, source, set] : grained) {
+		for (const int grain : { 0, 3 }) {
+			c.push_back({ std::format("Neural Deblock, {}, grain {}", name, grain), window, source, [=](Settings_t& s) { set(s); s.iDeblock = DEBLOCK_Net; s.iCleanGrain = grain; } });
+		}
+	}
 	return c;
 }
 

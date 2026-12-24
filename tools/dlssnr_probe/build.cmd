@@ -75,6 +75,10 @@ fxc /nologo /O2 /T cs_5_0 /Fo cs_grid_measure2.cso "%SH%\cs_deblock_grid.hlsl" /
 fxc /nologo /O2 /T cs_5_0 /Fo cs_grid_decide.cso "%SH%\cs_deblock_grid.hlsl" /DPASS=1 >NUL || EXIT /B 1
 fxc /nologo /O2 /T cs_5_0 /Fo cs_grid_filter1.cso "%SH%\cs_deblock_grid.hlsl" /DPASS=2 /DCHANNELS=1 >NUL || EXIT /B 1
 fxc /nologo /O2 /T cs_5_0 /Fo cs_grid_filter2.cso "%SH%\cs_deblock_grid.hlsl" /DPASS=2 /DCHANNELS=2 >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_grain_sums.cso "%SH%\cs_grain_dose.hlsl" /DPASS=0 >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_grain_dose.cso "%SH%\cs_grain_dose.hlsl" /DPASS=1 >NUL || EXIT /B 1
+fxc /nologo /O2 /T ps_5_0 /Fo ps_grain.cso "%SH%\ps_grain.hlsl" /DQUANTIZATION=255 >NUL || EXIT /B 1
+fxc /nologo /O2 /T ps_5_0 /Fo ps_grain_10.cso "%SH%\ps_grain.hlsl" /DQUANTIZATION=1023 >NUL || EXIT /B 1
 fxc /nologo /O2 /T cs_5_0 /Fo cs_net_means2.cso "%SH%\cs_deblock_net.hlsl" /DPASS=0 /DPLANES=2 >NUL || EXIT /B 1
 fxc /nologo /O2 /T cs_5_0 /Fo cs_net_means3.cso "%SH%\cs_deblock_net.hlsl" /DPASS=0 /DPLANES=3 >NUL || EXIT /B 1
 fxc /nologo /O2 /T cs_5_0 /Fo cs_net_halve.cso "%SH%\cs_deblock_net.hlsl" /DPASS=1 /DPLANES=2 >NUL || EXIT /B 1
@@ -129,7 +133,7 @@ cl /nologo /EHsc /std:c++20 /O2 /MT /DNOMINMAX /DWINVER=0x0601 /D_WIN32_WINNT=0x
    "%SRC%\DLSS\DlssNR.cpp" "%SRC%\DLSS\DlssOpticalFlow.cpp" "%SRC%\DLSS\DlssStabilizer.cpp" "%SRC%\Motion\MotionStage.cpp" ^
    "%SRC%\DLSS\DlssSR.cpp" "%SRC%\DLSS\DlssCompose.cpp" "%SRC%\Upscale\MpvShader.cpp" ^
    "%SRC%\DX11Helper.cpp" "%SRC%\Utils\Util.cpp" "%SRC%\Logo\LogoAnalysis.cpp" ^
-   "%SRC%\Times.cpp" "%SRC%\DLSS\DlssTiming.cpp" "%SRC%\Cadence\SceneCut.cpp" "%SRC%\Clean\Deblock.cpp" "%SRC%\FrameGen\echo\EchoFlow.cpp" ^
+   "%SRC%\Times.cpp" "%SRC%\DLSS\DlssTiming.cpp" "%SRC%\Cadence\SceneCut.cpp" "%SRC%\Clean\Deblock.cpp" "%SRC%\Clean\Grain.cpp" "%SRC%\FrameGen\echo\EchoFlow.cpp" ^
    "%SRC%\FrameGen\echo\EchoSynth11.cpp" "%SRC%\FrameGen\FrameMaker.cpp" "%SRC%\FrameGen\ScreenRate.cpp" "%SRC%\FrameGen\vfg\VfgGenerator.cpp" ^
    "%SRC%\FrameGen\rife\RifeGenerator.cpp" ^
    "%SRC%\FrameGen\EdgeAegis.cpp" ^
