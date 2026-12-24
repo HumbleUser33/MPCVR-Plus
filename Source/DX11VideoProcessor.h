@@ -739,6 +739,7 @@ private:
 	// ahead (CPresentSchedule::FrameQueue).
 	UINT PresentInterval(const CPresentSchedule::Plan& plan) const;
 	void StallForTest();
+	void HoldFlipForTest(const CPresentSchedule::Plan& plan);
 	void SetFrameLatency(UINT frames);
 	UINT m_frameLatency = 1;
 	UINT m_flipBuffers = 0;                    // the flip model's, of this swap chain

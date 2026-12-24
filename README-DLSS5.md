@@ -4585,7 +4585,9 @@ picture*), `MPCVR_PRESENT_INTERVAL=1` has a picture wait for the one before it, 
 `MPCVR_GPU_STALL=<pictures>,<copies>` holds the GPU up every so many pictures (*A refresh the system
 misses*, there). `MPCVR_SWAPCHAIN_RENEW=0` leaves flips the system holds back as they are, with a note
 each time the swap chain would have been renewed (see *A swap chain that starts skipping
-flips*), for as long as the system's own tools need them to last. `MPCVR_DWM_KEEPALIVE=0`
+flips*), for as long as the system's own tools need them to last, and `MPCVR_FLIP_HOLD=<pictures>`
+holds one back every so many pictures until it has been renewed: 24 or 25 at 23.976Hz is what the
+system does there, without the half hour it takes to come to it. `MPCVR_DWM_KEEPALIVE=0`
 leaves DWM to compose when it likes in a window (see *Why the times went astray*).
 
 With the hiccup hidden on scene changes, a picture's flags say whether it was a slip taken on a cut, a forced

@@ -3901,6 +3901,7 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 		}
 	}
 
+	HoldFlipForTest(plan);
 	uint64_t tickReturn = 0;
 	hr = PresentFor(plan, PresentInterval(plan), m_tickPictureDone != 0, tickReturn);
 

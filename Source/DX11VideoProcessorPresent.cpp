@@ -188,6 +188,24 @@ void CDX11VideoProcessor::StallForTest()
 	}
 }
 
+// Another, MPCVR_FLIP_HOLD=<pictures>: every so many pictures one that is ready is presented once its
+// refresh has gone by, which the next then takes the place of or finds on the screen a refresh late
+// -- what Windows does to a film at 23.976 Hz after half an hour, one picture in 24.56, and what
+// RenewSwapChainIfStuck is there for. No more once the swap chain has been renewed, as there.
+void CDX11VideoProcessor::HoldFlipForTest(const CPresentSchedule::Plan& plan)
+{
+	static const unsigned s_every = [] {
+		wchar_t value[16] = {};
+		return GetEnvironmentVariableW(L"MPCVR_FLIP_HOLD", value, (DWORD)std::size(value)) ? (unsigned)_wtoi(value) : 0u;
+	}();
+	static unsigned s_pictures = 0;
+	if (!s_every || !plan.bValid || plan.bFrame || m_nSwapChainRenewed || ++s_pictures % s_every) {
+		return;
+	}
+	WaitUntilTick(plan.tickRefresh + (long long)(3.0 * GetPreciseTicksPerSecond() / 1000.0));
+	m_PacingTrace.Note(L"test: a flip held back");
+}
+
 // The wait between a picture being drawn and the moment chosen to present it. The GPU
 // finishes the picture meanwhile, and how long it took from the sample arriving tells
 // how early the next ones have to be asked for.
