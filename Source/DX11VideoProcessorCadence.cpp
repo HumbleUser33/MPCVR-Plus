@@ -153,7 +153,7 @@ void CDX11VideoProcessor::CadenceReset()
 	m_bCadenceMeasured = false;
 	m_MotionStage.ResetCutOnly();
 	m_cadenceAhead.store(0, std::memory_order_relaxed);
-	m_fgWarm = m_fgPlanned = m_fgShort = 0;
+	m_fgWarm = m_fgPlanned = m_fgShort = m_fgShortLate = 0;
 	m_fgGpuFree = 0;
 	m_fgRifeFree = 0;
 	m_fgDrawMs = 0;
@@ -287,7 +287,7 @@ void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 		m_MotionStage.ReleaseSlot(kMotionMade);
 		m_MotionStage.ReleaseSlot(kMotionMadeRaw);
 		m_MotionStage.ReleaseSlot(kMotionMadeBack);
-		m_fgWarm = m_fgPlanned = m_fgShort = 0;   // what came short at the size before says nothing of this one
+		m_fgWarm = m_fgPlanned = m_fgShort = m_fgShortLate = 0;   // what came short at the size before says nothing of this one
 		m_cadenceShort = m_cadenceOwnShort = 0;
 	}
 	// Whether it opens a shot: the shared motion stage said so already when it measured this
@@ -314,7 +314,7 @@ void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 		m_FrameMaker.SetGenerator(FgGenerator(), (unsigned)std::clamp(m_iFrameGenVfgQuality, 0, FRAMEGEN_VFG_COUNT - 1),
 			m_iFrameGen != FRAMEGEN_EchoFG && m_iFrameGen != FRAMEGEN_Rife);   // what VFG has no time for, OccFGv2's
 		m_bMadeGeneratorSet = true;
-		m_fgWarm = m_fgPlanned = m_fgShort = 0;
+		m_fgWarm = m_fgPlanned = m_fgShort = m_fgShortLate = 0;
 	}
 	// What EchoFG's pictures stand on, and how Optical Flow runs when the frame maker measures
 	// the pair itself: as the stage would, the film's picture's fraction brought to the pair.
@@ -636,10 +636,23 @@ void CDX11VideoProcessor::FgJudge()
 				kFgSettleMs / 1000.0));
 		}
 		m_bFgJudgeHeld = true;
-		m_fgWarm = m_fgPlanned = m_fgShort = 0;
+		m_fgWarm = m_fgPlanned = m_fgShort = m_fgShortLate = 0;
 	} else {
 		m_bFgJudgeHeld = false;
 	}
+	// A frame whose refresh had gone by before it could be asked for is short of time as well: a GPU
+	// kept so busy that each picture is drawn after the refreshes it had loses them all there, none is
+	// planned, and the generator that keeps it busy was never left (VFG, then OccFGv2, in MPC-HC with
+	// the GPU loaded on purpose, MPCVR_GPU_STALL: none made for the half minute the film went on).
+	const unsigned late = m_PresentSchedule.FramesLate();
+	if (late > m_fgLateJudged && !m_bFgJudgeHeld && !m_FrameMaker.VfgLoading() && !m_FrameMaker.RifeLoading()) {
+		const unsigned n = late - m_fgLateJudged, warm = std::min(n, kFgWarm - m_fgWarm);
+		m_fgWarm += warm;
+		m_fgPlanned += n - warm;
+		m_fgShort += n - warm;
+		m_fgShortLate += n - warm;
+	}
+	m_fgLateJudged = late;
 	// RIFE is left for EchoFG where, of 240 pictures to make, it makes fewer than one in eight in
 	// time, or more than one in 24 has no time even for EchoFG or is left out: its queue takes the
 	// GPU from the renderer's own work, which it does not see in its own time. A picture it was
@@ -667,7 +680,7 @@ void CDX11VideoProcessor::FgJudge()
 				m_FrameMaker.GiveUpRife(std::format(L"too slow here: {} of {} in time, {} frames short, {:.1f} ms a picture", inTime, n, shortNow, ms));
 				m_fgRifeFree = 0;
 				m_fgHeldRife = -1;
-				m_fgWarm = m_fgPlanned = m_fgShort = 0;   // RIFE's, and no fault of EchoFG's
+				m_fgWarm = m_fgPlanned = m_fgShort = m_fgShortLate = 0;   // RIFE's, and no fault of EchoFG's
 				if (m_PacingTrace.Enabled()) {
 					m_PacingTrace.Note(L"frame generation: RIFE left for EchoFG, " + m_FrameMaker.RifeStatus());
 				}
@@ -680,12 +693,13 @@ void CDX11VideoProcessor::FgJudge()
 		// needs, and says little of what it would do faster.
 		if (m_fgPlanned >= 240) {
 			if (m_fgShort * 8 > m_fgPlanned && !m_FrameMaker.MakesRife()) {
-				if (!OccDown(std::format(L"frame generation: {} of {} pictures with no time", m_fgShort, m_fgPlanned))) {
+				if (!OccDown(std::format(L"frame generation: {} of {} pictures with no time", m_fgShort, m_fgPlanned))
+						&& (m_fgShort - m_fgShortLate) * 8 > m_fgPlanned) {
 					m_FrameMaker.TimeEchoAgain();   // one time out of the ordinary would keep it from ever making another
 				}
 				m_fgWarm = 0;
 			}
-			m_fgPlanned = m_fgShort = 0;
+			m_fgPlanned = m_fgShort = m_fgShortLate = 0;
 		}
 		return;
 	}
@@ -708,9 +722,9 @@ void CDX11VideoProcessor::FgJudge()
 						? std::format(L"VFG {}", CFrameMaker::ModeName(m_FrameMaker.VfgMode())) : std::wstring(m_FrameMaker.OwnName())));
 			}
 		}
-		m_fgPlanned = m_fgShort = 0;
+		m_fgPlanned = m_fgShort = m_fgShortLate = 0;
 	} else if (m_fgPlanned >= 240) {
-		m_fgPlanned = m_fgShort = 0;
+		m_fgPlanned = m_fgShort = m_fgShortLate = 0;
 	}
 }
 

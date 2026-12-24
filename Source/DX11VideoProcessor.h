@@ -753,6 +753,8 @@ private:
 	// and, of the last pictures planned, how many had no time.
 	void FgJudge();
 	unsigned m_fgPlanned = 0, m_fgShort = 0;
+	unsigned m_fgShortLate = 0;                // of those, the frames whose refresh had gone before they were asked for
+	unsigned m_fgLateJudged = 0;               // the schedule's count of them as FgJudge last read it
 	static constexpr unsigned kFgWarm = 60;    // made pictures planned before any is counted
 	unsigned m_fgWarm = 0;
 	// Nothing judged for this long after the screen's mode changed, or its refresh was seen to.

@@ -3485,7 +3485,12 @@ no time left to be made before its refresh shows the drawn picture nearer it too
 **A generator that cannot keep up** is left for the next one down, VFG's model below the one asked
 for, to the low one, then OccFGv2, then EchoFG: when an interval's pictures take longer than
 nine tenths of it -- the high model above, known as soon as it is loaded -- or when one picture in
-eight had no time over some five seconds at 60Hz. The statistics name the model that was too slow.
+eight had no time over some five seconds at 60Hz. One whose refresh had gone by before it could be
+asked for counts too (since 3.6): a GPU kept busy enough loses them all there, none was ever made short,
+and nothing was left for a cheaper one. In MPC-HC at 4K, the GPU given 115 copies of a 4K picture with
+each of the film's (`MPCVR_GPU_STALL=1,115`), VFG's medium model gives way to the low one, to OccFGv2 and
+to EchoFG in 22 seconds. EchoFG has no time either there, and the film then loses one picture in five that
+it does not lose with the frame generation off. The statistics name the model that was too slow.
 OccFGv2 is left for EchoFG by the count alone: where one picture in eight has no time, until the
 picture's size or the setting changes. One in twenty was enough for VFG until then, and the first
 picture of an interval had too little of it at 60Hz (below): VFG's medium model with its motion on
