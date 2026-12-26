@@ -819,7 +819,7 @@ bool CRifeGenerator::CreateSession(const std::wstring& modelPath, const std::wst
 		return false;
 	}
 	m_modelName = std::format(L"RIFE 4.26, {}, {}x{}{}, {}", m_bInHalf ? L"half floats" : L"floats", m_Wp, m_Hp,
-		m_Wn != m_w || m_Hn != m_h ? L" (half the size)" : L"", m_bTrt ? L"TensorRT" : L"DirectML");
+		m_Wn == m_w && m_Hn == m_h ? L"" : m_w > 3 * m_Wn ? L" (a quarter of the size)" : L" (half the size)", m_bTrt ? L"TensorRT" : L"DirectML");
 	m_packedBefore = m_packedAfter = -1;
 	m_packedUp = 0;
 	m_bGridPacked = false;
