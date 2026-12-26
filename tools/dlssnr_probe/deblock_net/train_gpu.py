@@ -26,6 +26,11 @@ What came of it (December 2026): the filter still ships the network of two floor
     the patches of the manual's car scene: 0.95 for 0.94; at level 5, 0.92 for 0.85
 Nothing there is seen, a tenth more work is not free, and the strongest level is weaker. The errors wider than 33 pixels
 hardly moved, for all the third floor sees: a codec's error that wide looks like the picture.
+A crease (December 2026). Of a fold two codes deep in a car's bumper the network keeps half: it cannot tell it from the step
+between two patches. Taught to fear its loss (--keep for the luma, --keepc for Cb and Cr; 10 000 iterations from the one that
+ships) it kept 70 % of it, for 0.94 at the patches gone to 1.06 and 0.1 dB of what it gains on films: it only did less. What
+tells the two apart is that a crease runs on, further than the network sees, and cs_deblock_net.hlsl looks for that after it
+(LINES, BENDS): 84 % for 0.97, and nothing lost on the films. The last column of the scores is what is left of such relief.
 Judge at the slider's levels (--level): eval's own, which fits each picture, hid that the second go did harm to HDR.
 """
 import argparse
@@ -269,6 +274,19 @@ def char(v, e):
     return (v * v + e * e).sqrt() - e
 
 
+KEPT = (3, 9), (5, 17)                           # a fold or a crease, two to a dozen pixels wide
+
+
+def short(d, t, o, n, wide):
+    """What is missing, in codes, of the relief the truth has and the decoded picture still shows: a dip or a ridge between
+    n and wide pixels, as deep as the shallower of the two. The other terms fear a detail lost no more than a block left,
+    and where it cannot tell one from the other a network then answers half of each: a crease two codes deep came out one."""
+    of = lambda v: box(v, n) - box(v, wide)
+    bt, bd = of(t), of(d)
+    want = torch.minimum(bt.abs(), bd.abs()) * (bt * bd > 0)
+    return char(F.relu(want - of(o) * bt.sign()), 0.1)
+
+
 def losses(x, t, r, a):
     """x, t: the cells decoded and true; r: the network's answer. In codes, each weighed by how flat the truth is
     there: train.cpp's three, and the smoothed error again at the size of a codec's largest patch and of a band."""
@@ -303,6 +321,13 @@ def losses(x, t, r, a):
     hp, ht = yo - box(yo, 3), yt - box(yt, 3)
     sa, sb = (F.avg_pool2d(inner(hp) ** 2, 8) + 0.04).sqrt(), (F.avg_pool2d(inner(ht) ** 2, 8) + 0.04).sqrt()
     out["texture"] = a.tex * per(char(sa - sb, 0.1) / (0.5 + sb))
+    if a.keep or a.keepc:
+        k = 0
+        for n, wide in KEPT:
+            k = k + per(inner(m * short(plane(x[:, :4]) * 64, yt, yo, n, wide)))
+        xc, tc = x[:, 4:6] * 64, t[:, 4:6] * 64
+        out["kept"] = a.keep * k
+        out["keptc"] = a.keepc * per((mc * short(xc, tc, xc + K_OUT * r[:, 4:6], 3, 9))[:, :, M:-M, M:-M])
     return out
 
 
@@ -329,6 +354,18 @@ def rate(y, t):
     return torch.stack(r), int(f.sum()) > 2000
 
 
+def relief(y, t, n, wide):
+    """How much of the truth's faint relief a plane has, 1 for all of it: where the truth bends by 0.4 to 3 codes and is
+    not busy. The two sums, for the pictures to be added before the one is divided by the other."""
+    B = 24
+    of = lambda v: (box(v, n) - box(v, wide))[:, :, B:-B, B:-B]
+    s = box(t, 5)
+    calm = (box(0.5 * (F.pad(steps(s, 1)[0].abs(), (0, 1)) + F.pad(steps(s, 1)[1].abs(), (0, 0, 0, 1))), 17) < 1)[:, :, B:-B, B:-B]
+    a, b = of(t), of(y)
+    f = calm & (a.abs() > 0.4) & (a.abs() < 3)
+    return torch.stack([(a * b * f).sum(), (a * a * f).sum()])
+
+
 def apply(net, d, w, h, level, gate):
     """d: planar 4:2:0 in ten bits, on the card, [1, 3 h/2 , w]. The planes made, in codes."""
     x = cells(d, h, w, 0, 0, h // 2, w // 2, torch.tensor([gate], device=d.device))
@@ -352,21 +389,23 @@ def judged(net, folders, level=None, brief=False, every=1):
                 y, c = apply(net, D, w, h, level_of(rmse) if level is None else level, grid_gate(np.array(d[:w * h]).reshape(h, w)))
                 ct, cd = (v[:, h:].reshape(1, 2, h // 2, w // 2).float() / 4 for v in (T, D))
                 (a, flat), (b, _) = rate(yd, yt), rate(y, yt)
+                kept = torch.cat([relief(yd, yt, 5, 17), relief(y, yt, 5, 17)] + [relief(v.view(2, 1, h // 2, w // 2), ct.view(2, 1, h // 2, w // 2), 3, 9) for v in (cd, c)])
                 pc = [10 * torch.log10(65025 / ((v - ct) ** 2).mean().clamp(min=1e-6)) for v in (cd, c)]
                 group = "HDR" if name.startswith("q_") else os.path.basename(folder)
                 for key in ([group] if brief else [group + " " + name, group]) + ["all"]:
-                    s = sums.setdefault(key, [torch.zeros(16, device="cuda"), 0, 0])
+                    s = sums.setdefault(key, [torch.zeros(16, device="cuda"), 0, 0, torch.zeros(8, device="cuda")])
+                    s[3] += kept
                     s[0][:2] += torch.stack([a[0], b[0]])
                     s[0][2:4] += torch.stack(pc)
                     s[1] += 1
                     if flat:
                         s[0][4:16] += torch.cat([a[1:], b[1:]])
                         s[2] += 1
-    print("%-22s %13s %13s | flat places: the error over 5, 17, 49 px, its steps, fine texture | texture elsewhere" % ("", "luma", "chroma"))
-    for key, (s, n, f) in sums.items():
+    print("%-22s %13s %13s | flat places: the error over 5, 17, 49 px, its steps, fine texture | texture elsewhere | faint relief, luma, chroma" % ("", "luma", "chroma"))
+    for key, (s, n, f, q) in sums.items():
         v, g = (s / n).tolist(), (s / max(f, 1)).tolist()
         print("%-22s %6.2f %+5.2f  %6.2f %+5.2f | " % (key, v[0], v[1] - v[0], v[2], v[3] - v[2])
-              + "  ".join("%.3f>%.3f" % (g[4 + k], g[10 + k]) for k in range(5)) + " | %.2f>%.2f" % (g[9], g[15]), flush=True)
+              + "  ".join("%.3f>%.3f" % (g[4 + k], g[10 + k]) for k in range(5)) + " | %.2f>%.2f | " % (g[9], g[15]) + "  ".join("%.3f>%.3f" % (q[k] / q[k + 1].clamp(min=1), q[k + 2] / q[k + 3].clamp(min=1)) for k in (0, 4)), flush=True)
 
 
 # ----------------------------------------------------------------------- the training --
@@ -592,7 +631,7 @@ def main():
     p.add_argument("--low-dil", default="124")
     p.add_argument("--judge", action="append", default=[])
     p.add_argument("--judge-every", type=int, default=5)
-    for name, value in (("lr", 2e-3), ("tex", 0.15), ("grad", 0.3), ("low", 3.0), ("wide", 1.5), ("chroma", 0.5), ("clean", 1.5), ("clip", 5.0), ("any", 0.3)):
+    for name, value in (("lr", 2e-3), ("tex", 0.15), ("grad", 0.3), ("low", 3.0), ("wide", 1.5), ("chroma", 0.5), ("clean", 1.5), ("clip", 5.0), ("any", 0.3), ("keep", 0.0), ("keepc", 0.0)):
         p.add_argument("--" + name, type=float, default=value)
     for name, value in (("patch", 128), ("batch", 16), ("pool", 2000), ("turn", 3), ("say", 1000), ("margin", 16), ("seed", 1)):
         p.add_argument("--" + name, type=int, default=value)

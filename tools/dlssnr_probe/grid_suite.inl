@@ -134,6 +134,8 @@ public:
 		return worst;
 	}
 
+	void SetLines(bool bLines) { m_net.SetLines(bLines); }
+
 	double Cost(int method, int W, int H)
 	{
 		if (!Prepare(W, H)) {
@@ -544,6 +546,58 @@ static int RunPairs(CCleanGpu& gpu, CGridGpu& grid, const std::wstring& path)
 // ------------------------------------------------------------------- the suite --
 
 // The rows --tclean prints of the two, and its checks. pics and score are the suite's.
+// What the network keeps of a crease it cannot tell from its patches: a valley two codes deep in the luma and
+// four in Cr, a bumper's, across patches a code apart, at an angle; and the patches it leaves, away from it.
+// The network by itself, then as it runs, with the lines given back.
+static void CreaseKept(CGridGpu& grid, double angle, double depth[2], double patches[2])
+{
+	const int W = 960, H = 544;
+	const double nx = -std::sin(angle), ny = std::cos(angle);
+	Planes in;
+	in.W = W;
+	in.H = H;
+	auto across = [&](double x, double y) { return (x - W / 2) * nx + (y - H / 2) * ny; };
+	auto patch = [](int x, int y, unsigned salt) { return (double)(((unsigned)(x * 73856093) ^ (unsigned)(y * 19349663) ^ salt) * 2654435761u >> 30) / 3.0 - 0.5; };
+	for (int y = 0; y < H; y++) {
+		for (int x = 0; x < W; x++) {
+			const double d = across(x + 0.5, y + 0.5);
+			in.y.push_back((float)(std::round((25.0 + 2.0 * patch(x / 32, y / 32, 7u) - 2.0 * std::exp(-d * d / 18.0)) * 4.0) / 1020.0));
+		}
+	}
+	for (int y = 0; y < H / 2; y++) {
+		for (int x = 0; x < W / 2; x++) {
+			const double d = across(2 * x + 1, 2 * y + 1);
+			in.cb.push_back((float)((120.0 + patch(x / 16, y / 16, 5u)) / 255.0));
+			in.cr.push_back((float)(std::round((160.0 + 2.0 * patch(x / 16, y / 16, 3u) - 4.0 * std::exp(-d * d / 18.0)) * 4.0) / 1020.0));
+		}
+	}
+	for (int k = 0; k < 2; k++) {
+		Planes o;
+		grid.SetLines(k != 0);
+		if (!grid.Run(Clean::DeblockNet, 3, in, o)) {
+			depth[k] = patches[k] = 0;
+			continue;
+		}
+		double sum[3] = {}, step = 0;
+		int n[3] = {}, steps = 0;
+		for (int y = 40; y < H / 2 - 40; y++) {
+			for (int x = 60; x < W / 2 - 60; x++) {
+				const double d = std::abs(across(2 * x + 1, 2 * y + 1)), v = o.cr[(size_t)y * W / 2 + x] * 255.0;
+				const int where = d < 1.5 ? 0 : d > 9.0 && d < 13.0 ? 1 : 2;
+				sum[where] += v;
+				n[where]++;
+				if (d > 60.0 && x % 16 == 0) {
+					step += std::abs(o.y[(size_t)(2 * y) * W + 2 * x] - o.y[(size_t)(2 * y) * W + 2 * x - 2]) * 255.0;
+					steps++;
+				}
+			}
+		}
+		depth[k] = sum[1] / std::max(n[1], 1) - sum[0] / std::max(n[0], 1);
+		patches[k] = step / std::max(steps, 1);
+	}
+	grid.SetLines(true);
+}
+
 template <typename CaseIndex>
 static int RunGrid(CGridGpu& grid, const std::vector<Picture>& pics, CaseIndex caseIndex)
 {
@@ -627,11 +681,31 @@ static int RunGrid(CGridGpu& grid, const std::vector<Picture>& pics, CaseIndex c
 		Check(worst >= 0 && worst <= 2 && change > 256, "the network gives three planes what it gives two");
 	}
 
+	{
+		Out("\nA crease four codes deep in Cr among patches a code apart, at level 3: its depth, and the patches' steps\n\n");
+		Out("  %-22s %10s %10s %14s %10s\n", "", "network", "as it runs", "network", "as it runs");
+		double least = 1e9, more = 0;
+		for (const int degrees : { 0, 5, 30, 80, 130 }) {
+			double depth[2], patches[2];
+			CreaseKept(grid, degrees * 3.14159265358979 / 180.0, depth, patches);
+			Out("  at %3d degrees         %10.2f %10.2f %14.3f %10.3f\n", degrees, depth[0], depth[1], patches[0], patches[1]);
+			least = std::min(least, depth[1] - depth[0]);
+			more = std::max(more, patches[1] - patches[0]);
+		}
+		Check(least > 0.3 && more < 0.02, "a crease comes back, the patches' edges do not");
+	}
+
 	Out("\nThe cost of the two, one picture's planes in 4:2:0, on this GPU:\n\n");
 	Out("  %-22s %10s %10s\n", "", "1080p", "2160p");
 	for (const int method : { (int)Clean::DeblockGrid, (int)Clean::DeblockNet }) {
 		const double h = grid.Cost(method, 1920, 1080), u = grid.Cost(method, 3840, 2160);
 		Out("  %-22s %7.3f ms %7.3f ms\n", method == Clean::DeblockGrid ? "deblocking, grid" : "deblocking, network", h, u);
+		if (method == Clean::DeblockNet) {
+			grid.SetLines(false);
+			const double less = grid.Cost(method, 1920, 1080), lessU = grid.Cost(method, 3840, 2160);
+			Out("  %-22s %7.3f ms %7.3f ms\n", "  the lines, of that", h - less, u - lessU);
+			grid.SetLines(true);
+		}
 	}
 	return rc;
 }
@@ -682,7 +756,10 @@ static int RunNetFilm(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wchar_t
 	}
 	fclose(f);
 	fclose(o);
-	printf("%d pictures of %dx%d at level %d; %.2f ms each with the measure of the grid\n", n, W, H, level, gpu.Cost(Clean::DeblockNet, W, H));
+	const double all = gpu.Cost(Clean::DeblockNet, W, H);
+	gpu.SetLines(false);
+	printf("%d pictures of %dx%d at level %d; %.2f ms each with the measure of the grid, %.2f without the lines given back\n", n, W, H, level, all,
+		gpu.Cost(Clean::DeblockNet, W, H));
 	return 0;
 }
 

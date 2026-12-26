@@ -20,7 +20,11 @@
 //   RISE    MIDDLE with the third floor enlarged and added to what it reads.
 //   UP      back to the upper floor's count of features.
 //   JOIN    the lower floor enlarged and added to the first layer's, and a convolution.
-//   LAST    the last one, and the planes written: what was read plus the change.
+//   LAST    the last one: the change it asks for, and for the lines below, each cell as it was read and as
+//           it would leave.
+//   LINES, BENDS  the folds and the creases the network took for a step between two patches, found
+//           again by what no patch has: they run on. Below.
+//   STORE   the planes written: what was read plus the change, and the lines given back.
 //
 // A block one code off is nothing beside the picture's own range, so the network is shown differences,
 // in codes and squeezed past 8 of them: each pixel from its cell's mean, that mean and the colours from
@@ -30,6 +34,18 @@
 // The weights are constants, a layer a buffer: float4 rows of the four outputs of a group, by tap, by
 // input. The biases come with each picture's constants: they are what the level moves, from a film
 // hardly damaged to a ruined one, as the network was taught.
+//
+// The lines given back. A fold in a car's bumper is a shadow two codes deep and six pixels high: beside a
+// codec's patches the network cannot tell it from their edges, sees no further than 40 pixels to find out,
+// and answers half of it. But a patch ends after 16 to 64 pixels, and its edge is a step, higher on one side
+// only; a crease is lower than what lies on both its sides, and is so all along. So for eight directions, the
+// mean of the picture over twelve cells each way (LINES), and how much lower, or higher, it is there than on
+// both sides (BENDS), of the two halves the lesser: that is the line as it was read. What the network left of
+// it is measured the same way, and the difference is given back, where it is over 0.3 code. On the manual's
+// car scene the crease goes from 57 % of itself to 84, RTX Video Super Resolution leaving 90, and the patches
+// from 0.94 to 0.97 where the film has 1.56. The lines are looked for on one cell in two each way, which a
+// line does not notice and which is a quarter of the work; above 2560 x 1440 pixels, where they are twice as
+// wide, on cells halved first (HALVE).
 //
 // PLANES 2: Cb and Cr interleaved; 3: a plane each.
 
@@ -43,6 +59,9 @@
 #define PASS_LAST 7
 #define PASS_DEEP 8
 #define PASS_RISE 9
+#define PASS_STORE 10
+#define PASS_LINES 11
+#define PASS_BENDS 12
 
 #ifndef PASS
 #define PASS PASS_MIDDLE
@@ -97,11 +116,11 @@ cbuffer NetConstants : register(b1)
 	int2  means4;       // the means' sizes; HALVE's, what it reads and what it writes
 	int2  means8;
 	int   dilation;
-	uint  addFirst;     // MIDDLE: the floor's first features are added
+	uint  addFirst;     // MIDDLE: the floor's first features are added; BENDS: the first direction
 	float quantStep;
-	uint  pad;
+	float coarse;       // the lines' floor: how many cells one of its own is, each way, 2 or 4
 	int2  third;        // the third floor's, which is the means of 4 x 4 cells'
-	int2  pad2;
+	int2  bent;         // the lines' floor
 	float4 biases[8];
 };
 
@@ -110,7 +129,7 @@ static const float kOut = 2.0 / 255.0;        // a unit of the network's answer,
 SamplerState nearest : register(s0);
 SamplerState linear_ : register(s1);
 
-#if PASS == PASS_MEANS || PASS == PASS_FIRST || PASS == PASS_LAST
+#if PASS == PASS_MEANS || PASS == PASS_FIRST || PASS == PASS_LAST || PASS == PASS_STORE
 Texture2D<float> texY : register(t1);
 #if PLANES == 2
 Texture2D<float2> texUV : register(t2);
@@ -170,6 +189,131 @@ void main(uint3 id : SV_DispatchThreadID)
 	}
 	const int2 a = 2 * int2(id.xy), b = min(a + 1, means4 - 1);
 	dst[id.xy] = 0.25 * (src.Load(int3(a, 0)) + src.Load(int3(b.x, a.y, 0)) + src.Load(int3(a.x, b.y, 0)) + src.Load(int3(b, 0)));
+}
+
+#elif PASS == PASS_LINES
+
+// The mean of a line's two halves through each cell, of what was read and of what would leave: luma, Cb and Cr
+// of each, twelve values in three textures. biases[0].xy: the direction.
+Texture2D<float4> texRead : register(t0);
+Texture2D<float4> texMade : register(t1);
+RWTexture2D<unorm float4> dstA : register(u0);
+RWTexture2D<unorm float4> dstB : register(u1);
+RWTexture2D<unorm float4> dstC : register(u2);
+
+[numthreads(8, 8, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+	if (any(int2(id.xy) >= bent)) {
+		return;
+	}
+	const float2 texel = 1.0 / float2(cells), at = (float2(id.xy) + 0.5) * coarse * texel, way = biases[0].xy * 0.5 * coarse * texel;
+	float3 read[2] = { float3(0, 0, 0), float3(0, 0, 0) }, made[2] = { float3(0, 0, 0), float3(0, 0, 0) };
+	[unroll] for (int h = 0; h < 2; h++) {
+		[unroll] for (int s = 1; s < 12; s += 2) {
+			const float2 p = at + way * (h ? -s : s);
+			read[h] += texRead.SampleLevel(linear_, p, 0).xyz;
+			made[h] += texMade.SampleLevel(linear_, p, 0).xyz;
+		}
+	}
+	dstA[id.xy] = float4(read[0], read[1].x) / 6.0;
+	dstB[id.xy] = float4(read[1].yz, made[0].xy) / 6.0;
+	dstC[id.xy] = float4(made[0].z, made[1]) / 6.0;
+}
+
+#elif PASS == PASS_BENDS
+
+// How far a line is under what lies five cells off on both its sides, or over it, kept from one direction to
+// the next where it is the deepest; and beside it what is to be given back, in codes.
+Texture2D<float4> texA : register(t0);
+Texture2D<float4> texB : register(t1);
+Texture2D<float4> texC : register(t2);
+Texture2DArray<float4> texKept : register(t3);
+RWTexture2DArray<float4> dst : register(u0);
+
+static const float GIVEN = 1.25;        // a line's depth is read a fifth short, on a point in four
+
+struct Halves { float3 read[2], made[2]; };
+
+Halves At(float2 p)
+{
+	const float4 a = texA.SampleLevel(linear_, p, 0), b = texB.SampleLevel(linear_, p, 0), c = texC.SampleLevel(linear_, p, 0);
+	Halves v;
+	v.read[0] = a.xyz * 255.0;
+	v.read[1] = float3(a.w, b.xy) * 255.0;
+	v.made[0] = float3(b.zw, c.x) * 255.0;
+	v.made[1] = c.yzw * 255.0;
+	return v;
+}
+
+[numthreads(8, 8, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+	if (any(int2(id.xy) >= bent)) {
+		return;
+	}
+	const float2 texel = 1.0 / float2(bent), at = (float2(id.xy) + 0.5) * texel, across = float2(-biases[0].y, biases[0].x) * 2.5 * texel;
+	const Halves own = At(at), up = At(at + across), down = At(at - across);
+	float3 deepest = 0, back = 0;
+	if (!addFirst) {
+		deepest = texKept.Load(int4(id.xy, 0, 0)).xyz;
+		back = texKept.Load(int4(id.xy, 1, 0)).xyz;
+	}
+	[unroll] for (int k = 0; k < 2; k++) {
+		const float s = k ? -1.0 : 1.0;             // a valley, a ridge
+		float3 read = 1e3, made = 1e3;
+		[unroll] for (int h = 0; h < 2; h++) {
+			read = min(read, min(s * up.read[h], s * down.read[h]) - s * own.read[h]);
+			made = min(made, min(s * up.made[h], s * down.made[h]) - s * own.made[h]);
+		}
+		const float3 lost = clamp(read - max(made, 0.0), 0.0, 3.0);
+		const float3 now = -s * GIVEN * lost * saturate((lost - 0.3) / 0.3);
+		back = read > deepest ? now : back;
+		deepest = max(deepest, read);
+	}
+	dst[uint3(id.xy, 0)] = float4(deepest, 0);
+	dst[uint3(id.xy, 1)] = float4(back, 0);
+}
+
+#elif PASS == PASS_STORE
+
+Texture2DArray<float4> change : register(t0);   // LAST's
+Texture2DArray<float4> lines : register(t4);    // BENDS', or nothing
+RWTexture2D<float> dstY : register(u0);
+#if PLANES == 2
+RWTexture2D<float2> dstUV : register(u1);
+#else
+RWTexture2D<float> dstU : register(u1);
+RWTexture2D<float> dstV : register(u2);
+#endif
+#define VEC float
+#include "clean_store.hlsli"
+
+float3 Back(float2 cell)
+{
+	return bent.x ? lines.SampleLevel(linear_, float3(cell / coarse / float2(bent), 1), 0).xyz / 255.0 : 0.0;
+}
+
+[numthreads(8, 8, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+	const int2 cell = int2(id.xy);
+	if (any(cell >= cells)) {
+		return;
+	}
+	const float4 y = Luma(cell) + kOut * change.Load(int4(cell, 0, 0));
+	const float2 c = Chroma(cell) + kOut * change.Load(int4(cell, 1, 0)).xy + Back(float2(cell) + 0.5).yz;
+	const uint2 p = id.xy * 2;
+	[unroll] for (uint k = 0; k < 4; k++) {
+		const uint2 at = uint2(k & 1, k >> 1);
+		dstY[p + at] = Store(y[k] + Back(float2(cell) + 0.25 + 0.5 * float2(at)).x, p + at);
+	}
+#if PLANES == 2
+	dstUV[id.xy] = float2(Store(c.x, id.xy), Store(c.y, id.xy));
+#else
+	dstU[id.xy] = Store(c.x, id.xy);
+	dstV[id.xy] = Store(c.y, id.xy);
+#endif
 }
 
 #else
@@ -276,15 +420,9 @@ void Cell(int2 c, out float4 x[IN_GROUPS])
 #else
 
 Texture2DArray<float4> src : register(t0);
-RWTexture2D<float> dstY : register(u0);
-#if PLANES == 2
-RWTexture2D<float2> dstUV : register(u1);
-#else
-RWTexture2D<float> dstU : register(u1);
-RWTexture2D<float> dstV : register(u2);
-#endif
-#define VEC float
-#include "clean_store.hlsli"
+RWTexture2DArray<float4> dst : register(u0);
+RWTexture2D<unorm float4> dstRead : register(u1);       // the cells as they came, and as they would leave
+RWTexture2D<unorm float4> dstMade : register(u2);
 #define GROUP 8
 #define APRON 1
 #define HAS_CACHE
@@ -388,19 +526,11 @@ void main(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint3 local 
 	}
 
 #if PASS == PASS_LAST
-	const float4 y = Luma(cell) + kOut * sum[0];
-	const float2 c = Chroma(cell) + kOut * sum[1].xy;
-	const uint2 p = id.xy * 2;
-	dstY[p] = Store(y.x, p);
-	dstY[p + uint2(1, 0)] = Store(y.y, p + uint2(1, 0));
-	dstY[p + uint2(0, 1)] = Store(y.z, p + uint2(0, 1));
-	dstY[p + uint2(1, 1)] = Store(y.w, p + uint2(1, 1));
-#if PLANES == 2
-	dstUV[id.xy] = float2(Store(c.x, id.xy), Store(c.y, id.xy));
-#else
-	dstU[id.xy] = Store(c.x, id.xy);
-	dstV[id.xy] = Store(c.y, id.xy);
-#endif
+	const float3 read = float3(dot(Luma(cell), 0.25), Chroma(cell));
+	dst[uint3(id.xy, 0)] = sum[0];
+	dst[uint3(id.xy, 1)] = sum[1];
+	dstRead[id.xy] = float4(read, 0);
+	dstMade[id.xy] = float4(saturate(read + kOut * float3(dot(sum[0], 0.25), sum[1].xy)), 0);
 #else
 	[unroll] for (o = 0; o < OUT_GROUPS; o++) {
 #if PASS == PASS_MIDDLE

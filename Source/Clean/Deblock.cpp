@@ -22,6 +22,7 @@
 #include "stdafx.h"
 #include <DirectXPackedVector.h>
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include "Helper.h"
 #include "resource.h"
@@ -37,6 +38,8 @@ constexpr int  kUpper = 24;             // cs_deblock_net.hlsl: UPPER, in fours
 constexpr int  kLower = 32;             // LOWER
 constexpr int  kShown = 16;             // SHOWN
 constexpr int  kAnswers = 8;            // what its last layer gives, six of them used
+constexpr int  kWays = 8;               // the directions a line is looked for in
+constexpr UINT64 kFineLines = 1280 * 720;   // cells past which they are halved for it
 
 HRESULT LoadShader(ID3D11Device* pDevice, const UINT id, ID3D11ComputeShader** ppShader)
 {
@@ -83,8 +86,8 @@ struct NetConstants {
 	int dilation;
 	UINT addFirst;
 	float quantStep;
-	UINT pad;
-	int third[2], pad2[2];
+	float coarse;
+	int third[2], bent[2];
 	float biases[32];
 };
 static_assert(sizeof(NetConstants) == 192, "the shader's cbuffer is 192 bytes");
@@ -350,6 +353,8 @@ HRESULT CNetDeblock::Create(ID3D11Device* pDevice, const void* pNet, size_t size
 		{ First, 0, IDF_CS_11_NET_FIRST2 }, { First, 1, IDF_CS_11_NET_FIRST3 }, { Down, 0, IDF_CS_11_NET_DOWN },
 		{ Middle, 0, IDF_CS_11_NET_MIDDLE }, { Up, 0, IDF_CS_11_NET_UP }, { Join, 0, IDF_CS_11_NET_JOIN },
 		{ Last, 0, IDF_CS_11_NET_LAST2 }, { Last, 1, IDF_CS_11_NET_LAST3 },
+		{ Lines, 0, IDF_CS_11_NET_LINES }, { Bends, 0, IDF_CS_11_NET_BENDS },
+		{ Store, 0, IDF_CS_11_NET_STORE2 }, { Store, 1, IDF_CS_11_NET_STORE3 },
 		{ Deep, 0, IDF_CS_11_NET_DEEP }, { Rise, 0, IDF_CS_11_NET_RISE },
 	};
 	for (const auto& q : shaders) {
@@ -385,7 +390,8 @@ void CNetDeblock::Release()
 	m_pNearest.Release();
 	m_pLinear.Release();
 	m_layers.clear();
-	for (Features* f : { &m_means[0], &m_means[1], &m_means[2], &m_means[3], &m_means[4], &m_third[0], &m_third[1], &m_third[2], &m_upper[0], &m_upper[1], &m_lower[0], &m_lower[1], &m_lower[2], &m_up }) {
+	for (Features* f : { &m_means[0], &m_means[1], &m_means[2], &m_means[3], &m_means[4], &m_third[0], &m_third[1], &m_third[2], &m_upper[0], &m_upper[1], &m_lower[0], &m_lower[1], &m_lower[2], &m_up,
+			&m_cells[0], &m_cells[1], &m_halves[0], &m_halves[1], &m_lines[0], &m_lines[1], &m_lines[2], &m_bends[0], &m_bends[1] }) {
 		*f = {};
 	}
 	m_width = m_height = 0;
@@ -400,7 +406,15 @@ HRESULT CNetDeblock::CreateFeatures(UINT width, UINT height)
 	const UINT lowerW = (width + 1) / 2, lowerH = (height + 1) / 2, w4 = (lowerW + 1) / 2, h4 = (lowerH + 1) / 2;
 	const auto less = [](const UINT v, const int times) { return (v + (1u << times) - 1) >> times; };
 	const UINT third = m_thirds ? kLower / 4 : 0;
-	const struct { Features* f; UINT w, h, slices; } wanted[] = {
+	const bool bFine = (UINT64)width * height <= kFineLines;
+	const UINT bentW = bFine ? lowerW : w4, bentH = bFine ? lowerH : h4;
+	// The cells and the lines' means in whole steps of 1/257 of a code: halves would hold a bright picture's to an eighth.
+	const DXGI_FORMAT unorm = DXGI_FORMAT_R16G16B16A16_UNORM;
+	const struct { Features* f; UINT w, h, slices; DXGI_FORMAT format = DXGI_FORMAT_R16G16B16A16_FLOAT; } wanted[] = {
+		{ &m_cells[0], width, height, 0, unorm }, { &m_cells[1], width, height, 0, unorm },
+		{ &m_halves[0], bFine ? 0 : lowerW, lowerH, 0, unorm }, { &m_halves[1], bFine ? 0 : lowerW, lowerH, 0, unorm },
+		{ &m_lines[0], bentW, bentH, 0, unorm }, { &m_lines[1], bentW, bentH, 0, unorm }, { &m_lines[2], bentW, bentH, 0, unorm },
+		{ &m_bends[0], bentW, bentH, 2 }, { &m_bends[1], bentW, bentH, 2 },
 		{ &m_means[2], third ? less(w4, 2) : 0, less(h4, 2), 0 }, { &m_means[3], third ? less(w4, 3) : 0, less(h4, 3), 0 }, { &m_means[4], third ? less(w4, 4) : 0, less(h4, 4), 0 },
 		{ &m_third[0], third ? w4 : 0, h4, third }, { &m_third[1], third ? w4 : 0, h4, third }, { &m_third[2], third ? w4 : 0, h4, third },
 		{ &m_means[0], w4, h4, 0 }, { &m_means[1], (w4 + 1) / 2, (h4 + 1) / 2, 0 },
@@ -414,7 +428,7 @@ HRESULT CNetDeblock::CreateFeatures(UINT width, UINT height)
 		if (!q.w) {
 			continue;   // a network of two floors
 		}
-		D3D11_TEXTURE2D_DESC desc = { q.w, q.h, 1, std::max(q.slices, 1u), DXGI_FORMAT_R16G16B16A16_FLOAT, { 1, 0 },
+		D3D11_TEXTURE2D_DESC desc = { q.w, q.h, 1, std::max(q.slices, 1u), q.format, { 1, 0 },
 			D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
 		if (SUCCEEDED(hr)) hr = m_pDevice->CreateTexture2D(&desc, nullptr, &q.f->pTexture);
 		if (SUCCEEDED(hr)) hr = m_pDevice->CreateShaderResourceView(q.f->pTexture, nullptr, &q.f->pSrv);
@@ -523,10 +537,45 @@ bool CNetDeblock::Run(ID3D11DeviceContext* pContext, const Clean::PlaneViews* pl
 			: run(Middle, &m_layers[2 + i], { pIn->pSrv.p, m_lower[0].pSrv.p }, { pOut->pUav.p }, c.lower, 12));
 		pIn = pOut;
 	}
-	return bOk && run(Up, &m_layers[2 + middles], { pIn->pSrv.p }, { m_up.pUav.p }, c.lower, 8)
+	// The last layer's answer goes where the first one's was, read for the last time by Join.
+	const Features& answer = m_upper[0];
+	bOk = bOk && run(Up, &m_layers[2 + middles], { pIn->pSrv.p }, { m_up.pUav.p }, c.lower, 8)
 		&& run(Join, &m_layers[3 + middles], { m_up.pSrv.p, m_upper[0].pSrv.p }, { m_upper[1].pUav.p }, c.cells, 16)
-		&& run(Last, &m_layers[4 + middles], { m_upper[1].pSrv.p, y, u, v },
-			{ planes[0].pDst, planes[1].pDst, three ? planes[2].pDst : nullptr }, c.cells, 8);
+		&& run(Last, &m_layers[4 + middles], { m_upper[1].pSrv.p, y, u, v }, { answer.pUav.p, m_cells[0].pUav.p, m_cells[1].pUav.p }, c.cells, 8);
+	const Features* pBends = nullptr;
+	if (m_bLines) {
+		const bool bFine = (UINT64)m_width * m_height <= kFineLines;
+		const Features* pCells = m_cells;
+		if (!bFine) {
+			for (int i = 0; i < 2; i++) {
+				c.means4[i] = c.cells[i];
+				c.means8[i] = c.lower[i];
+			}
+			for (int i = 0; i < 2 && bOk; i++) {
+				bOk = run(Halve, nullptr, { m_cells[i].pSrv.p }, { m_halves[i].pUav.p }, c.means8, 8);
+			}
+			pCells = m_halves;
+			memcpy(c.cells, floors.lower, sizeof(c.cells));
+		}
+		c.coarse = 2.0f;
+		for (int i = 0; i < 2; i++) {
+			c.bent[i] = (c.cells[i] + 1) / 2;
+		}
+		for (int i = 0; i < kWays && bOk; i++) {
+			const float angle = 3.14159265f * i / kWays;
+			const Features* pNext = &m_bends[i & 1];
+			c.biases[0] = std::cos(angle);
+			c.biases[1] = std::sin(angle);
+			c.addFirst = i == 0 ? 1 : 0;
+			bOk = run(Lines, nullptr, { pCells[0].pSrv.p, pCells[1].pSrv.p }, { m_lines[0].pUav.p, m_lines[1].pUav.p, m_lines[2].pUav.p }, c.bent, 8)
+				&& run(Bends, nullptr, { m_lines[0].pSrv.p, m_lines[1].pSrv.p, m_lines[2].pSrv.p, pBends ? pBends->pSrv.p : nullptr }, { pNext->pUav.p }, c.bent, 8);
+			pBends = pNext;
+		}
+		memcpy(c.cells, floors.cells, sizeof(c.cells));
+		c.coarse = bFine ? 2.0f : 4.0f;
+	}
+	return bOk && run(Store, nullptr, { answer.pSrv.p, y, u, v, pBends ? pBends->pSrv.p : nullptr },
+		{ planes[0].pDst, planes[1].pDst, three ? planes[2].pDst : nullptr }, c.cells, 8);
 }
 
 bool DeblockByNet(ID3D11DeviceContext* pContext, CGridDeblock& grid, CNetDeblock& net, const Clean::PlaneViews* planes,

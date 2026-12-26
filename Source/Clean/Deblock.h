@@ -120,6 +120,10 @@ public:
 	bool Run(ID3D11DeviceContext* pContext, const Clean::PlaneViews* planes, int count,
 		ID3D11ShaderResourceView* pGridState, float level, float quantStep);
 
+	// The long faint lines the network takes out, a fold or a crease, found again and given back. On; the
+	// bench alone has the network by itself.
+	void SetLines(bool bLines) { m_bLines = bLines; }
+
 private:
 	struct Layer {
 		CComPtr<ID3D11Buffer> pWeights;
@@ -134,8 +138,8 @@ private:
 	HRESULT CreateFeatures(UINT width, UINT height);
 
 	CComPtr<ID3D11Device> m_pDevice;
-	enum { Means, Halve, First, Down, Middle, Up, Join, Last, Deep, Rise, PassCount };
-	CComPtr<ID3D11ComputeShader> m_pCS[PassCount][2]; // Cb and Cr together, a plane each: Means, First and Last alone differ
+	enum { Means, Halve, First, Down, Middle, Up, Join, Last, Deep, Rise, Lines, Bends, Store, PassCount };
+	CComPtr<ID3D11ComputeShader> m_pCS[PassCount][2]; // Cb and Cr together, a plane each: Means, First, Last and Store alone differ
 	CComPtr<ID3D11Buffer> m_pConstants;
 	CComPtr<ID3D11SamplerState> m_pNearest, m_pLinear;
 	std::vector<Layer> m_layers;                      // First, Down, the middle ones, Up, Join, Last, then the third floor's
@@ -146,6 +150,11 @@ private:
 	Features m_lower[3];                              // Down's, and two in turn
 	Features m_third[3];                              // Deep's, and two in turn
 	Features m_up;
+	Features m_cells[2];                              // the picture in cells, read and made
+	Features m_halves[2];                             // the same at half of it, for the lines of a large picture
+	Features m_lines[3];                              // a direction's means
+	Features m_bends[2];                              // the deepest line so far and what it is given back, in turn
+	bool m_bLines = true;
 	UINT m_width = 0;
 	UINT m_height = 0;
 };

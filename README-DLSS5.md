@@ -1782,10 +1782,21 @@ methods at the head of the list work the other way round.
   takes the rest.
 
 On a television film at 1080p, HEVC at 2.8 Mb/s, a red car door and its bonnet under trees: the bends its
-patches make in what is flat (the smoothed picture's, over 8 pixels) go from 1.54 codes to 1.08, 0.95 and
-0.86 at levels 1, 3 and 5, where RTX Video Super Resolution at the picture's own size leaves 1.39 and PP7
+patches make in what is flat (the smoothed picture's, over 8 pixels) go from 1.56 codes to 1.09, 0.97 and
+0.91 at levels 1, 3 and 5, where RTX Video Super Resolution at the picture's own size leaves 1.39 and PP7
 at level 3 1.31; the finest detail of the leaves and the faces keeps 1.00, 1.00 and 0.99 of its energy, PP7 0.96. RTX
 VSR brings that to 1.08: it sharpens, which *Sharpening* on the Detail tab does here.
+
+**The lines it gives back.** Under that car's headlight the bumper has a fold, a shadow two codes deep and six
+pixels high, and the network left half of it: beside a codec's patches it is one more edge between two of them,
+and nothing within 40 pixels says otherwise. Two passes after the network tell them apart by what no patch has.
+A patch ends after 16 to 64 pixels and is higher on one side of its edge; a crease is lower than both its sides,
+or higher, and is so all along. They look for such lines in eight directions, 24 pixels each way (48 above 2560 x
+1440), in the luma and in both colours, and where the picture had one that the network has made fainter by more
+than 0.3 code, the difference goes back. The fold is then at 84 % of itself at level 3, as red as it is shown,
+where the network alone left 57 and RTX VSR leaves 90; what comes back elsewhere on that picture is the wheel
+arches, the door's joint and its trims, none of the patches, and the bends in what is flat go from 0.94 code to 0.97. On the
+fifteen encodings below it moves the luma by 0.002 dB. It takes 0.5 ms at 1080p and 0.6 at 2160p, counted in the table.
 
 Measured on clips of films none of which is within 45 seconds of what the network learnt on, four
 of them from films it never saw, through FFmpeg's encoders with their P and B pictures: MPEG-2 and
@@ -1800,9 +1811,9 @@ against the true picture's 1.00. The time is one picture's three planes on an RT
 | level | psnr | kept | Y | Cb, Cr | fine | block | Y | Cb, Cr | fine | block | ms | ms |
 | untouched | — | 1.00 | 40.58 | 46.00 | 1.02 | 1.46 | 39.40 | 45.64 | 0.76 | 1.23 | — | — |
 | **Grid Deblock**, 3 | to the bit | 1.00 | 40.89 | 46.28 | 0.89 | 1.12 | 39.51 | 45.75 | 0.71 | 1.07 | **0.32** | **0.95** |
-| **Neural Deblock**, 1 | 91.9 | 0.99 | 41.02 | 46.42 | 0.90 | 1.19 | 39.63 | 45.91 | 0.70 | 1.09 | 5.1 | 17.3 |
-| **Neural Deblock**, 3 | 82.3 | 0.98 | 41.22 | 46.58 | 0.81 | 1.09 | 39.70 | 46.00 | 0.65 | 1.05 | 5.1 | 17.3 |
-| Neural Deblock, 5 | 67.1 | 0.96 | 41.12 | 46.57 | 0.72 | 1.01 | 39.61 | 45.98 | 0.61 | 1.02 | 5.1 | 17.3 |
+| **Neural Deblock**, 1 | 91.9 | 0.99 | 41.02 | 46.42 | 0.90 | 1.19 | 39.63 | 45.91 | 0.70 | 1.09 | 5.7 | 18.3 |
+| **Neural Deblock**, 3 | 82.3 | 0.98 | 41.22 | 46.58 | 0.81 | 1.09 | 39.70 | 46.00 | 0.65 | 1.05 | 5.7 | 18.3 |
+| Neural Deblock, 5 | 67.1 | 0.96 | 41.12 | 46.57 | 0.72 | 1.01 | 39.61 | 45.98 | 0.61 | 1.02 | 5.7 | 18.3 |
 | PP7, 1 | 52.8 | 0.91 | 40.92 | 46.48 | 0.90 | 1.23 | 39.57 | 45.94 | 0.69 | 1.11 | 0.29 | 1.1 |
 | PP7, 3 | 46.9 | 0.82 | 41.07 | 46.33 | 0.76 | 1.09 | 39.31 | 45.59 | 0.61 | 1.05 | 0.29 | 1.1 |
 | SPP, 1 | 51.2 | 0.86 | 41.28 | 46.68 | 0.79 | 1.14 | 39.72 | 45.99 | 0.62 | 1.07 | 0.90 | 3.5 |
@@ -1810,8 +1821,8 @@ against the true picture's 1.00. The time is one picture's three planes on an RT
 
 The network at its default comes nearer the true picture than PP7 does, and as near as SPP at its weakest,
 taking 2 % of an undamaged picture's finest detail where SPP takes 14; such a picture stays at 82 dB, a
-change nobody sees, where PP7 at its weakest leaves it at 53. It is the dearest: 5.1 ms at
-1080p, an eighth of the time a picture lasts at 24 per second, and at 2160p two fifths, which is what the
+change nobody sees, where PP7 at its weakest leaves it at 53. It is the dearest: 5.7 ms at
+1080p, a seventh of the time a picture lasts at 24 per second, and at 2160p over two fifths, which is what the
 grid filter is for where the film has a grid.
 
 The network's levels say how damaged it is to take the film for, from hardly at 1 to ruined at 5: it was
@@ -1832,8 +1843,8 @@ flat places of the car scene above, at the picture's own size (*patches*: the be
 |---|---|---|
 | the film | 1.55 | 0.25 |
 | RTX Video Super Resolution | 1.40 | **0.54** |
-| Neural Deblock, 3 | **0.95** | 0.10 |
-| Neural Deblock, 3, and Grain, 3 | **1.03** | **0.54** |
+| Neural Deblock, 3 | **0.98** | 0.10 |
+| Neural Deblock, 3, and Grain, 3 | **1.06** | **0.54** |
 
 It takes a tenth of the patches out and draws a fine texture over them, twice the film's own; at 4K it leaves
 0.60, where the processor alone leaves 0.16. It is no grain laid everywhere: on a plain grey it draws nothing, and

@@ -231,6 +231,11 @@
 // The deblocking network's third floor
 #define IDF_CS_11_NET_DEEP              1989
 #define IDF_CS_11_NET_RISE              1990
+// and the lines it gives back after the network (LINES, BENDS), the planes written last
+#define IDF_CS_11_NET_LINES             1991
+#define IDF_CS_11_NET_BENDS             1992
+#define IDF_CS_11_NET_STORE2            1993
+#define IDF_CS_11_NET_STORE3            1994
 // The grain where the cleaning took the codec's patches out (Clean/Grain.h)
 #define IDF_CS_11_GRAIN_SUMS            1982
 #define IDF_CS_11_GRAIN_DOSE            1983
