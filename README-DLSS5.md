@@ -1842,7 +1842,7 @@ on patches of 16 pixels one code apart, with no noise at all in them, it draws 0
 The grain here follows the same rule, without a network. As the planes are cleaned, each tile of 8 x 8 pixels is asked
 how much the cleaning moved its luma, smoothed, and how fine a texture it has left. Where something was
 repaired, the grain brings that texture up to the level's, 0.30, 0.45, 0.60, 0.80 or 1.00, what the film has of its
-own counted in it. A sound picture gets none, to the bit; nor do leaves or an edge, which have more already.
+own counted in it. Where the cleaning changed nothing there is none, to the bit; nor do leaves or an edge, which have more already.
 
 It is laid as the last step, at the size the picture is shown at, so that nothing enlarges or sharpens it: white, a
 pixel of the screen each, 0.65 of its power common to the three channels as Super Resolution's is, and new with
@@ -3992,7 +3992,7 @@ until the Picture cleaner took them to the Detail tab; a line in the box says wh
 |---|---|---|
 | Deblocking | Off | Takes out the 8x8 blocks and the ringing of MPEG-2 and XviD-like sources, on the decoded planes before anything converts or resizes the picture. *Neural Deblock*, a network, the one for H.264, HEVC and AV1 short of bits, whose flat patches lie on no grid: it takes them out and keeps the detail; *Grid Deblock (DVD, XviD, DivX)*, which touches nothing where the picture shows no grid; *PP7 (soft)* and *SPP (soft)*, which soften the picture with its blocks. See *Deblocking and debanding*. Progressive video. Steps aside on a film RTX Video Super Resolution takes, and the line under the two says so; until December 2026 it greyed as soon as Super Resolution was chosen. Greyed without Direct3D 11 |
 | Strength | 3 | Five levels, each made for one strength of damage, for each method: level 3 for MPEG-2 at quantizer 8, and for the network a film neither hardly damaged nor ruined. Greyed while Deblocking is Off |
-| Grain | Off | Lays a fine grain, new with every picture, where the deblocking or the debanding repaired something, so that a wall or a face is not left too smooth. A sound picture gets none. 3 is about what RTX Video Super Resolution leaves there. See *The grain* |
+| Grain | Off | Lays a fine grain, new with every picture, where the deblocking or the debanding repaired something, so that a wall or a face is not left too smooth. Where they changed nothing, no grain is added. 3 is about what RTX Video Super Resolution leaves there. See *The grain* |
 | Debanding | off | Smooths the steps compression leaves in gradients, on the decoded planes. Same conditions as Deblocking |
 | Strength | 3 | Five levels; see *Deblocking and debanding*. Greyed while Debanding is off |
 | Sharpening: Method | Off | *Adaptive-Sharpen*, *Unsharp + Clamp* or *AMD CAS*, run after the resize, so it also reaches a film already at the screen's size. See *Sharpening* for what each is worth. Needs Direct3D 11 |
@@ -4797,7 +4797,7 @@ playback_test.exe --chroma <png> --size 1920x800 --upscale [--ewa]   the same en
 playback_test.exe --chroma10 <png> the same in 10 bits: P010 against Y410 (--interlaced: who converts)
 playback_test.exe --clean <png>   the picture coded as MPEG-2 intra blocks, deblocked by each path (--clean10: P010)
 playback_test.exe --file <film> --deblock 3 --deband 2   a real film with the artifact removal at those levels (--spp: SPP)
-dlssnr_harness.exe --tgrain       the grain over the cleaning: its levels, nothing on a sound picture, where it falls, what it costs
+dlssnr_harness.exe --tgrain       the grain over the cleaning: its levels, nothing where nothing was cleaned, where it falls, what it costs
 dlssnr_harness.exe --tclean       the four deblockings and the debanding at their five levels, their shaders against the references, an undamaged picture to the bit
 dlssnr_harness.exe --tclean --study   the comparison the methods were chosen on (--ladder, --cost, --withnr: parts of it)
 dlssnr_harness.exe --tclean --netfilm <in.yuv> <w> <h> <level> <out.yuv>   a clip through the network, 8 bits in, 10 out

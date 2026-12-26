@@ -1,5 +1,5 @@
 // --tgrain: the grain laid where the cleaning took the codec's patches out, the filter's own class
-// (Clean/Grain.cpp) and the shaders that ship. What it must do: nothing on a sound picture, to the
+// (Clean/Grain.cpp) and the shaders that ship. What it must do: nothing on an undamaged picture, to the
 // code; on a repaired place, bring the fine texture to the level's; count what is there already; fall
 // in the right place of a picture cropped, enlarged, turned or flipped; be the same for the same
 // picture and another for the next; and come to the same on a picture that leaves in PQ.

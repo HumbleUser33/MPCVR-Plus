@@ -8,7 +8,7 @@
 // over them, twice the film's own, which is what hides them; on a plain grey it draws nothing.
 //
 // So the grain goes where the cleaning found something to repair, and brings the fine texture there
-// up to a level, whatever is left of the film's own counted in it. Nothing on a sound picture, which
+// up to a level, whatever is left of the film's own counted in it. Nothing on an undamaged picture, which
 // the cleaning gives back as it came, and nothing on leaves or on an edge, which have more already.
 //
 // PASS 0  over each tile, the squares of the change the eye takes for a patch, the cleaned luma less
@@ -89,7 +89,7 @@ void main(uint3 id : SV_DispatchThreadID)
 		}
 	}
 	mean /= 9.0;
-	// Between a sound picture, which the network moves by hundredths of a code here, and the middle
+	// Between an undamaged picture, which the network moves by hundredths of a code here, and the middle
 	// of a repaired wall, 0.3 on the film this was set on.
 	const float repaired = smoothstep(0.08, 0.28, sqrt(mean.x));
 	Dose[id.xy] = sqrt(max(level * level * repaired - own * own * mean.y, 0.0));

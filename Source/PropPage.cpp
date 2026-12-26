@@ -689,7 +689,14 @@ HWND CVRMainPPage::CreateHintWindow(HWND parent, int timePop, int timeInit, int 
 	SendMessageW(hhint, TTM_SETDELAYTIME, TTDT_AUTOPOP, MAKELONG(timePop, 0));
 	SendMessageW(hhint, TTM_SETDELAYTIME, TTDT_INITIAL, MAKELONG(timeInit, 0));
 	SendMessageW(hhint, TTM_SETDELAYTIME, TTDT_RESHOW, MAKELONG(timeReshow, 0));
-	SendMessageW(hhint, TTM_SETMAXTIPWIDTH, 0, 470);
+
+	// 470 pixels at 100 %, and as many more as the screen's scaling makes the text larger.
+	int dpi = 96;
+	if (HDC hdc = ::GetDC(parent)) {
+		dpi = GetDeviceCaps(hdc, LOGPIXELSX);
+		::ReleaseDC(parent, hdc);
+	}
+	SendMessageW(hhint, TTM_SETMAXTIPWIDTH, 0, MulDiv(470, dpi, 96));
 	return hhint;
 }
 

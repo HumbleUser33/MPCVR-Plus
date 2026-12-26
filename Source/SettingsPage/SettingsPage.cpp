@@ -298,7 +298,15 @@ static HWND CreateHintWindow(HWND parent, int timePop)
 	SendMessageW(hhint, TTM_SETDELAYTIME, TTDT_AUTOPOP, MAKELONG(timePop, 0));
 	SendMessageW(hhint, TTM_SETDELAYTIME, TTDT_INITIAL, MAKELONG(70, 0));
 	SendMessageW(hhint, TTM_SETDELAYTIME, TTDT_RESHOW, MAKELONG(7, 0));
-	SendMessageW(hhint, TTM_SETMAXTIPWIDTH, 0, 470);
+
+	// 470 pixels at 100 %. The text grows with the screen's scaling, and a width that does not makes a column
+	// of three or four words of every hint on a television at 225 %.
+	int dpi = 96;
+	if (HDC hdc = ::GetDC(parent)) {
+		dpi = GetDeviceCaps(hdc, LOGPIXELSX);
+		::ReleaseDC(parent, hdc);
+	}
+	SendMessageW(hhint, TTM_SETMAXTIPWIDTH, 0, MulDiv(470, dpi, 96));
 	return hhint;
 }
 
@@ -492,10 +500,10 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		L"Strength from 1 to 5. Raise it until the bands are gone; too high flattens soft "
 		"shading." },
 	{ IDC_CLEAN_GRAIN,
-		L"Lays a fine grain, new with every picture, where Deblocking or Debanding repaired something, so "
-		"that a wall or a face is not left too smooth. A sound picture gets none.\n"
-		"3 is about what RTX Video Super Resolution leaves there. Very light.\n"
-		"Off by default." },
+		L"Deblocking and Debanding can leave a wall or a face too smooth, like plastic. This adds a fine "
+		"film grain there, and nowhere else: where they changed nothing, no grain is added.\n"
+		"1 to 5: from barely visible to strong. 3 looks about like RTX Video Super Resolution.\n"
+		"Does nothing with both off. Very light. Off by default." },
 	{ IDC_DLAA_AFTER,
 		L"NVIDIA DLSS in its DLAA mode cleans the picture without resizing it: grain, compression "
 		"noise and jagged edges, steadied from one picture to the next by the motion.\n"
@@ -774,21 +782,18 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"OccFGv2 takes over, then EchoFG; a frame not ready in time leaves the plain hiccup. Direct3D "
 		"feature level 11_1." },
 	{ IDC_FRAMEGEN,
-		L"Every refresh shows the film at its own moment, a picture made between the two drawn around "
-		"it: 24 fps on a 60Hz screen moves evenly, without the 3:2 judder.\n"
-		"Auto: NVIDIA VFG where it runs (RTX 40 and later, its runtime installed), OccFGv2 elsewhere. "
-		"NVIDIA VFG: the same, but nothing where VFG cannot run. OccFGv2: less "
-		"of a trail behind what moves than EchoFG, for 2.9 ms a picture against 0.5 at 1080p on an "
-		"RTX 4060. EchoFG: the lightest. Both on any card "
-		"with Direct3D feature level 11_1. Too slow for the GPU, VFG gives way to OccFGv2, and OccFGv2 "
-		"to EchoFG. RIFE: the RIFE network, for GPUs well above an RTX "
-		"4060, its own download (a folder RIFE beside the 64-bit filter), on NVIDIA's TensorRT for "
-		"RTX where it is in that folder, else on DirectML; each picture it has not made in time is "
-		"EchoFG's.\n"
-		"OccFGv2 + RIFE: OccFGv2 with the motion RIFE finds among those it weighs, the best pictures here; "
-		"RIFE then works at half size, 11 ms a picture on an RTX 4060 and the same download. What it has "
-		"not answered for in time is made without it.\n"
-		"Each picture is asked for a frame earlier. Needs Direct3D 11 and render ahead." },
+		L"Smoother motion: adds pictures between the film's own, so that every refresh of the screen has "
+		"one.\n"
+		"\n"
+		"Auto: NVIDIA VFG where it runs, else OccFGv2.\n"
+		"NVIDIA VFG: RTX 40 and later. Quality 4/5. 1080p 5.3 ms, 4K 5.7 ms.\n"
+		"OccFGv2: any card, few trails. Quality 4/5. 1080p 2.9 ms, 4K 4.9 ms.\n"
+		"OccFGv2 + RIFE: the best. Quality 5/5. 1080p 14.6 ms, 4K 17.4 ms.\n"
+		"EchoFG: any card, the lightest. Quality 3/5. 1080p 0.5 ms, 4K 2.3 ms.\n"
+		"RIFE: very strong cards only. Quality 4/5. 1080p 47 ms, 4K 48 ms.\n"
+		"\n"
+		"Times: GPU time a picture on an RTX 4060. One too slow for the card gives way to a lighter "
+		"one. VFG and RIFE are downloads of their own. Needs Direct3D 11.1 and Render ahead." },
 	{ IDC_FRAMEGEN_VFG,
 		L"NVIDIA VFG's model, for the frame generation and the hiccups' interpolated frame "
 		"(Presentation tab). On an RTX 4060 at 1080p: low 1.1 ms a picture, medium 4.4, high 31.6, "
