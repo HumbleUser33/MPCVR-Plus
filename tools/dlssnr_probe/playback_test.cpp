@@ -2358,6 +2358,9 @@ static Result RunConfig(HMODULE hFilter, HWND hwnd, const Config& config, SIZE s
 		// is still to step aside for it.
 		sets.iDeblock = config.iDeblock > 0 ? config.iDeblockMethod : DEBLOCK_Off;
 		sets.bDeband = config.iDeband > 0;
+		// Nor the grain over it, which is added on purpose and would be scored as an error: the
+		// grain has its own suite, --tgrain.
+		sets.iCleanGrain = 0;
 		if (config.iDeblock > 0) {
 			sets.iDeblockLevel = config.iDeblock;
 		}
