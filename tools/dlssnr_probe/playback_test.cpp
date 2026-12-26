@@ -135,7 +135,7 @@ static bool g_bSharpenCal = false;
 static int g_calUpscaling = -1;
 static constexpr int kCleanQ = 8;
 static int g_filmDeblock = -1;         // --file: --deblock N, 0 off
-static int g_filmDeblockMethod = DEBLOCK_PP7;   // --file: --spp, the heavier method
+static int g_filmDeblockMethod = DEBLOCK_PP7;   // --file: --spp, --neural or --ongrid, another method
 static int g_filmDeband = -1;          // --file: --deband N, 0 off
 static bool g_bToggle = false;         // --toggle: settings changed while the film plays
 static bool g_bToggleHdr = false;      // --toggle --hdr: with HDR passthrough, the case that freezes
@@ -4132,6 +4132,10 @@ int wmain(int argc, wchar_t* argv[])
 			g_filmDeblock = _wtoi(argv[i + 1]);
 		} else if (!wcscmp(argv[i], L"--spp")) {
 			g_filmDeblockMethod = DEBLOCK_SPP;
+		} else if (!wcscmp(argv[i], L"--neural")) {
+			g_filmDeblockMethod = DEBLOCK_Net;
+		} else if (!wcscmp(argv[i], L"--ongrid")) {
+			g_filmDeblockMethod = DEBLOCK_Grid;
 		} else if (!wcscmp(argv[i], L"--logo")) {
 			g_bLogo = true;
 		} else if (!wcscmp(argv[i], L"--hdrtune")) {
