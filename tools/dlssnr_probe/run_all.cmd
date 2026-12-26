@@ -77,6 +77,9 @@ REM same picture to the bit, its model's loading and its GPU time (where its run
 CALL :Run "the filter's VFG against the bench's" "dlssnr_harness.exe --tfgport --nonr"
 CALL :Run "video processor rebuild"            "vp_rebuild_test.exe"
 CALL :Run "the generated 4:4:4 chroma pass"    "shader444_test.exe"
+REM Where this driver puts the chroma of a 4:2:0 picture, and whether what the filter does
+REM about it still brings it back: a driver put right one day shows here.
+CALL :Run "where the processor puts the chroma"   "vp444_probe.exe --place"
 CALL :Run "playback, 10 s"                     "playback_test.exe --seconds 10"
 CALL :Run "the upscalers through the filter"   "playback_test.exe --scalers --seconds 4"
 REM The same with the picture kept in its shape, as a player shows it: a prescaler then

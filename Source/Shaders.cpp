@@ -1513,7 +1513,8 @@ HRESULT GetShaderRgbToVideo(
 	const bool bBT2020,
 	const UINT width, const UINT height,
 	const double scale10,
-	ID3DBlob** ppCode)
+	ID3DBlob** ppCode,
+	const float placeX, const float placeY)
 {
 	DLog(L"GetShaderRgbToVideo() started for part {} {}x{} {}", part, width, height, bBT2020 ? L"BT.2020" : L"BT.709");
 
@@ -1556,13 +1557,29 @@ HRESULT GetShaderRgbToVideo(
 	if (part == RGBTOVIDEO_Luma) {
 		code += std::format("	return float4(ToYCbCr(Pixel(int2(input.Pos.xy))).x * {}, 0, 0, 1);\n", unorm);
 	} else {
-		// One chroma sample for two columns and two rows, where MPEG-2 puts it: on the
-		// even column, between the two rows. 1 2 1 across, the two rows alike.
+		// One chroma sample for two columns and two rows. On a pixel, 1 2 1 round it; between
+		// two, the two alike: MPEG-2's place is on the even column and between the two rows.
+		const auto taps = [](const float place, int& first, double (&w)[3]) {
+			const int twice = (int)std::lround(2 * place);   // odd: the middle of a pixel
+			const bool bOn = twice & 1;
+			first = bOn ? (twice - 1) / 2 - 1 : twice / 2 - 1;
+			w[0] = bOn ? 0.25 : 0.5;
+			w[1] = 0.5;
+			w[2] = bOn ? 0.25 : 0.0;
+		};
+		int firstX, firstY;
+		double wx[3], wy[3];
+		taps(placeX, firstX, wx);
+		taps(placeY, firstY, wy);
 		code += "	const int2 p = int2(input.Pos.xy) * 2;\n"
-			"	float3 c = 0;\n"
-			"	for (int r = 0; r < 2; r++) {\n"
-			"		c += 0.125 * Pixel(p + int2(-1, r)) + 0.25 * Pixel(p + int2(0, r)) + 0.125 * Pixel(p + int2(1, r));\n"
-			"	}\n";
+			"	float3 c = 0;\n";
+		for (int y = 0; y < 3; y++) {
+			for (int x = 0; x < 3; x++) {
+				if (wx[x] * wy[y] > 0) {
+					code += std::format("	c += {} * Pixel(p + int2({}, {}));\n", wx[x] * wy[y], firstX + x, firstY + y);
+				}
+			}
+		}
 		code += std::format("	return float4(ToYCbCr(c).yz * {}, 0, 1);\n", unorm);
 	}
 	code += "}\n";

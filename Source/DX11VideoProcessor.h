@@ -33,6 +33,7 @@
 #include "Clean/CleanParams.h"
 #include "Clean/Deblock.h"
 #include "Clean/Grain.h"
+#include "VPChromaPlace.h"
 #include "D3DUtil/D3D11Font.h"
 #include "OsdPlus/Overlay.h"
 #include "D3DUtil/D3D11Geometry.h"
@@ -359,6 +360,18 @@ private:
 	CDX11LogoHider m_Logo;
 	bool LogoFormatOk(const FmtConvParams_t& params) const;
 	bool CleanVPWanted(const FmtConvParams_t& params) const;
+	// The chroma the processor converts itself, moved against where its driver puts it
+	// (VPChromaPlace.h, DX11VideoProcessorClean.cpp): the plane it is given back is not the
+	// film's own then, cleaned or not. Off for a driver that puts it right.
+	CVPChromaPlace m_VPChromaPlace;
+	VPChroma::Shift m_VPChromaBack;
+	CComPtr<ID3D11PixelShader> m_pPSVPChromaPlace;
+	CComPtr<ID3D11Buffer> m_pVPChromaConstants;
+	void UpdateVPChromaBack(const FmtConvParams_t& params, int deinterlacing, bool bHdrPassthrough);
+	bool VPChromaLeftAlone() const;
+	bool SetVPPlane(VPChroma::Shift shift, UINT width, UINT height);
+	float VPPlaneStep() const;
+	HRESULT WriteVPInput(ID3D11Texture2D* pInput, bool bPlace);
 	bool NetTakesFilm() const;
 	// The shaders read the film's planes: they convert it, rebuild its chroma or clean it.
 	bool PlanesRead() { return m_bChromaReplacedVP || m_bCleanVP || !m_D3D11VP.IsReady(); }

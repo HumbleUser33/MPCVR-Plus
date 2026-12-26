@@ -851,6 +851,9 @@ void CDX11VideoProcessor::ReleaseDevice()
 	ReleaseVPScale();
 	m_D3D11VPScale.ReleaseVideoDevice();
 	m_D3D11VP.ReleaseVideoDevice();
+	m_VPChromaPlace.Release();
+	m_pPSVPChromaPlace.Release();
+	m_pVPChromaConstants.Release();
 
 	m_StatsBackground.InvalidateDeviceObjects();
 	m_Font3D.InvalidateDeviceObjects();
@@ -2701,6 +2704,11 @@ HRESULT CDX11VideoProcessor::InitializeD3D11VP(const FmtConvParams_t& params, co
 		return hr;
 	}
 
+	// A processor that keeps its own chroma may put it beside its place: its planes are then
+	// written by us too, the chroma moved the other way.
+	UpdateVPChromaBack(params, deinterlacing, bHdrPassthrough);
+	m_bCleanVP = m_bCleanVP || m_VPChromaBack.On();
+
 	// Its input textures are written by the shaders when they hand it the chroma or the
 	// cleaned planes; the render target views on them are made again with them.
 	m_CleanTargets.clear();
@@ -2711,6 +2719,7 @@ HRESULT CDX11VideoProcessor::InitializeD3D11VP(const FmtConvParams_t& params, co
 		DLog(L"CDX11VideoProcessor::InitializeD3D11VP() : no writable input textures ({}), the planes are not cleaned", HR2Str(hr));
 		m_bCleanVP = false;
 		m_bCleanFailed = true;
+		m_VPChromaBack = {};
 		hr = m_D3D11VP.InitInputTextures(m_pDevice, false);
 	}
 	if (FAILED(hr)) {
@@ -5521,7 +5530,7 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 	// decoder's texture is read in place, which only InitMediaType chooses; and Super
 	// Resolution, chosen, takes the cleaning over (Greying.h).
 	if (changeClean && m_D3D11VP.IsReady() && !m_bChromaReplacedVP) {
-		const bool bCleanVP = CleanVPWanted(m_srcParams);
+		const bool bCleanVP = CleanVPWanted(m_srcParams) || m_VPChromaBack.On();
 		if (bCleanVP != m_bCleanVP) {
 			changeVP = true;
 		}

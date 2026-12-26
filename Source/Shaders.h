@@ -96,7 +96,9 @@ HRESULT GetShaderConvertTo444(
 //
 // Three shaders. P010, which the driver's Super Resolution acts on, is written a plane
 // at a time: RGBTOVIDEO_Luma into the R16 view of the texture, RGBTOVIDEO_Chroma into
-// its R16G16 view at half the size, the chroma sited as MPEG-2 sites it. Y410, for a
+// its R16G16 view at half the size, each sample taken where the processor will show it
+// (placeX, placeY: its middle in pixels from the left and the top of its two by two,
+// VPChromaPlace.h; MPEG-2's place unless told otherwise). Y410, for a
 // picture whose chroma the shaders were asked to keep whole, is one compute shader
 // through an R32_UINT view, as GetShaderConvertTo444 writes it.
 //
@@ -113,4 +115,5 @@ HRESULT GetShaderRgbToVideo(
 	const bool bBT2020,
 	const UINT width, const UINT height,
 	const double scale10,
-	ID3DBlob** ppCode);
+	ID3DBlob** ppCode,
+	const float placeX = 0.5f, const float placeY = 1.0f);

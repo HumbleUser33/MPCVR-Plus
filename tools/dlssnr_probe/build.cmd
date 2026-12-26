@@ -162,7 +162,7 @@ cl /nologo /EHsc /std:c++20 /O2 /MT /wd4838 /DNOMINMAX /DWINVER=0x0601 /D_WIN32_
 ECHO Building the video processor probe (what it does with 4:2:0 and with 4:4:4)...
 cl /nologo /EHsc /std:c++20 /O2 /MT /wd4838 /DNOMINMAX /DWINVER=0x0601 /D_WIN32_WINNT=0x0601 ^
    /DUNICODE /D_UNICODE /I"%INC%" /I"%SRC%" vp444_probe.cpp shader444_guids.cpp ^
-   "%SRC%\D3D11VP.cpp" "%SRC%\DX11Helper.cpp" ^
+   "%SRC%\D3D11VP.cpp" "%SRC%\DX11Helper.cpp" "%SRC%\VPChromaPlace.cpp" ^
    "%SRC%\Shaders.cpp" "%SRC%\Helper.cpp" "%SRC%\csputils.cpp" ^
    "%SRC%\Utils\Util.cpp" "%SRC%\Utils\CPUInfo.cpp" ^
    /Fe:vp444_probe.exe /link strmiids.lib windowscodecs.lib mfuuid.lib || EXIT /B 1

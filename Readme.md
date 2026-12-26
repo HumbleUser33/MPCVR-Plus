@@ -74,6 +74,11 @@ numbers and how they were taken.
     processor's own chroma, since it alone can deinterlace.
   - RTX Video Super Resolution does not take a 4:4:4 picture: untick this option to have
     it.
+- **The processor's colour put back in its place.** Some NVIDIA drivers show the colour of 4:2:0
+  video half a pixel too far right and a whole one too high, and a red neon sign then moves
+  between two presets. The filter asks the driver where it puts it and hands it a picture moved
+  the other way: 5.5 dB more colour on an 8-bit film with an RTX 4060, and RTX Video Super
+  Resolution goes on working.
 - **Six more chroma methods**, ordered by measurement: libplacebo's **EWA Lanczos Sharp**
   (the default now), **EWA Ginseng** and **EWA Lanczos4 Sharpest**, **Jinc (EWA)**,
   **RAVU-zoom** (the best on drawn lines) and **FSRCNNX 8 AR**. The EWA ones and Jinc cost

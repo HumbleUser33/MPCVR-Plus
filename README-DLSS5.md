@@ -1376,7 +1376,8 @@ in a 1280x720 window, `playback_test`):
 Only what runs is listed. When the hardware video processor handles the source format it
 converts the picture itself, chroma included, so the **Chroma upsampling** list has nothing to
 do and no chroma step appears; the processor's step says so, and that it resizes too (a 1080p
-film in a 1280x720 window):
+film in a 1280x720 window; `chroma re-sited` in place of `converts chroma` where the driver puts it
+beside its place, *Where the processor puts the chroma* below):
 
     1 Processor   : D3D11 VP to R10G10B10A2_UNORM, converts chroma, resizes      0.5
 
@@ -1457,19 +1458,21 @@ the network's R'G'B' back as the Y'CbCr a video processor takes, in the space th
 left it in -- PQ BT.2020 when RTX Video HDR or an HDR10 film made it so, BT.709 otherwise --
 and a second processor enlarges it. Nothing is converted on the way but the matrix, there and
 back. In which format is decided by what Super Resolution needs, since the driver acts on
-4:2:0 and on nothing else (it changes a picture written this way by 3.835 in P010 and by
+4:2:0 and on nothing else (it changes a picture written this way by 3.911 in P010 and by
 0.000 in Y410):
 
 | The second turn takes | When | What the trip costs a film frame | GPU, 1080p to 4K, RTX 4060 |
 |---|---|---|---|
 | Y410, 4:4:4 | no Super Resolution, or the chroma replacement on | under 0.5 dB, and levels within 0.16 of 255 in SDR, 0.29 in PQ | 0.9 ms |
-| P010, 4:2:0 | Super Resolution requested, and the driver takes it on a picture that size | 2.2 to 3.1 dB, and 2.3 to 4.0 dB of chroma where the luma has an edge | 13.7 ms, Super Resolution included |
+| P010, 4:2:0 | Super Resolution requested, and the driver takes it on a picture that size | 0.6 to 2.1 dB, and 0.3 to 1.5 dB of chroma where the luma has an edge | 13.7 ms, Super Resolution included |
 
 The tooltip of *Video Super Resolution* says so, since that is where the choice is made.
 
 The P010 row is 4:2:0 met twice: the film's own, and the one Super Resolution asks for. It is
 measured on film frames halved from 4K, against the same frame through the processor once
-(`vp444_probe --after`). That is the price of the driver's sharpening after the network, and
+(`vp444_probe --after`); it was 2.2 to 3.1 dB while the chroma was written where it is said to be and not
+where this driver shows it (*Where the processor puts the chroma*). That is the price of the driver's
+sharpening after the network, and
 it is on the control's side of the choice: with it set to *Disable* the picture goes round in
 4:4:4 and keeps what it had.
 
@@ -1583,6 +1586,38 @@ shifts the colour by about seven tenths of a level: its driver reads the studio 
 shaders read it at its own scale and write the 4:4:4 picture back on the scale the driver
 expects, so that shift goes away as well — worth more here than the chroma itself. What is
 left between the pre-pass and the shaders alone is the 8- or 10-bit picture handed over.
+
+**Where the processor puts the chroma.** That table is an RTX 3050's. An RTX 4060's processor (driver
+621.40) comes out at 46.8 dB on the same 8-bit frame, and the reason is not how it enlarges the chroma but
+where it puts it: half a pixel of the film too far right and a whole one too high for a film whose chroma
+is sited left, which nearly all are, half a pixel right and half a pixel down for an HDR one sited
+top-left. The colour space it is given says where the chroma is; it goes by something else. The light stays
+in place, so the fault shows where colour alone draws a shape: a red neon sign moved by two pixels of a 4K
+screen between a preset where the processor converts and one where the shaders do. RTX Video Super
+Resolution, which only takes 4:2:0, enlarges it with its fault.
+
+So the filter hands the processor a chroma moved by as much the other way, still in 4:2:0, and Super
+Resolution goes on working. Nothing about the card is written down: as a film is set up, a small grey
+picture with a few coloured samples goes through a processor made like the film's, and where the colour
+comes out says what to undo. It takes some 3 ms, once for each kind of picture. A processor that is right
+is left alone. The filter that moves the chroma is made for what the processor does next, which is to
+soften it, and never gives a colour the neighbouring samples do not have, so it adds no halo
+(`playback_test --chroma` and `--chroma10`, the RTX 4060):
+
+| Source | The processor's chroma | Cb/Cr | At luma edges |
+|---|---|---|---|
+| 8-bit (NV12) | as its driver puts it | 46.84 | 43.29 |
+| | **put back in its place** | **52.37** | **49.18** |
+| 10-bit (P010) | as its driver puts it | 45.96 | 43.04 |
+| | **put back in its place** | **50.12** | **48.52** |
+
+The statistics then read `chroma re-sited` on the Processor step in place of `converts chroma`. This is
+done on progressive 4:2:0 video, by the video processor of an NVIDIA card, whether it resizes or not, and
+on the second turn it takes after DLSS 5 NR, whose 4:2:0 picture is written with each chroma sample where the
+processor will show it. The picture is copied for it, where the processor otherwise reads the decoder's
+own: 0.3 ms more a picture on a 4K film, nothing the statistics show on a 1080p one.
+`MPCVR_VP_CHROMA_PLACE=0` in the player's environment leaves the driver to it, and `vp444_probe --place`
+shows where a driver puts the chroma and whether it is brought back.
 
 The processor keeps the picture, so what only it can do keeps applying, with one change each
 way (`tools/dlssnr_probe` `vp444_probe`, which measures how much enabling an extension changes
@@ -4595,7 +4630,10 @@ and in Y410, SDR and PQ -- whether the processor takes it, how exact the trip is
 Super Resolution acts on it, and what a second trip costs a film frame. `--native [png]` is
 Super Resolution with nothing to enlarge, on a processor of its own that asks for it without
 upstream's size check: at what sizes the driver acts, what it changes, whether it takes out
-what a codec left, and what it costs. The numbers quoted in the chroma section above come from it.
+what a codec left, and what it costs. `--place` is where the processor puts a chroma sample of a 4:2:0
+picture, format by format, and whether what the filter does about it brings a patch of colour back to its
+place; `--kernel` after it shows how each sample is spread. The numbers quoted in the chroma section above
+come from it.
 
 **The pacing trace, and `pacing_report.py`** — what became of every picture on its way to the
 screen, in any player. Set the environment variable `MPCVR_PACING_TRACE` to a file name before

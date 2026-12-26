@@ -4583,7 +4583,8 @@ int wmain(int argc, wchar_t* argv[])
 		}
 	};
 	for (int c = 0; c < configCount; c++) {
-		if (only >= 0 && c != only) {
+		// The chroma's first run is what the others are scored against: --only keeps it.
+		if (only >= 0 && c != only && !(g_bChroma && !g_bClean && c == 0)) {
 			continue;
 		}
 		const Config& config = configs[c];

@@ -572,7 +572,8 @@ them because of the code:
   lose about a decibel of psnr-rgb (50.30 → 49.31), and about a decibel of both in 10 bits.
   The filter's build is not what moved them: the released 1.9.1 filter, built on the other
   machine, gives the same 32 rows as the one built here, to 0.001. Which of the card, its
-  driver and the desktop being in HDR does it was not separated.
+  driver and the desktop being in HDR does it was not separated. What it is was found on 26
+  December: this card's processor puts the chroma beside its place (`vp444_probe --place`).
 - **4 in "the DLSS passes against the harness".** The Optical Flow engine does not answer the
   same on the two cards — on the first "zoom 3 %" frame it finds a global motion of
   (-1.59, -2.44) there and (-1.16, -1.28) here — so everything that follows from its vectors

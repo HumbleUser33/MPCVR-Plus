@@ -236,6 +236,8 @@
 #define IDF_CS_11_NET_BENDS             1992
 #define IDF_CS_11_NET_STORE2            1993
 #define IDF_CS_11_NET_STORE3            1994
+// A 4:2:0 plane moved against where the video processor puts the chroma (VPChromaPlace.h)
+#define IDF_PS_11_VP_CHROMA_PLACE       1995
 // The grain where the cleaning took the codec's patches out (Clean/Grain.h)
 #define IDF_CS_11_GRAIN_SUMS            1982
 #define IDF_CS_11_GRAIN_DOSE            1983

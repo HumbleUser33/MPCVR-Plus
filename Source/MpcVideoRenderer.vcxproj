@@ -84,6 +84,7 @@
     <ClCompile Include="DX11VideoProcessorClean.cpp" />
     <ClCompile Include="Clean\Deblock.cpp" />
     <ClCompile Include="Clean\Grain.cpp" />
+    <ClCompile Include="VPChromaPlace.cpp" />
     <ClCompile Include="DX11LogoHider.cpp" />
     <ClCompile Include="Logo\LogoAnalysis.cpp" />
     <ClCompile Include="Logo\LogoLibrary.cpp" />
@@ -188,6 +189,7 @@
     <ClInclude Include="Clean\CleanParams.h" />
     <ClInclude Include="Clean\Deblock.h" />
     <ClInclude Include="Clean\Grain.h" />
+    <ClInclude Include="VPChromaPlace.h" />
     <ClInclude Include="GpuDone.h" />
     <ClInclude Include="DX11LogoHider.h" />
     <ClInclude Include="Logo\LogoAnalysis.h" />

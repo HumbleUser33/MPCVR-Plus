@@ -184,10 +184,12 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 	if (m_D3D11VP.IsReady()) {
 		std::wstring text = std::format(L"D3D11 VP to {}", DXGIFormatToString(m_D3D11OutputFmt));
 		if (bSubsampled && !m_bChromaReplacedVP) {
+			// Re-sited: converted by the processor, from planes moved against where its driver
+			// puts them (VPChromaPlace.h).
 			// Asked for and not done: interlaced pictures have come, and this driver
 			// deinterlaces NV12 alone (ChromaToShaders); or the pass written for this
 			// source and method did not compile; or a format it does not take.
-			text += !m_bVPReplaceChroma ? L", converts chroma"
+			text += !m_bVPReplaceChroma ? (m_VPChromaBack.On() ? L", chroma re-sited" : L", converts chroma")
 				: InterlacedForReal() ? L", converts chroma (interlaced pictures)"
 				: m_bChromaPassFailed ? L", converts chroma (its 4:4:4 pass did not compile)"
 				: L", converts chroma (not replaced in this format)";
@@ -198,7 +200,8 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		if (m_bVPPreEnlarged) {
 			text += std::format(L", to {}x{} for RTX Video HDR", m_TexConvertOutput.desc.Width, m_TexConvertOutput.desc.Height);
 		}
-		Step(L"Processor", text, Ms(CGpuStageTimes::VP));
+		// The chroma moved for it as the sample was copied is part of its work: no step of its own.
+		Step(L"Processor", text, m_VPChromaBack.On() ? Sum(Ms(CGpuStageTimes::VP), Ms(CGpuStageTimes::Prepass)) : Ms(CGpuStageTimes::VP));
 	} else if (m_PSConvColorData.bEnable) {
 		std::wstring text = L"shaders";
 		if (bSubsampled) {

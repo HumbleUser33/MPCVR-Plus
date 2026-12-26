@@ -17,6 +17,7 @@
 #include "IVideoRenderer.h"
 #include "D3D11VP.h"
 #include "Shaders.h"
+#include "VPChromaPlace.h"
 #include <wincodec.h>
 #include <d3dcompiler.h>
 
@@ -969,6 +970,18 @@ VS_OUT main(uint id : SV_VertexID)
 static bool ConvertAfter(Gpu& g, DXGI_FORMAT fmt, int w, int h, ID3D11ShaderResourceView* pRgb, bool pq, double scale10,
 	int superRes, int outW, int outH, Output& out, HRESULT& hrSuperRes, std::string& error)
 {
+	// Each chroma sample taken where the processor will show it, as the filter does; where it is said to be
+	// with MPCVR_VP_CHROMA_PLACE=0, as in the filter again.
+	const wchar_t* place0 = _wgetenv(L"MPCVR_VP_CHROMA_PLACE");
+	const bool bAsSited = place0 && !wcscmp(place0, L"0");
+	VPChroma::Place place = VPChroma::Sited(pq ? Pq2020() : Bt709(false));
+	if (!bAsSited && fmt == DXGI_FORMAT_P010 && g.vendor == PCIV_NVIDIA) {
+		CVPChromaPlace asked;
+		VPChroma::Place found;
+		if (asked.Find(g.dev, g.ctx, g.vendor, fmt, pq ? Pq2020() : Bt709(false), DEINT_Disable, pq, found)) {
+			place = found;
+		}
+	}
 	CD3D11VP vp;
 	DXGI_FORMAT o = DXGI_FORMAT_R10G10B10A2_UNORM;
 	HRESULT hr = vp.InitVideoDevice(g.dev, g.ctx, g.vendor);
@@ -1010,7 +1023,7 @@ static bool ConvertAfter(Gpu& g, DXGI_FORMAT fmt, int w, int h, ID3D11ShaderReso
 		CComPtr<ID3DBlob> a, b;
 		if (planar) {
 			if (FAILED(GetShaderRgbToVideo(RGBTOVIDEO_Luma, pq, w, h, scale10, &a))
-					|| FAILED(GetShaderRgbToVideo(RGBTOVIDEO_Chroma, pq, w, h, scale10, &b))
+					|| FAILED(GetShaderRgbToVideo(RGBTOVIDEO_Chroma, pq, w, h, scale10, &b, place.x, place.y))
 					|| FAILED(g.dev->CreatePixelShader(a->GetBufferPointer(), a->GetBufferSize(), nullptr, &psLuma))
 					|| FAILED(g.dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psChroma))) {
 				error = "the filter's P010 shaders did not compile";
@@ -1509,6 +1522,338 @@ static void FilmTest(Gpu& g)
 }
 
 // ---------------------------------------------------------------------------
+// --place: where the processor puts the chroma of a 4:2:0 picture. One Cr sample in sixteen each way is
+// raised on a flat grey, and the red it gives is read back: the driver's own kernel, sample by sample,
+// and its centre of mass. A sample stands for two luma pixels each way. Said to be sited left
+// (MPEG-2), which is what every colour space the processor is given names, its centre is half a
+// pixel from its left edge and one from its top; sited in the middle, one and one.
+
+struct PlaceSetup {
+	const char* what;
+	DXGI_FORMAT fmt = DXGI_FORMAT_P010;
+	int space = DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709;   // -1: the older call, which names no siting
+	bool pq = false;
+	bool rects = true;
+	int scale = 1;
+	int w = 1280, h = 720;
+	int bind = 0;
+};
+
+static bool PlaceRun(Gpu& g, const PlaceSetup& s, const Picture& p, Output& out)
+{
+	CComPtr<ID3D11VideoDevice> vd;
+	CComPtr<ID3D11VideoContext> vc;
+	CComPtr<ID3D11VideoContext1> vc1;
+	g.dev->QueryInterface(IID_PPV_ARGS(&vd));
+	g.ctx->QueryInterface(IID_PPV_ARGS(&vc));
+	g.ctx->QueryInterface(IID_PPV_ARGS(&vc1));
+	const UINT ow = p.w * s.scale, oh = p.h * s.scale;
+	D3D11_VIDEO_PROCESSOR_CONTENT_DESC cd = { D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE, {}, (UINT)p.w, (UINT)p.h, {}, ow, oh, D3D11_VIDEO_USAGE_PLAYBACK_NORMAL };
+	CComPtr<ID3D11VideoProcessorEnumerator> en;
+	CComPtr<ID3D11VideoProcessor> vp;
+	if (!vd || !vc || !vc1 || FAILED(vd->CreateVideoProcessorEnumerator(&cd, &en)) || FAILED(vd->CreateVideoProcessor(en, 0, &vp))) {
+		return false;
+	}
+	vc->VideoProcessorSetStreamAutoProcessingMode(vp, 0, FALSE);
+	if (s.space >= 0) {
+		vc1->VideoProcessorSetStreamColorSpace1(vp, 0, (DXGI_COLOR_SPACE_TYPE)s.space);
+		vc1->VideoProcessorSetOutputColorSpace1(vp, s.pq ? DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+	} else {
+		D3D11_VIDEO_PROCESSOR_COLOR_SPACE cs = {};
+		cs.YCbCr_Matrix = 1;
+		cs.Nominal_Range = D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235;
+		vc->VideoProcessorSetStreamColorSpace(vp, 0, &cs);
+		vc->VideoProcessorSetOutputColorSpace(vp, &cs);
+	}
+	const RECT src = { 0, 0, p.w, p.h }, dst = { 0, 0, (LONG)ow, (LONG)oh };
+	if (s.rects) {
+		vc->VideoProcessorSetStreamSourceRect(vp, 0, TRUE, &src);
+		vc->VideoProcessorSetStreamDestRect(vp, 0, TRUE, &dst);
+	}
+	CComPtr<ID3D11Texture2D> staged = Upload(g, s.fmt, p), in, rt;
+	D3D11_TEXTURE2D_DESC d = {};
+	if (!staged) {
+		return false;
+	}
+	staged->GetDesc(&d);
+	d.Usage = D3D11_USAGE_DEFAULT;
+	d.CPUAccessFlags = 0;
+	d.BindFlags = s.bind;
+	if (FAILED(g.dev->CreateTexture2D(&d, nullptr, &in))) {
+		return false;
+	}
+	g.ctx->CopyResource(in, staged);
+	D3D11_TEXTURE2D_DESC o = CreateTex2DDesc(DXGI_FORMAT_R10G10B10A2_UNORM, ow, oh, Tex2D_DefaultRTarget);
+	if (FAILED(g.dev->CreateTexture2D(&o, nullptr, &rt))) {
+		return false;
+	}
+	D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivd = {};
+	ivd.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
+	D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC ovd = {};
+	ovd.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
+	CComPtr<ID3D11VideoProcessorInputView> iv;
+	CComPtr<ID3D11VideoProcessorOutputView> ov;
+	if (FAILED(vd->CreateVideoProcessorInputView(in, en, &ivd, &iv)) || FAILED(vd->CreateVideoProcessorOutputView(rt, en, &ovd, &ov))) {
+		return false;
+	}
+	D3D11_VIDEO_PROCESSOR_STREAM st = {};
+	st.Enable = TRUE;
+	st.pInputSurface = iv;
+	return SUCCEEDED(vc->VideoProcessorBlt(vp, ov, 0, 1, &st)) && ReadOutput(g, rt, out);
+}
+
+// Flat grey with Cr raised by 48 codes: nowhere (0), everywhere (1), or on one sample in sixteen (2).
+static Picture PlacePicture(const int w, const int h, const int what)
+{
+	Picture p;
+	p.w = w;
+	p.h = h;
+	p.y.assign((size_t)w * h, 110.0f);
+	p.cb.assign(p.y.size(), 128.0f);
+	p.cr.assign(p.y.size(), what == 1 ? 176.0f : 128.0f);
+	for (int j = 16; what == 2 && j + 1 < h; j += 32) {
+		for (int i = 16; i + 1 < w; i += 32) {
+			for (int k = 0; k < 4; k++) {
+				p.cr[(size_t)(j + (k >> 1)) * w + i + (k & 1)] = 176.0f;
+			}
+		}
+	}
+	return p;
+}
+
+// A soft round patch of Cr on grey, its middle at cx, cy in luma pixels, the chroma sampled where siting
+// says: what comes out of the processor has its middle there too, if the chroma is where it belongs.
+static Picture PatchPicture(const int w, const int h, const double cx, const double cy, const VPChroma::Place at)
+{
+	Picture p = PlacePicture(w, h, 0);
+	for (int j = 0; j + 1 < h; j += 2) {
+		for (int i = 0; i + 1 < w; i += 2) {
+			const double dx = i + at.x - cx, dy = j + at.y - cy;
+			const float cr = 128.0f + (float)(80.0 * std::exp(-(dx * dx + dy * dy) / (2 * 6.0 * 6.0)));
+			for (int k = 0; k < 4; k++) {
+				p.cr[(size_t)(j + (k >> 1)) * w + i + (k & 1)] = cr;
+			}
+		}
+	}
+	return p;
+}
+
+// The patch through the filter's processor, its chroma moved by the filter's own shader or left.
+static bool PatchMiddle(Gpu& g, const DXGI_FORMAT fmt, const DXVA2_ExtendedFormat exFmt, const int deint, const bool pq,
+	const Picture& p, const VPChroma::Shift shift, double& mx, double& my)
+{
+	CD3D11VP vp;
+	DXGI_FORMAT o = DXGI_FORMAT_R10G10B10A2_UNORM;
+	if (FAILED(vp.InitVideoDevice(g.dev, g.ctx, g.vendor)) || FAILED(vp.InitVideoProcessor(fmt, p.w, p.h, exFmt, deint, pq, o))
+			|| FAILED(vp.InitInputTextures(g.dev, true))) {
+		return false;
+	}
+	const RECT rect = { 0, 0, p.w, p.h };
+	vp.SetRectangles(&rect, &rect);
+	CComPtr<ID3D11Texture2D> staged = Upload(g, fmt, p), planes, rt;
+	D3D11_TEXTURE2D_DESC d = CreateTex2DDesc(o, p.w, p.h, Tex2D_DefaultRTarget);
+	if (!staged || FAILED(g.dev->CreateTexture2D(&d, nullptr, &rt))) {
+		return false;
+	}
+	d = CreateTex2DDesc(fmt, p.w, p.h, Tex2D_DefaultShader);
+	CComPtr<ID3D11ShaderResourceView> srv;
+	D3D11_SHADER_RESOURCE_VIEW_DESC sd = {};
+	sd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+	sd.Format = fmt == DXGI_FORMAT_NV12 ? DXGI_FORMAT_R8G8_UNORM : DXGI_FORMAT_R16G16_UNORM;
+	sd.Texture2D.MipLevels = 1;
+	if (FAILED(g.dev->CreateTexture2D(&d, nullptr, &planes)) || FAILED(g.dev->CreateShaderResourceView(planes, &sd, &srv))) {
+		return false;
+	}
+	g.ctx->CopyResource(planes, staged);
+
+	CComPtr<ID3DBlob> vsCode, psCode, errors;
+	CComPtr<ID3D11VertexShader> vs;
+	CComPtr<ID3D11PixelShader> ps;
+	CComPtr<ID3D11Buffer> cb;
+	if (shift.On()) {
+		const float step = fmt == DXGI_FORMAT_NV12 ? 1.0f / 255.0f : 64.0f / 65535.0f;
+		const VPChroma::Constants c = VPChroma::ConstantsFor(shift, p.w / 2, p.h / 2, step);
+		const D3D11_BUFFER_DESC bd = { sizeof(c), D3D11_USAGE_IMMUTABLE, D3D11_BIND_CONSTANT_BUFFER };
+		const D3D11_SUBRESOURCE_DATA init = { &c };
+		if (FAILED(D3DCompile(kWholeTargetVS, strlen(kWholeTargetVS), nullptr, nullptr, nullptr, "main", "vs_4_0", 0, 0, &vsCode, &errors))
+				|| FAILED(g.dev->CreateVertexShader(vsCode->GetBufferPointer(), vsCode->GetBufferSize(), nullptr, &vs))
+				|| FAILED(D3DCompileFromFile(L"..\\..\\Shaders\\d3d11\\ps_vp_chroma_place.hlsl", nullptr, D3D_COMPILE_STANDARD_FILE_INCLUDE, "main", "ps_5_0", 0, 0, &psCode, &errors))
+				|| FAILED(g.dev->CreatePixelShader(psCode->GetBufferPointer(), psCode->GetBufferSize(), nullptr, &ps))
+				|| FAILED(g.dev->CreateBuffer(&bd, &init, &cb))) {
+			printf("  the filter's shader did not compile: %s\n", errors ? (const char*)errors->GetBufferPointer() : "");
+			return false;
+		}
+	}
+	for (int n = 0; n < 3; n++) {
+		ID3D11Texture2D* in = vp.GetNextInputTexture(D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
+		g.ctx->CopyResource(in, staged);
+		if (shift.On()) {
+			D3D11_RENDER_TARGET_VIEW_DESC rd = {};
+			rd.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+			rd.Format = sd.Format;
+			CComPtr<ID3D11RenderTargetView> chroma;
+			if (FAILED(g.dev->CreateRenderTargetView(in, &rd, &chroma))) {
+				return false;
+			}
+			const D3D11_VIEWPORT viewport = { 0, 0, p.w / 2.0f, p.h / 2.0f, 0, 1 };
+			g.ctx->IASetInputLayout(nullptr);
+			g.ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+			g.ctx->VSSetShader(vs, nullptr, 0);
+			g.ctx->PSSetShader(ps, nullptr, 0);
+			g.ctx->PSSetShaderResources(0, 1, &srv.p);
+			g.ctx->PSSetConstantBuffers(0, 1, &cb.p);
+			g.ctx->OMSetRenderTargets(1, &chroma.p, nullptr);
+			g.ctx->RSSetViewports(1, &viewport);
+			g.ctx->Draw(3, 0);
+			g.ctx->OMSetRenderTargets(0, nullptr, nullptr);
+		}
+		if (FAILED(vp.Process(rt, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE, false))) {
+			return false;
+		}
+	}
+	Output out;
+	if (!ReadOutput(g, rt, out)) {
+		return false;
+	}
+	const double grey = out.rgb[3 * ((size_t)8 * p.w + 8)];
+	double sum = 0;
+	mx = my = 0;
+	for (int y = 0; y < p.h; y++) {
+		for (int x = 0; x < p.w; x++) {
+			const double v = out.rgb[3 * ((size_t)y * p.w + x)] - grey;
+			sum += v;
+			mx += v * (x + 0.5);
+			my += v * (y + 0.5);
+		}
+	}
+	mx /= sum;
+	my /= sum;
+	return sum > 0;
+}
+
+// What the filter makes of it (VPChromaPlace.h): what it finds asking the driver, the shift it answers
+// with, and where a patch of colour then comes out.
+static int PlaceBack(Gpu& g)
+{
+	DXVA2_ExtendedFormat sdr = Bt709(false), sdrTop = sdr, pq = Pq2020(), pqTop = pq;
+	sdrTop.VideoChromaSubsampling = pqTop.VideoChromaSubsampling = DXVA2_VideoChromaSubsampling_Cosited;
+	const struct {
+		const char* what;
+		DXGI_FORMAT fmt;
+		DXVA2_ExtendedFormat exFmt;
+		int deint;
+		bool pq;
+	} films[] = {
+		{ "NV12, sited left",                 DXGI_FORMAT_NV12, sdr, DEINT_Disable, false },
+		{ "P010, sited left",                 DXGI_FORMAT_P010, sdr, DEINT_Disable, false },
+		{ "P010, PQ, sited left",             DXGI_FORMAT_P010, pq, DEINT_Disable, true },
+		{ "P010, PQ, sited top-left",         DXGI_FORMAT_P010, pqTop, DEINT_Disable, true },
+		{ "NV12, SDR, sited top-left",        DXGI_FORMAT_NV12, sdrTop, DEINT_Disable, false },
+		{ "NV12, on a processor deinterlacing", DXGI_FORMAT_NV12, sdr, DEINT_Enable, false },
+	};
+	int failures = 0;
+	const int w = 256, h = 192;
+	const double cx = 128.0, cy = 96.0;
+	printf("\nThe filter's answer: what it finds, and a patch of colour in luma pixels from its place\n");
+	printf("  %-36s %-14s %-18s %-16s %s\n", "", "found at", "read off by (1/4)", "left alone", "moved for it");
+	for (const auto& f : films) {
+		CVPChromaPlace asked;
+		VPChroma::Place found;
+		LARGE_INTEGER hz, a, b;
+		QueryPerformanceFrequency(&hz);
+		QueryPerformanceCounter(&a);
+		const bool bFound = asked.Find(g.dev, g.ctx, g.vendor, f.fmt, f.exFmt, f.deint, f.pq, found);
+		QueryPerformanceCounter(&b);
+		const VPChroma::Shift shift = asked.Back(g.dev, g.ctx, g.vendor, f.fmt, f.exFmt, f.deint, f.pq);
+		const Picture patch = PatchPicture(w, h, cx, cy, VPChroma::Sited(f.exFmt));
+		double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+		if (!bFound || !PatchMiddle(g, f.fmt, f.exFmt, f.deint, f.pq, patch, {}, x0, y0)
+				|| !PatchMiddle(g, f.fmt, f.exFmt, f.deint, f.pq, patch, shift, x1, y1)) {
+			printf("  %-36s FAIL: %s\n", f.what, bFound ? "the picture was not converted" : "the driver could not be asked");
+			failures++;
+			continue;
+		}
+		const bool bOk = std::abs(x1 - cx) < 0.05 && std::abs(y1 - cy) < 0.05;
+		printf("  %-36s %+.2f %+.2f    %+d %+d              %+.2f %+.2f      %+.2f %+.2f%s   (%.0f ms to ask)\n", f.what, found.x, found.y,
+			shift.x, shift.y, x0 - cx, y0 - cy, x1 - cx, y1 - cy, bOk ? "" : "   FAIL: not in its place",
+			1000.0 * (b.QuadPart - a.QuadPart) / hz.QuadPart);
+		failures += bOk ? 0 : 1;
+	}
+	printf("\n%d failure(s)\n", failures);
+	return failures;
+}
+
+static void PlaceTest(Gpu& g, const bool bAll)
+{
+	const int bindRT = D3D11_BIND_RENDER_TARGET;
+	const PlaceSetup setups[] = {
+		{ "P010, BT.709, sited left" },
+		{ "P010, twice the size", DXGI_FORMAT_P010, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709, false, true, 2 },
+		{ "NV12, BT.709, sited left", DXGI_FORMAT_NV12 },
+		{ "NV12, twice the size", DXGI_FORMAT_NV12, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709, false, true, 2 },
+		{ "NV12, BT.601", DXGI_FORMAT_NV12, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601 },
+		{ "P010, PQ, sited left", DXGI_FORMAT_P010, DXGI_COLOR_SPACE_YCBCR_STUDIO_G2084_LEFT_P2020, true },
+		{ "P010, PQ, sited top-left", DXGI_FORMAT_P010, DXGI_COLOR_SPACE_YCBCR_STUDIO_G2084_TOPLEFT_P2020, true },
+		{ "P010, the older colour space call", DXGI_FORMAT_P010, -1 },
+		{ "P010, no rectangles", DXGI_FORMAT_P010, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709, false, false },
+		{ "P010, input a render target too", DXGI_FORMAT_P010, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709, false, true, 1, 1280, 720, bindRT },
+		{ "P010, 1920x800", DXGI_FORMAT_P010, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709, false, true, 1, 1920, 800 },
+		{ "P010, 3840x2160", DXGI_FORMAT_P010, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709, false, true, 1, 3840, 2160 },
+		{ "NV12, 720x576", DXGI_FORMAT_NV12, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601, false, true, 1, 720, 576 },
+	};
+	printf("\nWhere a 4:2:0 chroma sample lands, in luma pixels from its own left and top edge\n");
+	printf("  (sited left it belongs at 0.50 across and 1.00 down)\n");
+	for (const PlaceSetup& s : setups) {
+		Output none, all, some;
+		if (!PlaceRun(g, s, PlacePicture(s.w, s.h, 0), none) || !PlaceRun(g, s, PlacePicture(s.w, s.h, 1), all)
+				|| !PlaceRun(g, s, PlacePicture(s.w, s.h, 2), some)) {
+			printf("  %-36s failed\n", s.what);
+			continue;
+		}
+		const int R = 8 * s.scale, W = some.w;   // eight luma pixels round the sample
+		std::vector<double> k((size_t)4 * R * R, 0.0);
+		const auto at = [&](const Output& o, int x, int y) { return (double)o.rgb[3 * ((size_t)y * W + x)]; };
+		const double full = at(all, W / 2, some.h / 2) - at(none, W / 2, some.h / 2);
+		int n = 0;
+		for (int j = 48; j + 32 < s.h; j += 32) {
+			for (int i = 48; i + 32 < s.w; i += 32, n++) {
+				for (int y = 0; y < 2 * R; y++) {
+					for (int x = 0; x < 2 * R; x++) {
+						const int px = i * s.scale - R + x, py = j * s.scale - R + y;
+						k[(size_t)y * 2 * R + x] += (at(some, px, py) - at(none, px, py)) / full;
+					}
+				}
+			}
+		}
+		double sum = 0, mx = 0, my = 0;
+		std::vector<double> across(2 * R, 0.0), down(2 * R, 0.0);
+		for (int y = 0; y < 2 * R; y++) {
+			for (int x = 0; x < 2 * R; x++) {
+				const double v = k[(size_t)y * 2 * R + x] /= n;
+				sum += v;
+				across[x] += v;
+				down[y] += v;
+			}
+		}
+		for (int x = 0; x < 2 * R; x++) {
+			mx += across[x] / sum * ((x + 0.5 - R) / s.scale);
+			my += down[x] / sum * ((x + 0.5 - R) / s.scale);
+		}
+		printf("  %-36s %+.2f across, %+.2f down\n", s.what, mx, my);
+		if (bAll) {
+			const int show = 4 * s.scale;
+			for (const bool bDown : { false, true }) {
+				printf("      %-7s", bDown ? "down" : "across");
+				for (int x = R - show; x < R + show + 2 * s.scale; x++) {
+					printf(" %6.3f", (bDown ? down[x] : across[x]) / (2.0 * s.scale));
+				}
+				printf("\n");
+			}
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
 // --native: RTX Video Super Resolution with nothing to enlarge -- a picture shown at its
 // own size, a 4K film on a 4K screen -- as DLSS's DLAA is. The renderer never asks for it
 // there: it belongs to the turn that resizes, and upstream's levels stop at a source of
@@ -1862,6 +2207,11 @@ int wmain(int argc, wchar_t* argv[])
 	if (argc > 1 && !wcscmp(argv[1], L"--after")) {
 		AfterTest(g);
 		return 0;
+	}
+	if (argc > 1 && !wcscmp(argv[1], L"--place")) {
+		// vp444_probe --place [--kernel]: where the chroma of a 4:2:0 picture is put, and how it is spread.
+		PlaceTest(g, argc > 2 && !wcscmp(argv[2], L"--kernel"));
+		return PlaceBack(g) ? 1 : 0;
 	}
 	if (argc > 1 && !wcscmp(argv[1], L"--native")) {
 		// vp444_probe --native [png]: Super Resolution with nothing to enlarge.

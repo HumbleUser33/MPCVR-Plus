@@ -178,6 +178,8 @@ REM The grain laid where the cleaning took the patches out: how much, and the gr
 %fxc_cs5% /Fo "%workdir%\cs_grain_dose.cso" "d3d11\cs_grain_dose.hlsl" /DPASS=1
 %fxc_ps5% /Fo "%workdir%\ps_grain.cso"      "d3d11\ps_grain.hlsl" /DQUANTIZATION=255
 %fxc_ps5% /Fo "%workdir%\ps_grain_10.cso"   "d3d11\ps_grain.hlsl" /DQUANTIZATION=1023
+REM The chroma moved against where the video processor puts it
+%fxc_ps5% /Fo "%workdir%\ps_vp_chroma_place.cso" "d3d11\ps_vp_chroma_place.hlsl"
 %fxc_cs5% /Fo "%workdir%\cs_grid_measure1.cso"  "d3d11\cs_deblock_grid.hlsl" /DPASS=0 /DCHANNELS=1
 %fxc_cs5% /Fo "%workdir%\cs_grid_measure2.cso"  "d3d11\cs_deblock_grid.hlsl" /DPASS=0 /DCHANNELS=2
 %fxc_cs5% /Fo "%workdir%\cs_grid_decide.cso"  "d3d11\cs_deblock_grid.hlsl" /DPASS=1
