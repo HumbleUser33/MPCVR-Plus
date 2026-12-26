@@ -1,10 +1,11 @@
 # The reference numbers
 
-`run_all_report.txt` here is what the whole battery measured on 24 December 2026, on an
+`run_all_report.txt` here is what the whole battery measured on 26 December 2026, on an
 RTX 4060 (driver 621.40) with the Windows desktop in HDR, Windows' hardware-accelerated GPU
 scheduling on and NVIDIA's *Prefer maximum performance* set in the driver's global settings,
-all forty-nine steps green. The filter and the tools are the code of `b1b581c8`, as the
-report's commit line says, both built by MSVC 14.44. `run_all.cmd` masks
+all fifty steps green. The filter and the tools are the code of `8a5174ec`, as the
+report's commit line says, both built by MSVC 14.44; two of the steps were measured again two hours
+later, by the bench of `b96bcd25` and the same filter (the next section but one). `run_all.cmd` masks
 the working folder and the user's profile in it (`<repo>`, `%USERPROFILE%`). It is the thing a
 merge from upstream is compared against, at step 8 of
 [MERGING-UPSTREAM.md](../../../MERGING-UPSTREAM.md):
@@ -38,6 +39,37 @@ down. The tables move with:
 So the baseline is a local artefact of a known-good state, not a universal truth. When a
 merge lands and the numbers are explained, replace this file with the new report — that is
 step 10.
+
+## 26 December 2026: the grain, OccFGv2 with RIFE's motion, and faint lines given back
+
+Against the report of 24 December (`b1b581c8`), 4206 rows compared, 28 moved, 3 gone and 5 new, no failure
+in either; fifty steps where there were forty-nine, on the same machine, driver and saved settings. The code
+since is `b1ecc795` to `8a5174ec`: a grain where the cleaning took patches out, OccFGv2 weighing the motion
+RIFE finds, Neural Deblock giving back the faint lines it takes for the edge of a patch, and the block grid
+on a line of its own in the statistics.
+
+- **Two steps are not of the same run.** Both "artifact removal through the filter" failed in the battery,
+  six times each, and the fault was the bench's: it scored the deblocking with the grain that this machine's
+  settings had kept over it. `b96bcd25` puts the grain off there. The two steps were run again as the battery
+  runs them, on the filter it had measured, and stand in the report in the place of the first ones; nothing
+  else of it was touched.
+- The new step is "the grain over the cleaning", `--tgrain`, which answers in verdicts. The 5 new rows are of
+  "artifact removal on film": a faint line across a flat wall, at the angles Neural Deblock looks along.
+- The 3 rows gone are of "the HDR curve's tune and the player's Play", where the player plays again while the
+  tune measures and stops it: after seven places of sixteen this time, ten before. Those seven are the same.
+- 28 rows moved:
+  - 13 of the logo step, its logos through x264 alone, as from one run to the next; the largest 45.26 to
+    45.96 dB, the better;
+  - 8 of the two steps run again, the block grid told on a line of its own and no longer on theirs. Their
+    scores are those of before to 0.01 dB;
+  - 1 of "artifact removal on film": Neural Deblock 5 on the film hardly compressed, 52.90 to 53.01 dB on its
+    flat surfaces. Of that step's 2195 figures 209 moved at all, every other one by less than 0.1 dB;
+  - the brightest pixel of "the HDR curve on an RTX Video HDR picture", 612.4 to 606.9 nits. It had not moved
+    in four references, so the step was played again, four times by this filter and four by 3.6's, in turns:
+    606.9 every time, so it is not the code's; what changed on the machine since is not known;
+  - 2 of "HDR settings changed while playing", 0.7 of a picture a second counted over a moment, and 3 times:
+    the Totals of the snapshot step and of the HDR curve's, 0.1 ms, and the pipeline's upload to done, 9.76 ms
+    for 10.23.
 
 ## 24 December 2026: the code of 3.6
 
