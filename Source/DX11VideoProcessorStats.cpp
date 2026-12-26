@@ -157,7 +157,10 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		Step(L"Logo", m_bLogoActive ? m_Logo.Status() : m_strLogoWhyNot, bWorks ? Ms(CGpuStageTimes::Logo) : -1.0);
 	}
 	if (m_iDeblock != DEBLOCK_Off || m_bDeband) {
-		Step(L"Artifacts", m_strCleanStatus + GridText(), Sum(Sum(Ms(CGpuStageTimes::Deblock), Ms(CGpuStageTimes::Deband)), Ms(CGpuStageTimes::Grain)));
+		Step(L"Artifacts", m_strCleanStatus, Sum(Sum(Ms(CGpuStageTimes::Deblock), Ms(CGpuStageTimes::Deband)), Ms(CGpuStageTimes::Grain)));
+		if (const std::wstring grid = GridText(); !grid.empty()) {
+			SubStep(L"block grid", grid, -1);
+		}
 	}
 
 	// The chroma rebuilt by the shaders and handed to the processor in 4:4:4, as the

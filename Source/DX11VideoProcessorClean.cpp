@@ -302,7 +302,9 @@ void CDX11VideoProcessor::UpdateCleanStatus()
 	m_strCleanStatus = what + L": " + (CleaningAllowed() ? PlanesWhyNot() : L"left to RTX Video Super Resolution");
 }
 
-// What the measure of the codec's grid says of the film, for the statistics.
+// What the measure of the codec's grid says of the film, for the statistics: a line of its own, there as long
+// as the measure is made. It changes from picture to picture, and after the step's own text it took that to a
+// second line and back, and all the lines under it with it.
 std::wstring CDX11VideoProcessor::GridText()
 {
 	if (!m_bCleanFilters || !DeblocksOnGrid()) {
@@ -310,12 +312,12 @@ std::wstring CDX11VideoProcessor::GridText()
 	}
 	m_bGridRead = m_GridDeblock.Read(m_pDeviceContext, m_GridReading) || m_bGridRead;
 	if (!m_bGridRead) {
-		return {};
+		return L"not measured yet";
 	}
 	if (m_GridReading.limit <= 0) {
-		return m_bCleanByNet ? L" (no block grid)" : L" (no block grid: left as it is)";
+		return m_bCleanByNet ? L"none" : L"none, picture left as it is";
 	}
-	return std::format(L" (grid x{:.2f}, {:.1f} levels)", m_GridReading.ratio, m_GridReading.limit);
+	return std::format(L"steps x{:.2f}, moved by {:.1f} levels", m_GridReading.ratio, m_GridReading.limit);
 }
 
 // One plane of the source as the cleaning reads it, and its size.
