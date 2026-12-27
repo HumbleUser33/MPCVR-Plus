@@ -1547,6 +1547,29 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 					}
 					Check(bRife && !maker.GiveRife(ctx, 0, t) && maker.TakeRife(ctx, 0, 0) && maker.Made(0).desc.Width == (UINT)W,
 						std::format("RIFE asked for its pictures after its motion makes them, at {}x{}", W, H).c_str());
+					// From one to the other and back, as a finger on the list does it: the session let go of
+					// ends on its own thread while the next one is made, and ONNX Runtime has one
+					// environment a process, whose end is not to be met half way by the next one's start.
+					// Its status is the name of its model and engine, one a kind; anything else says what it
+					// was refused.
+					std::wstring model[2] = { {}, maker.RifeStatus() }, refused;
+					int nReady = 0;
+					constexpr int kSwitches = 10;
+					for (int i = 0; i < kSwitches; i++) {
+						maker.SetGenerator(i & 1 ? Gen::Rife : Gen::OccRife, mode);
+						const bool bReady = settle();
+						const std::wstring status = maker.RifeStatus();
+						if (i == 0) {
+							model[0] = status;
+						}
+						if (bReady && status == model[i & 1] && status.find(L"(TensorRT:") == std::wstring::npos) {
+							nReady++;
+						} else if (refused.empty()) {
+							refused = status;
+						}
+					}
+					Check(nReady == kSwitches, std::format("RIFE's motion, then its pictures, and back, ready on the same engine {} times of {} at {}x{} ({}{})",
+						nReady, kSwitches, W, H, (const char*)CW2A(model[1].c_str()), refused.empty() ? std::string() : ", then " + std::string(CW2A(refused.c_str()))).c_str());
 					maker.SetGenerator(Gen::EchoFG, mode);
 				}
 			}

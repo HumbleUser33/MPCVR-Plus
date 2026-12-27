@@ -75,6 +75,14 @@ constexpr wchar_t kTrtFolder[] = L"onnxruntime_ep_nv_tensorrt_rtx";
 constexpr wchar_t kTrtPlugin[] = L"onnxruntime_providers_nv_tensorrt_rtx.dll";
 constexpr char kTrtEp[] = "NvTensorRTRTXExecutionProvider";
 
+// ONNX Runtime has one environment a process, which it counts the holders of. The last one's
+// ReleaseEnv only puts it out of sight under ONNX Runtime's lock and destroys it after, and a
+// CreateEnv from another thread meanwhile is refused ("Only one instance of LoggingManager...").
+// A generator let go of ends on its own thread while the next one starts on another, and with
+// TensorRT, whose plugin leaves with the environment, that end is long enough to be met: one switch
+// in ten from RIFE to OccFGv2 + RIFE left RIFE out. So one is made or let go of at a time.
+std::mutex g_envLock;
+
 } // namespace
 
 // MPCVR_RIFE_DIR, for the measuring tools, names a folder of its own; then the folder RIFE beside
@@ -704,9 +712,14 @@ bool CRifeGenerator::ShareWithTensorRT(ID3D12Resource* pBuffer, const int64_t* s
 bool CRifeGenerator::CreateSession(const std::wstring& modelPath, const std::wstring& trtDir)
 {
 	m_bTrt = !trtDir.empty();
+	{
+		std::lock_guard lock(g_envLock);
+		if (!OrtOk(m_api->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "mpcvr-rife", &m_env), "environment")) {
+			return false;
+		}
+	}
 	OrtSessionOptions* so = nullptr;
-	if (!OrtOk(m_api->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "mpcvr-rife", &m_env), "environment")
-			|| !OrtOk(m_api->CreateSessionOptions(&so), "session options")) {
+	if (!OrtOk(m_api->CreateSessionOptions(&so), "session options")) {
 		return false;
 	}
 	// One stream, no thread of ONNX Runtime's own.
@@ -1115,6 +1128,7 @@ void CRifeGenerator::ReleaseSession()
 		}
 		// TensorRT's plugin stays registered with the environment, which unregisters it as it goes.
 		if (m_env) {
+			std::lock_guard lock(g_envLock);
 			m_api->ReleaseEnv(m_env);
 		}
 	}
