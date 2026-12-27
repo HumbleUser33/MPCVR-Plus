@@ -9,7 +9,7 @@ stutter. The rest waits until you turn it on.
 | | |
 |---|---|
 | **Scaling** | seven upscalers chosen by measurement — ArtCNN C4F16 DS, Anime4K CNN x2 M AR, FSRCNNX 8/16, RAVU-zoom and the anti-ringing versions — and Spline36 among the downscalers, both lists ordered best first |
-| **Chroma** | six more methods, libplacebo's EWA Lanczos Sharp the default, and a 4:4:4 pre-pass that hands the hardware video processor a full picture: its own chroma comes out 5.6 to 7.0 dB under the shaders' on 10-bit film |
+| **Chroma** | six more methods, libplacebo's EWA Lanczos Sharp the default, and a 4:4:4 pre-pass that hands the hardware video processor a full picture: its own chroma comes out 5 to 7 dB under the shaders' on 10-bit film |
 | **Detail** | deblocking (on the codec's own grid, by a network of our own, PP7 or SPP) and debanding on the decoded planes, a fine grain where they repaired something, and sharpening after the resize (Adaptive-Sharpen, Unsharp + Clamp, AMD CAS), each with five calibrated levels; DLSS's DLAA as a picture cleaner; a dither whose pattern moves; a TV channel's logo found and hidden |
 | **DLSS 5 NR** | NVIDIA neural reconstruction (NGX feature 18) with a temporal stabilizer made for video, on the picture reduced where the card cannot carry it whole |
 | **DLSS SR** | DLSS Super Resolution 4.5 for enlarging, and DLAA at native size or after downscaling (experimental) |
@@ -4757,7 +4757,7 @@ statistics drawn over it, as `scalers_<n>_stats.bmp`, which is how the overlay's
 `--vp` leaves the hardware video processor the formats it is set for, to see it convert.
 
 `--mainpage` shows the settings page of the built filter for a few seconds and saves it as
-`proppage.bmp`, without a player; `--section N` opens one of the seven tabs, and with no
+`proppage.bmp`, without a player; `--section N` opens one of the ten tabs, and with no
 `--section` the page says which tab it came back to on its own; `--click <id>` then clicks one control and saves
 the page again as `proppage_clicked.bmp`, which is how the greying is checked. `--mainpage`
 also prints the *Chroma upsampling* and *Upscaling* lists as the page really built them, each
@@ -4767,7 +4767,7 @@ frame halved, as 4:2:0 and as 4:4:4 at its own size, and measures what each chro
 rebuilds against the 4:4:4 one — every method the list offers, and each of them again through
 the video processor with the chroma replacement on, which is where a chroma pass that
 leaves a render target behind shows up as a colour cast. The hardware processor's own chroma
-comes out between Nearest and Bilinear, 1.7 dB under Catmull-Rom along luma edges.
+comes out between Nearest and Bilinear, 1.5 dB under Catmull-Rom along luma edges.
 
 `--toggle` changes one setting at a time while the film plays, from the thread that owns the
 window as the player does, and checks three things: that the call comes back, that the

@@ -68,7 +68,7 @@ numbers and how they were taken.
 
 - **"Use this method instead of the video processor's chroma upsampling"**: the shaders
   rebuild the colour and hand the GPU's video processor a full 4:4:4 picture. The
-  processor's own chroma comes out between Nearest and Bilinear: 5.6 to 7.0 dB less colour
+  processor's own chroma comes out between Nearest and Bilinear: 5 to 7 dB less colour
   on 10-bit film.
   - Deinterlacing, RTX Video HDR and HDR passthrough carry on. Interlaced video keeps the
     processor's own chroma, since it alone can deinterlace.
