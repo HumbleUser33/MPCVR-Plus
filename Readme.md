@@ -193,8 +193,53 @@ what was not found. The Win32 filter has none of DLSS, VFG or RIFE.
 | DLSS 5 NR | `nvngx_dlssnr.dll`, and `dlss\nvngx.dll` from the filter's zip | `dlss\` beside the filter, or where the *DLL* field says | NVIDIA publishes no download of it: it comes only inside the games that use DLSS 5, under their licence. Copies posted elsewhere on the web are not NVIDIA's | NVIDIA's, not redistributable |
 | NVIDIA VFG (*Pictures made by*) | `NVVideoEffects.dll`, `nvVFXVideoFrameGeneration.dll`, `NVCVImage.dll`, `nvngxruntime.dll`, `cudart64_12.dll`: 5 of the 19 files of the package's `nvvfx\libs`, 211 MB. RTX 40 and later | A folder `nvidia-vfx` beside the filter | NVIDIA's package index, no account: [pypi.nvidia.com/nvidia-vfx](https://pypi.nvidia.com/nvidia-vfx/), `nvidia_vfx-0.2.0.0-cp312-abi3-win_amd64.whl` (436 MB). A `.whl` is a zip: its folder `nvvfx\libs` holds them | NVIDIA's licences, in the `.whl`'s `nvidia_vfx-0.2.0.0.dist-info\licenses` |
 | The Visual C++ runtime, for NVIDIA VFG | `msvcp140.dll`, `vcruntime140.dll` | Installed in Windows; most PCs have it | Microsoft's Visual C++ Redistributable: [vc_redist.x64.exe](https://aka.ms/vs/17/release/vc_redist.x64.exe) | Microsoft's |
-| RIFE | The folder `RIFE`: `onnxruntime.dll`, `DirectML.dll`, `msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll`, `rife_v4.26_fp16_flow.onnx` | Beside the filter | `MPCVR-Plus-RIFE-<version>.zip`, beside the filter's `MPCVR-Plus-<version>.zip` on this project's release page (`build_mpcvr.cmd` makes it as `MpcVideoRenderer-RIFE-<build>.zip`) | Their licences, in the folder |
-| RIFE on TensorRT for RTX (optional) | `onnxruntime_providers_nv_tensorrt_rtx.dll`, `tensorrt_rtx_1_8.dll`, `tensorrt_onnxparser_rtx_1_8.dll`, `cudart64_12.dll`: 4 of the package's, 192 MB; its `tensorrt_plugins.dll` and its Python files are not needed, and the whole folder works as well. RTX 30 and later | A folder `onnxruntime_ep_nv_tensorrt_rtx` in `RIFE` | [pypi.org](https://pypi.org/project/onnxruntime-ep-nv-tensorrt-rtx-cu12/#files), no account: `onnxruntime_ep_nv_tensorrt_rtx_cu12-0.5.1-py3-none-win_amd64.whl` (105 MB), the version tested. Its folder `onnxruntime_ep_nv_tensorrt_rtx` is the one | NVIDIA's [TensorRT for RTX licence](https://docs.nvidia.com/deeplearning/tensorrt-rtx/latest/reference/sla.html); the plugin Apache 2.0 |
+| RIFE, OccFGv2 + RIFE | The folder `RIFE`: `onnxruntime.dll`, `DirectML.dll`, `msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll`, `rife_v4.26_fp16_flow.onnx` | Beside the filter | `MPCVR-Plus-RIFE-<version>.zip`, beside the filter's `MPCVR-Plus-<version>.zip` on this project's release page (`build_mpcvr.cmd` makes it as `MpcVideoRenderer-RIFE-<build>.zip`) | Their licences, in the folder |
+| Both on TensorRT for RTX (optional) | `onnxruntime_providers_nv_tensorrt_rtx.dll`, `tensorrt_rtx_1_8.dll`, `tensorrt_onnxparser_rtx_1_8.dll`, `cudart64_12.dll`: 4 of the package's, 192 MB; its `tensorrt_plugins.dll` and its Python files are not needed, and the whole folder works as well. RTX 30 and later | A folder `onnxruntime_ep_nv_tensorrt_rtx` in `RIFE` | [pypi.org](https://pypi.org/project/onnxruntime-ep-nv-tensorrt-rtx-cu12/#files), no account: `onnxruntime_ep_nv_tensorrt_rtx_cu12-0.5.1-py3-none-win_amd64.whl` (105 MB), the version tested. Its folder `onnxruntime_ep_nv_tensorrt_rtx` is the one | NVIDIA's [TensorRT for RTX licence](https://docs.nvidia.com/deeplearning/tensorrt-rtx/latest/reference/sla.html); the plugin Apache 2.0 |
+
+### What the folder looks like with every feature
+
+The example is MPC-HC's; with MPC-BE it is the same beside the `MpcVideoRenderer64.ax` it uses.
+Nothing in it is required but the filter itself: leave out what you do not want, and only that
+feature is missing.
+
+```
+C:\Program Files\MPC-HC\
+└── MPCVR\
+    ├── MpcVideoRenderer64.ax                          the filter, from its zip
+    │
+    ├── dlss\
+    │   ├── nvngx.dll                                  from the filter's zip: DLSS 5 NR needs it
+    │   ├── nvngx_dlss.dll                             DLSS Super Resolution, DLAA
+    │   └── nvngx_dlssnr.dll                           DLSS 5 NR
+    │
+    ├── nvidia-vfx\                                    NVIDIA VFG (RTX 40 and later)
+    │   ├── cudart64_12.dll
+    │   ├── NVCVImage.dll
+    │   ├── nvngxruntime.dll
+    │   ├── nvVFXVideoFrameGeneration.dll
+    │   └── NVVideoEffects.dll
+    │
+    └── RIFE\                                          the RIFE zip: RIFE, and OccFGv2 + RIFE
+        ├── DirectML.dll
+        ├── msvcp140.dll
+        ├── onnxruntime.dll
+        ├── rife_v4.26_fp16_flow.onnx
+        ├── vcruntime140.dll
+        ├── vcruntime140_1.dll
+        │
+        └── onnxruntime_ep_nv_tensorrt_rtx\           optional: both of them on TensorRT (RTX 30 and later)
+            ├── cudart64_12.dll
+            ├── onnxruntime_providers_nv_tensorrt_rtx.dll
+            ├── tensorrt_onnxparser_rtx_1_8.dll
+            └── tensorrt_rtx_1_8.dll
+```
+
+- About 680 MB in all, nearly all of it NVIDIA's.
+- The two `cudart64_12.dll` are not the same version: each stays in the folder it came in.
+- The RIFE zip also holds a `README.txt` and a folder `licenses`, which nothing needs to run.
+- To see what was found: the *Frame generation* tab says whether VFG's files are there, or RIFE's
+  once it is chosen, and the statistics (Ctrl+J) name what runs, or say why it does not. Their *RIFE*
+  line ends its model's name on `TensorRT` or `DirectML`, whichever runs it.
 
 Where each file of the RIFE zip comes from, and how to install the filter in MPC-BE and in
 MPC-HC: [What you need](README-DLSS5.md#what-you-need), in the manual.
