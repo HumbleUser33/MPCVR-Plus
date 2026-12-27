@@ -1,11 +1,11 @@
 # The reference numbers
 
-`run_all_report.txt` here is what the whole battery measured on 26 December 2026, on an
+`run_all_report.txt` here is what the whole battery measured on 27 December 2026, on an
 RTX 4060 (driver 621.40) with the Windows desktop in HDR, Windows' hardware-accelerated GPU
 scheduling on and NVIDIA's *Prefer maximum performance* set in the driver's global settings,
-all fifty steps green. The filter and the tools are the code of `8a5174ec`, as the
-report's commit line says, both built by MSVC 14.44; two of the steps were measured again two hours
-later, by the bench of `b96bcd25` and the same filter (the next section but one). `run_all.cmd` masks
+all fifty-one steps green. The filter and the tools are the code of `370aebc7`, as the
+report's commit line says, both built by MSVC 14.44; four of the steps were measured again within the
+quarter of an hour, by the filter of `efde3747` (the next section but one). `run_all.cmd` masks
 the working folder and the user's profile in it (`<repo>`, `%USERPROFILE%`). It is the thing a
 merge from upstream is compared against, at step 8 of
 [MERGING-UPSTREAM.md](../../../MERGING-UPSTREAM.md):
@@ -40,6 +40,36 @@ So the baseline is a local artefact of a known-good state, not a universal truth
 merge lands and the numbers are explained, replace this file with the new report — that is
 step 10.
 
+## 27 December 2026: the chroma of an NVIDIA processor put back in its place
+
+Against the report of 26 December (`8a5174ec`), 4208 rows compared, 38 moved, none gone and 20 new, no failure
+in either; fifty-one steps where there were fifty, on the same machine, driver and saved settings. The code
+since is `370aebc7`, the chroma this card's processor puts beside its place handed to it moved the other way,
+and `efde3747`, the player's Play during the HDR curve's tune.
+
+- **Four steps are not of the same run**, those of the curve's tune on a film. In the battery "the HDR curve's
+  tune and the player's Play" failed: the tune never saw the player play, and went to its end. The chroma has
+  no part in it. The tune learnt of the Play when the graph passed it on, between two of its seeks if there was
+  room, which the references had after 7 to 15 places of sixteen; played again, the step failed once in six.
+  `efde3747` asks the graph itself before each place, and six runs out of six stopped after 7 or 8. The four
+  steps were run again on that filter as the battery runs them, and stand in the report in the place of the
+  first ones; nothing else of it was touched.
+- The new step is "where the processor puts the chroma", `--place`, and the 20 new rows are its own: where the
+  driver lands a chroma sample, half a pixel right and one up of its place, and a patch of colour once the
+  filter has moved it, 0.02 of a pixel from its place at most.
+- 38 rows moved:
+  - 4 are what the correction is for, the hardware processor's own chroma in "chroma through the filter": 46.84
+    to 52.40 dB in 8 bits, 45.96 to 50.05 in 10, and 43.29 to 49.23 and 43.04 to 48.57 on the edges;
+  - 20 of the three steps of the curve's tune that measure: the brightest pixel of a place 1 to 3 nits from
+    what it was, and once its 90th percentile by 0.1. With `MPCVR_VP_CHROMA_PLACE=0` the sixteen places give
+    the old report's figures, every one;
+  - 1 of "the HDR curve on an RTX Video HDR picture", its brightest pixel, 606.9 to 610.2 nits. Without the
+    correction it is 612.4, what it was in the four references before the last; and 606.9, to the tenth, is
+    what it is with Super Resolution off;
+  - 11 of the logo step, its logos through x264 alone, as from one run to the next; the largest of its
+    scores 39.99 to 40.62 dB, the better;
+  - 2 times: the Total of the snapshot step, 0.1 ms, and the pipeline's upload to done, 10.17 ms for 9.76.
+
 ## 26 December 2026: the grain, OccFGv2 with RIFE's motion, and faint lines given back
 
 Against the report of 24 December (`b1b581c8`), 4206 rows compared, 28 moved, 3 gone and 5 new, no failure
@@ -66,7 +96,8 @@ on a line of its own in the statistics.
     flat surfaces. Of that step's 2195 figures 209 moved at all, every other one by less than 0.1 dB;
   - the brightest pixel of "the HDR curve on an RTX Video HDR picture", 612.4 to 606.9 nits. It had not moved
     in four references, so the step was played again, four times by this filter and four by 3.6's, in turns:
-    606.9 every time, so it is not the code's; what changed on the machine since is not known;
+    606.9 every time, so it is not the code's. Found the day after: that is the picture without Super
+    Resolution, which the driver gives to one program at a time and did not give to the bench that evening;
   - 2 of "HDR settings changed while playing", 0.7 of a picture a second counted over a moment, and 3 times:
     the Totals of the snapshot step and of the HDR curve's, 0.1 ms, and the pipeline's upload to done, 9.76 ms
     for 10.23.
