@@ -212,6 +212,7 @@ void CMpcVideoRenderer::HdrTuneRun(IFilterGraph* pGraph, int mode)
 		pMC->Pause();
 	}
 	pMC->GetState(2000, &state);
+	const bool bPaused = state == State_Paused;
 	LONGLONG back = 0;
 	pMS->GetCurrentPosition(&back);
 	report += std::format(L"film of {}, {}, at {}\n", Seconds(duration), bWasRunning ? L"playing" : L"paused", Seconds(back));
@@ -228,6 +229,13 @@ void CMpcVideoRenderer::HdrTuneRun(IFilterGraph* pGraph, int mode)
 	std::vector<HdrCurveTune::Stats> pictures;
 	int misses = 0, missesInARow = 0;
 	for (int i = 0; i < kPlaces && !m_HdrTune.AbortedNow(); i++) {
+		// The player's Play reaches Run() only once every filter of the graph has its picture,
+		// and the next place's seek takes it away again: it was seen after 7 to 15 places, or
+		// not before the last. The graph itself answers with the state it was last asked for.
+		if (bPaused && SUCCEEDED(pMC->GetState(0, &state)) && state == State_Running) {
+			m_HdrTune.Abort(CHdrTuneProbe::ExternalRun);
+			break;
+		}
 		if (GetTickCount64() - start >= kSamplingMs || missesInARow >= kMissesInARow) {
 			break;
 		}
