@@ -107,6 +107,10 @@ public:
 	static const wchar_t* QualityModeName(int mode);
 
 	static std::vector<std::wstring> CandidateDllPaths(const wchar_t* pConfigured);
+	// The first of them that exists, in full; empty when none does.
+	static std::wstring LocateDll(const wchar_t* pConfigured);
+	// Whether there is one a session would take, for the settings page: nothing is loaded.
+	static bool DllFound(const wchar_t* pConfigured);
 
 	// Every log line, and every NGX log line, as it happens: the harness prints
 	// them, so a crash inside NGX still shows how far it got.

@@ -122,6 +122,7 @@ private:
 	void EnableControls();
 	std::wstring FilterText(const char* field) const;   // a line the renderer has for the page, empty if none
 	void ShowDlssStatuses();
+	void ShowDllsFound();        // whether each DLSS DLL is where the filter looks for it
 	void ShowLogoStatus();   // what hiding the channel's logo is doing, read from the renderer
 	void ShowFrameGenStatus();   // whether NVIDIA VFG's runtime is there to be loaded
 	void ShowFrameGenTarget();   // what the target asks of the screen
@@ -151,6 +152,7 @@ private:
 	// Nothing tells a page that the renderer changed under it, and the toggle key
 	// can switch DLSS 5 NR while this is open.
 	static constexpr UINT_PTR kRefreshTimer = 1;
+	static constexpr UINT_PTR kDllTimer = 2;
 
 	// tag: a value unique among this dialog's tools and never a window handle.
 	void AddHint(int id, LPCWSTR text, UINT_PTR tag);

@@ -34,6 +34,8 @@
 #include "../FrameGen/rife/RifeGenerator.h"
 #include "../FrameGen/ScreenRate.h"
 #include "../DLSS/NgxRuntime.h"
+#include "../DLSS/DlssNR.h"
+#include "../DLSS/DlssSR.h"
 #include <span>
 
 #pragma comment(lib, "uxtheme.lib")
@@ -583,7 +585,7 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"Off: plays the HDR10 or HLG layer." },
 	{ IDC_COMBO10,
 		L"Passthrough: HDR sent unchanged, the display tone maps it.\n"
-		"Tone map: HDR fitted to the display's peak (Nits). Spline and BT.2390 keep the brightness of "
+		"Tone map: HDR fitted to the display's peak below. Spline and BT.2390 keep the brightness of "
 		"ordinary white; ACES darkens it.\n"
 		"Off (SDR): converted to SDR, as set on the right.\n"
 		"HDR output needs an HDR display with Windows HDR on." },
@@ -638,7 +640,7 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"Punch: more contrast, highlights capped at 1200 nits.\n"
 		"Custom: your own values." },
 	{ IDC_HDRCURVE_NITS,
-		L"Your display's real peak brightness, in nits: the same setting as Nits on the HDR tab. The "
+		L"Your display's real peak brightness, in nits: the same setting as on the HDR tab. The "
 		"presets' highlights follow it." },
 	{ IDC_HDRCURVE_STRENGTH,
 		L"0%: no change. 100%: the curve as it is. 200%: twice as much. The peak cap does not follow "
@@ -1188,7 +1190,9 @@ void CVRSettingsPPage::EnableControls()
 	Enable(IDC_SLIDER2, m_SetsPP.bConvertToSdr);
 	Enable(IDC_STATIC_SDRTM, m_SetsPP.bConvertToSdr);
 	Enable(IDC_COMBO_SDRTM, m_SetsPP.bConvertToSdr);
-	Enable(IDC_EDIT_DISPLAYMAX, m_SetsPP.bHdrLocalToneMapping);
+	for (const int id : { IDC_STATIC100, IDC_EDIT_DISPLAYMAX, IDC_STATIC_DISPLAYMAX_UNIT }) {
+		Enable(id, m_SetsPP.bHdrLocalToneMapping);
+	}
 	// The Dolby Vision method and the measured peak qualify a tone mapping, as upstream has it.
 	{
 		const BOOL bLocal = m_SetsPP.bUseD3D11 && m_SetsPP.bHdrLocalToneMapping && IsWindows10OrGreater();
@@ -1311,7 +1315,7 @@ void CVRSettingsPPage::EnableControls()
 	// can be fixed without enabling it first.
 	const BOOL bD3D11 = m_SetsPP.bUseD3D11;
 	const BOOL bNROn  = bD3D11 && m_SetsPP.bDlssNR;
-	for (const int id : { IDC_DLSSNR_ENABLE, IDC_STATIC27, IDC_EDIT7, IDC_BUTTON2, IDC_STATIC29, IDC_COMBO13 }) {
+	for (const int id : { IDC_DLSSNR_ENABLE, IDC_STATIC27, IDC_EDIT7, IDC_DLSSNR_DLL_FOUND, IDC_BUTTON2, IDC_STATIC29, IDC_COMBO13 }) {
 		Enable(id, bD3D11);
 	}
 	for (const int id : { IDC_CHECK21, IDC_CHECK23, IDC_COMBO11, IDC_COMBO12,
@@ -1333,7 +1337,7 @@ void CVRSettingsPPage::EnableControls()
 
 	// DLSS Super Resolution does not depend on DLSS 5 NR: another DLL, another session.
 	// It and the DLAA Picture cleaner on the Detail tab are one or the other (Greying.h).
-	for (const int id : { IDC_STATIC35, IDC_STATIC37, IDC_EDIT9, IDC_BUTTON4 }) {
+	for (const int id : { IDC_STATIC35, IDC_STATIC37, IDC_EDIT9, IDC_DLSSSR_DLL_FOUND, IDC_BUTTON4 }) {
 		Enable(id, bD3D11);
 	}
 	Enable(IDC_CHECK25, grey.bDlssSRBox);
@@ -1353,7 +1357,7 @@ void CVRSettingsPPage::EnableControls()
 	Enable(IDC_DLAA_AFTER_NR, grey.bDlaaAfterNRBox);
 
 	// The HDR curve (Greying.h): its box with Direct3D 11 on Windows 10, the rest with the box.
-	// The display's peak is the HDR tab's Nits, greyed there in passthrough, where the curve
+	// The display's peak is the HDR tab's too, greyed there in passthrough, where the curve
 	// still uses it: here it follows the curve's box.
 	Enable(IDC_HDRCURVE_ENABLE, grey.bHdrCurveBox);
 	for (const int id : { IDC_STATIC_HDRCURVE_PRESET, IDC_HDRCURVE_PRESET, IDC_STATIC_HDRCURVE_STRENGTH,
@@ -1468,6 +1472,7 @@ HRESULT CVRSettingsPPage::OnActivate()
 	FillCombos();
 
 	ShowDlssStatuses();
+	ShowDllsFound();
 	ShowLogoStatus();
 
 	SetControls();
@@ -1501,6 +1506,7 @@ HRESULT CVRSettingsPPage::OnActivate()
 HRESULT CVRSettingsPPage::OnDeactivate()
 {
 	KillTimer(kRefreshTimer);
+	KillTimer(kDllTimer);
 	RememberSection(m_iSection);
 
 	// The page's dialog is destroyed right after this, and its children with it.
@@ -1534,6 +1540,12 @@ INT_PTR CVRSettingsPPage::OnReceiveMessage(HWND hwnd, UINT uMsg, WPARAM wParam, 
 			}
 			return (INT_PTR)TRUE;
 		}
+	}
+
+	if (uMsg == WM_TIMER && wParam == kDllTimer) {
+		KillTimer(kDllTimer);
+		ShowDllsFound();
+		return (INT_PTR)TRUE;
 	}
 
 	if ((uMsg == WM_TIMER && wParam == kRefreshTimer || uMsg == WM_SHOWWINDOW && wParam) && m_pVideoRenderer) {
@@ -1714,7 +1726,7 @@ INT_PTR CVRSettingsPPage::OnSectionMessage(HWND hDlg, UINT uMsg, WPARAM wParam, 
 		}
 
 		if (action == EN_CHANGE) {
-			// The display's peak, in two boxes for the one setting: the HDR tab's Nits and the
+			// The display's peak, in two boxes for the one setting: the HDR tab's and the
 			// HDR curve's, each written into the other. Kept as it is typed while it is within
 			// its range, so that a preset's values follow it at once; read again on Apply.
 			if (nID == IDC_EDIT_DISPLAYMAX || nID == IDC_HDRCURVE_NITS) {
@@ -1786,6 +1798,9 @@ INT_PTR CVRSettingsPPage::OnSectionMessage(HWND hDlg, UINT uMsg, WPARAM wParam, 
 					wcscpy_s(target, MAX_PATH, path);
 					SetDirty();
 				}
+				// Looked for once the typing pauses: a path half typed may name a server that
+				// is not there, which Windows takes seconds to say.
+				SetTimer(kDllTimer, 400);
 				return (INT_PTR)1;
 			}
 		}
@@ -2045,6 +2060,16 @@ void CVRSettingsPPage::ShowDlssStatuses()
 		const std::wstring status = FilterText(s.field);
 		SetText(s.id, status.empty() ? L"" : (L"Status: " + status).c_str());
 	}
+}
+
+// Whether a session would find its DLL, from the path as the box shows it. That it runs is the
+// status line's to say, once the session has been asked for.
+void CVRSettingsPPage::ShowDllsFound()
+{
+#ifdef _WIN64
+	SetText(IDC_DLSSNR_DLL_FOUND, !CDlssNR::LocateDll(m_SetsPP.szDlssNRDllPath).empty() ? L"Detected" : L"Missing");
+	SetText(IDC_DLSSSR_DLL_FOUND, CDlssSR::DllFound(m_SetsPP.szDlssSRDllPath) ? L"Detected" : L"Missing");
+#endif
 }
 
 void CVRSettingsPPage::ShowLogoStatus()

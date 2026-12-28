@@ -575,6 +575,10 @@
 #define IDC_STATIC_CLEAN_GRAIN             4041
 #define IDC_CLEAN_GRAIN                    4042
 #define IDC_CLEAN_GRAIN_TEXT               4043
+// Detected or Missing, beside the path of each DLSS DLL; and the unit of the HDR tab's display peak
+#define IDC_DLSSSR_DLL_FOUND               4044
+#define IDC_DLSSNR_DLL_FOUND               4045
+#define IDC_STATIC_DISPLAYMAX_UNIT         4046
 #define IDC_STATIC_SDRTM                1066
 #define IDC_COMBO_SDRTM                 1067
 #define IDC_STATIC_DVTM                 1068

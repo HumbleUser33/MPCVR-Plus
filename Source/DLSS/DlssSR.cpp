@@ -259,26 +259,38 @@ const wchar_t* CDlssSR::QualityModeName(int mode)
 // Bring-up
 // ============================================================================
 
+std::wstring CDlssSR::LocateDll(const wchar_t* pConfigured)
+{
+	for (const auto& candidate : CandidateDllPaths(pConfigured)) {
+		wchar_t full[MAX_PATH] = {};
+		if (PathFileExistsW(candidate.c_str()) && !PathIsDirectoryW(candidate.c_str())
+				&& GetFullPathNameW(candidate.c_str(), (DWORD)std::size(full), full, nullptr)) {
+			return full;
+		}
+	}
+	return {};
+}
+
+bool CDlssSR::DllFound(const wchar_t* pConfigured)
+{
+	const std::wstring path = LocateDll(pConfigured);
+	return !path.empty() && !_wcsicmp(PathFindFileNameW(path.c_str()), kSnippetName);
+}
+
 bool CDlssSR::FindSnippet(const wchar_t* pConfiguredDllPath)
 {
-	for (const auto& candidate : CandidateDllPaths(pConfiguredDllPath)) {
-		if (!PathFileExistsW(candidate.c_str()) || PathIsDirectoryW(candidate.c_str())) {
-			continue;
-		}
-		wchar_t full[MAX_PATH] = {};
-		if (!GetFullPathNameW(candidate.c_str(), (DWORD)std::size(full), full, nullptr)) {
-			continue;
-		}
-		// The runtime loads the feature by its name from the folder it is given.
-		if (_wcsicmp(PathFindFileNameW(full), kSnippetName)) {
-			return Fail(State::DllNotFound, std::format(L"the DLL must be named {}", kSnippetName));
-		}
-		m_DllPath = full;
-		m_SnippetDir = NgxRuntime::DirOf(m_DllPath);
-		Log(L"snippet: " + m_DllPath);
-		return true;
+	const std::wstring path = LocateDll(pConfiguredDllPath);
+	if (path.empty()) {
+		return Fail(State::DllNotFound, std::format(L"{} not found", kSnippetName));
 	}
-	return Fail(State::DllNotFound, std::format(L"{} not found", kSnippetName));
+	// The runtime loads the feature by its name from the folder it is given.
+	if (_wcsicmp(PathFindFileNameW(path.c_str()), kSnippetName)) {
+		return Fail(State::DllNotFound, std::format(L"the DLL must be named {}", kSnippetName));
+	}
+	m_DllPath = path;
+	m_SnippetDir = NgxRuntime::DirOf(m_DllPath);
+	Log(L"snippet: " + m_DllPath);
+	return true;
 }
 
 bool CDlssSR::LoadCore()

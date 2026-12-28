@@ -2492,7 +2492,7 @@ statistics add a line, `HDR curve`, with the preset, the strength and the values
 The presets are Veyra's, written for a 1000-nit display; the roll-off's start and the cap
 follow the display's peak, multiplied by it over 1000 (×0.6 on a 600-nit display, ×2 at 2000),
 and the shadows and the mid grey do not, since they describe the film and the room. The peak
-is upstream's *Nits*, on the HDR tab for the tone mapping and on the curve's tab as well, the
+is upstream's *Nits*, *Display peak* here, on the HDR tab for the tone mapping and on the curve's tab as well, the
 same value, since passthrough greys it on the first. The display's own report says little: it
 is what its EDID claims (8300 nits for one OLED here), not what the panel shows. A reviewer's
 measurement of a small window is the number to give it:
@@ -2523,7 +2523,7 @@ display peaks resolve to the same 324 sets of values as Veyra's `resolveHdrTunin
 again in the suite, and the curve gives its light to 9×10⁻⁷.
 
 On the screen, read off an HDR desktop on the same paused picture with the curve and without it
-(`playback_test --hdrcurve`, *Nits* 2000):
+(`playback_test --hdrcurve`, *Display peak* 2000):
 
 | | Shadows (under 10 nits) | Mid tones (10 to 200) | Brightest |
 |---|---|---|---|
@@ -2578,7 +2578,7 @@ three, further apart than whole films would be, so the bands are wide: the darke
 (depth 3.62, key 0.89 nits) and the brightest (key 6.84) are themselves moved, the four others
 not, but for the roll-off of what an 800-nit display cannot show.
 
-| On an RTX 4060, *Nits* 2000 | Places | Time | Depth | Key | Found |
+| On an RTX 4060, *Display peak* 2000 | Places | Time | Depth | Key | Found |
 |---|---|---|---|---|---|
 | The bench's film under RTX Video HDR | 16 of 16 | 3.2 s | 2.95 → 2.66 | 1.31 → 1.70 nits | lift +1.00 EV to 3 nits, the rest left alone |
 
@@ -4029,7 +4029,7 @@ One thing resizes the picture: DLSS Super Resolution if it is ticked, the video 
 | Use DLSS Super Resolution for upscaling | off | Enlarges with DLSS Super Resolution, in place of the video processor and of the Upscaling method, which greys; it cleans grain and compression noise too. Up to 4 times; the Upscaling method finishes a larger enlargement. Works with or without DLSS 5 NR. Experimental (see *DLSS Super Resolution*): moving subjects can still shimmer on grainy film. Greyed while the Picture cleaner (Detail tab) is on, and in the 32-bit filter, which has no DLSS |
 | Also run when no enlarging is needed (DLAA) | off | DLSS runs on a picture already at the screen's size, rebuilding it without enlarging it, and on a larger one once the *Downscaling* method has brought it to the screen's size. A whole pass at the output size: 70 ms a frame at 4K on an RTX 3050, 14 ms at 1080p; 7.7 ms at 2560x1440 after the downscaler on an RTX 4060. Needs *Use DLSS Super Resolution* |
 | Preset | Auto | DLSS Super Resolution's model: J and K are DLSS 4's, L and M DLSS 4.5's; Auto lets DLSS choose for the ratio. Applies on the next picture. The Picture cleaner on the Detail tab has its own |
-| DLL | empty | `nvngx_dlss.dll` or its folder. Empty means search next to the filter and up; the Picture cleaner uses it too |
+| DLL | empty | `nvngx_dlss.dll` or its folder. Empty means search next to the filter and up; the Picture cleaner uses it too. *Detected* or *Missing* beside it: whether the filter finds it |
 
 *Apply DLAA after scaling* and its *Run it after DLSS 5 NR* were in DLSS Super Resolution's box
 until the Picture cleaner took them to the Detail tab; a line in the box says where they went.
@@ -4064,7 +4064,7 @@ until the Picture cleaner took them to the Detail tab; a line in the box says wh
 | Enable DLSS 5 NR | off | The network on every picture, at the source's size or reduced to the *Working size*, and after the resizing with *Apply after upscaling*; the resizing is unchanged. Forces 16-bit float internal textures. Needs an NVIDIA RTX card, Direct3D 11 and `nvngx_dlssnr.dll` |
 | Apply after upscaling | off | Runs on the resized picture instead of the source's: much heavier on an enlarged one, four times the pixels from 1080p to 4K, and lighter on a reduced one |
 | Toggle key | F12 | Switches DLSS 5 NR on and off during playback. The filter swallows this key; *None* gives no shortcut |
-| DLL | empty | Empty means search the locations listed above |
+| DLL | empty | Empty means search the locations listed above. *Detected* or *Missing* beside it: whether the filter finds it there |
 | Temporal stabilizer: Strength | 100 | 0–100. Where the history is trusted, the current picture weighs from 1 down to 0.25 at 100, the measured setting. 0 turns the stabilizer off; the network keeps its motion vectors, which *For DLSS 5 NR* on the Frame generation tab sets. Applies live |
 | Style | Default | Default / Natural / Cinematic. Applies live |
 | Preset | 0 | **No effect with the DLL builds seen so far** — they ship a single network and every preset falls back to it |
@@ -4086,8 +4086,8 @@ DLL paths and the Motion vectors lists.
 | Setting | Default | What it does |
 |---|---|---|
 | Prefer Dolby Vision over PQ and HLG | off | For a file that carries Dolby Vision and an HDR10 or HLG layer: the Dolby Vision layer is played, adapted to the output. Dolby Vision is processed whole by the shaders, without the video processor (see *The exception: Dolby Vision*). Off, the HDR10 or HLG layer is played |
-| HDR output | Passthrough (Windows 10 and later) | *Passthrough* sends HDR video unchanged and the display tone maps it. *Tone map* adapts it to the peak in *Nits* and outputs HDR: Spline, the curve of the SDR conversion's *Metadata* method brought to the display's peak, ACES, Reinhard, Hable, Mobius or BT.2390. Spline and BT.2390 leave ordinary white where it is; ACES takes the 203 nits of a film mastered at 4000 down to 36 on an 800-nit display, by its formula. Until December 2026 ACES came first. *Off (SDR)* outputs SDR. Needs Windows 10, Direct3D 11 and an HDR display with Windows HDR on, or allowed to turn on below. RTX Video HDR needs Passthrough or a tone map method |
-| Nits | 1000 | The display's real peak, 100 to 10000, for the tone mapping methods |
+| HDR output | Passthrough (Windows 10 and later) | *Passthrough* sends HDR video unchanged and the display tone maps it. *Tone map* adapts it to the *Display peak* and outputs HDR: Spline, the curve of the SDR conversion's *Metadata* method brought to the display's peak, ACES, Reinhard, Hable, Mobius or BT.2390. Spline and BT.2390 leave ordinary white where it is; ACES takes the 203 nits of a film mastered at 4000 down to 36 on an 800-nit display, by its formula. Until December 2026 ACES came first. *Off (SDR)* outputs SDR. Needs Windows 10, Direct3D 11 and an HDR display with Windows HDR on, or allowed to turn on below. RTX Video HDR needs Passthrough or a tone map method |
+| Display peak | 1000 nits | The display's real peak, 100 to 10000, for the tone mapping methods. *Nits* until 3.8 |
 | Measured peak | off | The tone mapping takes the content's peak from each picture, measured on the GPU and smoothed over a few seconds, instead of the one the file carries (MaxCLL), for every method: for files whose metadata is missing or wrong. Needs a tone map method. The statistics add an `HDR measured` line, the brightest of the last picture measured and the peak used; the measurement's time is in Finish |
 | Dolby Vision | ST 2094-10 | For Dolby Vision with dynamic metadata, while a tone map method is chosen. *ST 2094-10* is Dolby Vision's own curve, scene by scene from the metadata, whatever the method above; *Same as HDR* is the method above. Up to upstream 0.10.9 only BT.2390 turned into ST 2094-10, so a film tone mapped with another method now changes unless this is set to *Same as HDR* |
 | Windows HDR | Don't change | Whether the filter may turn Windows HDR on by itself when HDR video starts: in fullscreen only, or always. Not for RTX Video HDR, which needs it on already. *On/off* turns it back off afterwards |
@@ -4107,7 +4107,7 @@ See *The HDR curve*. Direct3D 11 and Windows 10; it changes nothing to a picture
 | Adjust the light of HDR pictures | off | A curve on the light of every picture sent in HDR: HDR10, HDR10+, Dolby Vision, and SDR video turned into HDR by RTX Video HDR. After the tone mapping, before sharpening; subtitles and the OSD are not touched. Registry `HdrCurve` |
 | Preset | Custom | Veyra's: *Dark lift*, *Highlight guard*, *Dark and bright*, *Bright room*, *Dark room*, *Punch*, written for a 1000-nit display and scaled to the display's peak below; *Custom* applies the values as typed. Choosing one shows its values; typing a value makes it *Custom*. Registry `HdrCurvePreset` |
 | Strength | 100 % | 0 changes nothing, 200 % does twice as much; the cap does not follow it. Applies as the slider is dragged, a per cent at a time. Registry `HdrCurveStrength` |
-| Display peak | 1000 nits | The display's real peak: the same setting as *Nits* on the HDR tab, written into it as it is typed, and here because passthrough greys that one while the curve uses it. The presets' roll-off and cap are scaled by it over 1000. Registry `HdrDisplayNits`, upstream's |
+| Display peak | 1000 nits | The display's real peak: the same setting as on the HDR tab, written into it as it is typed, and here because passthrough greys that one while the curve uses it. The presets' roll-off and cap are scaled by it over 1000. Registry `HdrDisplayNits`, upstream's |
 | Shadow lift | 0 | In hundredths of an exposure value, −200 to 200: 100 doubles the darkest parts, a negative value darkens them. Registry `HdrCurveShadowLift` |
 | Shadows up to | 10 nits | Where the lift has faded out, 1 to 100; nothing brighter moves with it. Registry `HdrCurveShadowRange` |
 | Mid grey | 203 nits | Where the mid grey goes, 100 to 500, the peak held: 203, the HDR reference white, changes nothing. Registry `HdrCurveMidGrey` |

@@ -317,12 +317,19 @@ bool CDlssNR::LoadCore()
 	return true;
 }
 
+std::wstring CDlssNR::LocateDll(const wchar_t* pConfigured)
+{
+	for (const auto& cand : CandidateDllPaths(pConfigured)) {
+		if (PathFileExistsW(cand.c_str())) {
+			return cand;
+		}
+	}
+	return {};
+}
+
 bool CDlssNR::LoadSnippet(const wchar_t* pConfiguredDllPath)
 {
-	for (const auto& cand : CandidateDllPaths(pConfiguredDllPath)) {
-		if (!PathFileExistsW(cand.c_str())) {
-			continue;
-		}
+	if (const std::wstring cand = LocateDll(pConfiguredDllPath); !cand.empty()) {
 		m_hSnippet = LoadLibraryExW(cand.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
 		if (m_hSnippet) {
 			wchar_t full[MAX_PATH] = {};

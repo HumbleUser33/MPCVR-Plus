@@ -210,6 +210,8 @@ public:
 	const std::wstring& GetDllPath() const { return m_DllPath; }
 
 	static std::vector<std::wstring> CandidateDllPaths(const wchar_t* pConfigured);
+	// The first of them that exists, the one a session loads; empty when none does.
+	static std::wstring LocateDll(const wchar_t* pConfigured);
 
 private:
 	bool LoadCore();
