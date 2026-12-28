@@ -164,7 +164,7 @@ static constexpr SettingRow kSettings[] = {
 	ROW_INT("HdrCurveMidGrey", iHdrCurveMidGrey, HdrCurve::kMidNeutral, HdrCurve::kMidMin, HdrCurve::kMidMax),
 	ROW_INT("HdrCurveRollOff", iHdrCurveRollOff, HdrCurve::kRollDef, HdrCurve::kRollMin, HdrCurve::kRollMax),
 	ROW_INT("HdrCurveStrength", iHdrCurveStrength, HdrCurve::kStrengthDef, HdrCurve::kStrengthMin, HdrCurve::kStrengthMax),
-	ROW_INT("FrameGenTarget", iFrameGenTarget, FRAMEGEN_TARGET_Screen, FRAMEGEN_TARGET_MIN, FRAMEGEN_TARGET_MAX),
+	ROW_INT("FrameGenTarget", iFrameGenTarget, FRAMEGEN_TARGET_Screen, FRAMEGEN_TARGET_TIMES_MIN, FRAMEGEN_TARGET_MAX),
 	ROW_INT("FrameGenVfgQuality", iFrameGenVfgQuality, FRAMEGEN_VFG_Medium, FRAMEGEN_VFG_Low, FRAMEGEN_VFG_COUNT - 1),
 	ROW_BOOL("MotionEdgeAegisHalf", bMotionEdgeAegisHalf),
 	// Each DLSS step's vectors: what a key without them had instead is set before this table is
@@ -255,6 +255,10 @@ static void ReadSettings(CRegKey& key, Settings_t& sets)
 		if (sets.iFrameGen == FRAMEGEN_OccFGRetired) {
 			sets.iFrameGen = FRAMEGEN_EchoFG;   // OccFG's analysis, without its drawing
 		}
+	}
+	// Between the last multiple of the film and the first rate there is nothing to ask for.
+	if (!FrameGenTimes(sets.iFrameGenTarget) && !FrameGenRate(sets.iFrameGenTarget)) {
+		sets.iFrameGenTarget = FRAMEGEN_TARGET_Screen;
 	}
 
 	// EchoFG's: what the list no longer offers is its Auto, and EchoStorm with the Edge Aegis

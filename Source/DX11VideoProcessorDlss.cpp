@@ -136,13 +136,13 @@ void CDX11VideoProcessor::WatchNRWorkingSize()
 	}
 	const double frameMs = NRFrameMs();
 	double madeMs = 0;
-	if (const int every = FgEvery(); every > 0 && m_dRefreshPeriodMs > 0) {
+	if (FgEvery() > 0 && m_dRefreshPeriodMs > 0) {
 		// The pictures made are the GPU's too, once what one takes is known and a generator too slow
 		// for the screen has been left (FgJudge).
 		if (m_FrameMaker.TimedCount() < (m_FrameMaker.MakesVfg() ? 9 : 3)) {
 			return;
 		}
-		madeMs = std::max(frameMs / (m_dRefreshPeriodMs * every) - 1.0, 0.0) * m_FrameMaker.MadeMs();
+		madeMs = FgMadeAPicture(frameMs) * m_FrameMaker.MadeMs();
 	}
 	const unsigned lost = m_PresentSchedule.DroppedCount() + (unsigned)m_pFilter->m_DrawStats.m_dropped;
 	if (m_NRWorkingSize.SetFilm((UINT)m_DlssNRPictureSize.cx, (UINT)m_DlssNRPictureSize.cy, frameMs, true)

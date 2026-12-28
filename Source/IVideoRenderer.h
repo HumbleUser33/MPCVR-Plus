@@ -279,10 +279,18 @@ enum : int {
 };
 // The pictures a second asked for (Settings_t::iFrameGenTarget): the screen is put in that rate
 // while a film plays, and every refresh has its picture. FRAMEGEN_TARGET_Screen: the rate the
-// screen is in, left alone.
+// screen is in, left alone. 2, 3 or 4: the film's own pictures that many times over, on the screen
+// as it is as well -- one, two or three made between two of the film's, each on the refresh nearest
+// its moment. No rate is that low, and a build that knows of rates only reads them as the screen's own.
 constexpr inline auto FRAMEGEN_TARGET_Screen = 0;
+constexpr inline auto FRAMEGEN_TARGET_TIMES_MIN = 2;
+constexpr inline auto FRAMEGEN_TARGET_TIMES_MAX = 4;
 constexpr inline auto FRAMEGEN_TARGET_MIN = 24;
 constexpr inline auto FRAMEGEN_TARGET_MAX = 240;
+// What a target is: how many times the film, 0 where it is none; or a rate for the screen, 0 where
+// the screen is left as it is.
+constexpr int FrameGenTimes(const int target) { return target >= FRAMEGEN_TARGET_TIMES_MIN && target <= FRAMEGEN_TARGET_TIMES_MAX ? target : 0; }
+constexpr int FrameGenRate(const int target) { return target >= FRAMEGEN_TARGET_MIN ? target : 0; }
 // NVIDIA VFG's model (Settings_t::iFrameGenVfgQuality), as its SDK numbers them. Against the
 // pictures truly between two of a film at 1080p, on the RTX 4060 (tools/dlssnr_probe/FG_BENCH.md):
 // low 38.44 dB for 1.1 ms of GPU a picture, medium 38.85 for 4.4 ms, high 38.93 for 31.6 ms.
@@ -524,8 +532,8 @@ struct Settings_t {
 	int  iHdrCurveTuneKey;
 
 	// The frame generation: FRAMEGEN_*, and the pictures a second it shows, the film at each
-	// one's own moment: iFrameGenTarget, which the screen is put in, or the screen's own
-	// (FRAMEGEN_TARGET_*). Direct3D 11 and render ahead.
+	// one's own moment: iFrameGenTarget, which the screen is put in, the screen's own, or the
+	// film's two, three or four times over (FRAMEGEN_TARGET_*). Direct3D 11 and render ahead.
 	int  iFrameGen;
 	int  iFrameGenTarget;
 

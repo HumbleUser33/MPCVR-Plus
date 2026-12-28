@@ -447,7 +447,7 @@ void CDX11VideoProcessor::PlanPicture(CPresentSchedule::Plan& plan, int& nFrames
 		m_PresentSchedule.SetMadeMs(CadenceSlips() == CADENCE_SLIPS_OnCutOrMade && m_FrameMaker.Ready() ? m_FrameMaker.MadeMs() + 1.0 : 0.0);
 		// The frame generation's frames once the film has settled; Choose's plan until then,
 		// and wherever it has nothing to make, which the screen's rate says.
-		m_PresentSchedule.SetFrameGeneration(FgEvery());
+		m_PresentSchedule.SetFrameGeneration(FgEvery(), FrameGenTimes(m_iFrameGenTarget));
 		m_PresentSchedule.SetFrameQueueMost((int)m_flipBuffers - 3);   // one shown, one drawn into, one waiting anyhow
 		m_PresentSchedule.SetCadenceSlips(CadenceSlips());
 		nFrames = field ? m_PresentSchedule.ChooseFrames(tickNow, tickDue, frameMs, m_fgFrames, kMaxFrames) : 0;

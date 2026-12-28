@@ -513,17 +513,33 @@ public:
 	static constexpr double kFgGlide = 0.02;
 	static constexpr double kFgLeadMs = 56.0;
 	static constexpr double kFgLeadRefreshes = 2.37;
+	static constexpr double kFgLeadLeastMs = 40.0;
 	static constexpr int kFrameQueueMost = 4;
 	static constexpr int kFgWaits = 24;
 	static constexpr int kFgOff = 12;
 	static constexpr int kFgOffMost = 600;
 	static constexpr int kFgOnTime = 150;
-	void SetFrameGeneration(int every);
-	int FrameGeneration() const { return m_fgEvery; }
+	// times: 2, 3 or 4 frames a picture of the film instead, on whatever screen there is: the
+	// drawn pictures all shown, each on the refresh nearest its moment, and one, two or three made
+	// between two of them, spread evenly and on the nearest refresh too. A made one is of that
+	// refresh's own moment, as ever, and not of the even one, half a refresh away at most: the
+	// film's motion on the screen strays a fifth to a half less from its time for it. They are held
+	// unevenly where the screen is no multiple of them, 48 a second on 180 Hz for 4, 4, 4 and 3
+	// refreshes. Where it is, they are every k-th refresh, as for a target; where the screen has
+	// not as many refreshes, every one has its frame, as with neither.
+	//
+	// With every refresh given a frame the frames are kept waiting by what a refresh lasts; these
+	// are further apart, and the time the first of an interval has is two of them and a third of a
+	// refresh: 45 ms of a 24 fps film twice over, no less than a picture lasts, and 24 of it four
+	// times over. As many are kept waiting as give it kFgLeadLeastMs: none, one and two.
+	void SetFrameGeneration(int every, int times = 0);
 	// How many frames may wait in the swap chain beyond the one, which its buffers bound, and how
 	// many do (SetMaximumFrameLatency: one more).
 	void SetFrameQueueMost(int most) { m_fgQueueMost = most < 0 ? 0 : most > kFrameQueueMost ? kFrameQueueMost : most; }
 	int FrameQueue() const;
+	// How long before a picture's own refresh, a film's picture's time apart, the render thread is
+	// free to draw it: what its sample has to come earlier by.
+	double FrameAheadMs(double refreshMs) const;
 	// For the picture with this stamp, once the film has settled: the plans of every refresh
 	// from the last one shown up to it, in order, each with its t (Plan::t) -- 1, this picture
 	// itself; 0, the one before as it was drawn; between, a picture to make. At most max.
@@ -662,7 +678,10 @@ private:
 	unsigned m_madeLate = 0;
 
 	// Frame generation (SetFrameGeneration, ChooseFrames).
-	int m_fgEvery = 0;
+	int m_fgEvery = 0;             // the refreshes a frame is held, 1 where they are not even (m_bFgUneven)
+	int m_fgAsked = 0, m_fgTimes = 0;   // what was asked for: SetFrameGeneration
+	bool m_bFgUneven = false;      // m_fgTimes frames a picture, on refreshes that are not evenly apart
+	double m_fgStep = 0;           // ticks between two frames, once known
 	bool m_bFgLocked = false;      // its delay set since the last flush
 	double m_fgDelta = 0;          // ticks: a refresh shows the film as it was this long before it
 	double m_fgHome = 0;           // what it was set to, which it stays within kFgSlip of
@@ -671,6 +690,7 @@ private:
 	bool m_bFgSlipsOwed = false;
 	int m_fgQueueMost = 0;
 	long long m_fgPrev = 0;        // the refresh of the frame planned last, or of the picture before them
+	long long m_fgRecent[kFrameQueueMost + 1] = {};   // and those of the frames before it, itself first
 	// Frames seen on another refresh than their own (FrameSeen): by how many, from which Present
 	// on, and how many of them have it put right; the Presents before m_fgSeenFrom went in before
 	// the last time it was.

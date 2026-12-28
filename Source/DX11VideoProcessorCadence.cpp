@@ -435,13 +435,14 @@ void CDX11VideoProcessor::CadenceUpdateAhead()
 	// the sample a frame and as many refreshes earlier, and a made picture's time.
 	if (FgEvery() > 0 && m_FrameMaker.Ready() && m_dRefreshPeriodMs > 0) {
 		const double frameMs = m_pFilter->m_FrameStats.GetAverageFrameDuration() / 10000.0 / (m_bDoubleFrames ? 2 : 1);
-		ahead = std::max(ahead, (int)((frameMs + (m_PresentSchedule.Depth() + m_PresentSchedule.FrameQueue() + 2) * m_dRefreshPeriodMs + m_FrameMaker.MadeMs()) * 10000.0));
+		ahead = std::max(ahead, (int)((frameMs + m_PresentSchedule.FrameAheadMs(m_dRefreshPeriodMs) + m_FrameMaker.MadeMs()) * 10000.0));
 	}
 	m_cadenceAhead.store(ahead, std::memory_order_relaxed);
 }
 
 // The frame generation's settings: every refresh of the screen, which the target put in its rate
-// (FgWantScreen); or every k-th, on a screen that has only k times the target. NVIDIA VFG alone,
+// (FgWantScreen); or every k-th, on a screen that has only k times the target. A target of so many
+// times the film has the refreshes the schedule finds for it, of any screen. NVIDIA VFG alone,
 // where it cannot run, is none. Render ahead and the flip model, which schedule the pictures.
 int CDX11VideoProcessor::FgAsked() const
 {
@@ -451,7 +452,7 @@ int CDX11VideoProcessor::FgAsked() const
 	if (m_iFrameGen == FRAMEGEN_Vfg && m_FrameMaker.VfgFailed()) {
 		return 0;
 	}
-	return ScreenRate::Every(1000.0 / m_dRefreshPeriodMs, m_iFrameGenTarget);
+	return ScreenRate::Every(1000.0 / m_dRefreshPeriodMs, FrameGenRate(m_iFrameGenTarget));
 }
 
 // A screen no faster than the film at the rate held has no refresh between two pictures to make
@@ -472,18 +473,32 @@ int CDX11VideoProcessor::FgEvery() const
 	return every > 0 && !FgNothingBetween(every) ? every : 0;
 }
 
+// As many as there are refreshes for them but one, or as the film's pictures are asked for so many
+// times over, where the screen has the refreshes for that.
+double CDX11VideoProcessor::FgMadeAPicture(const double frameMs) const
+{
+	const int every = FgEvery();
+	if (every <= 0 || m_dRefreshPeriodMs <= 0 || frameMs <= 0) {
+		return 0.0;
+	}
+	const double shown = frameMs / (m_dRefreshPeriodMs * every);
+	const int times = FrameGenTimes(m_iFrameGenTarget);
+	return std::max((times ? std::min(shown, (double)times) : shown) - 1.0, 0.0);
+}
+
 // The target as the screen's rate. A film faster than the target leaves the screen alone: a
-// 50 fps one has no use for 24Hz.
+// 50 fps one has no use for 24Hz. So does a target of so many times the film, always.
 void CDX11VideoProcessor::FgWantScreen()
 {
 	const double filmFps = m_rtAvgTimePerFrame > 0 ? 10000000.0 / (double)m_rtAvgTimePerFrame : 0.0;
-	const bool bOn = m_iFrameGen != FRAMEGEN_Off && m_bDlssRenderAhead && m_iFrameGenTarget > 0
+	const int target = FrameGenRate(m_iFrameGenTarget);
+	const bool bOn = m_iFrameGen != FRAMEGEN_Off && m_bDlssRenderAhead && target > 0
 		&& !(m_iFrameGen == FRAMEGEN_Vfg && m_FrameMaker.VfgFailed())
-		&& filmFps <= m_iFrameGenTarget * 1.02;
+		&& filmFps <= target * 1.02;
 	MONITORINFOEXW mi = {};
 	mi.cbSize = sizeof(mi);
 	GetMonitorInfoW(MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTOPRIMARY), &mi);
-	ScreenRate::Want(bOn ? m_iFrameGenTarget : 0, mi.szDevice, true);
+	ScreenRate::Want(bOn ? target : 0, mi.szDevice, true);
 }
 
 void CDX11VideoProcessor::FilmStarts()
@@ -714,12 +729,11 @@ void CDX11VideoProcessor::FgJudge()
 		}
 		return;
 	}
-	const int every = FgEvery();
 	const double filmMs = m_pFilter->m_FrameStats.GetAverageFrameDuration() / 10000.0 / (m_bDoubleFrames ? 2 : 1);
 	const double madeMs = m_FrameMaker.MadeMs();
-	// As many as there are refreshes but one, at least. The warming up is timed with the film
+	// As many as are made for one of the film's, at least. The warming up is timed with the film
 	// playing, which stretches it: far past the interval alone counts until real ones are in.
-	const double needMs = every > 0 && m_dRefreshPeriodMs > 0 && filmMs > 0 ? (filmMs / (m_dRefreshPeriodMs * every) - 1.0) * madeMs : 0.0;
+	const double needMs = FgMadeAPicture(filmMs) * madeMs;
 	const bool bTooSlow = m_FrameMaker.TimedCount() > 0 && needMs > filmMs * (m_FrameMaker.TimedCount() >= 9 ? 0.9 : 1.5);
 	const bool bShort = m_fgPlanned >= 240 && m_fgShort * 8 > m_fgPlanned;
 	if (bTooSlow || bShort) {

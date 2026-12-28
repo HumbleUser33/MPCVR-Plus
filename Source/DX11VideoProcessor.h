@@ -719,9 +719,12 @@ private:
 	// Frame generation: every refresh, or every k-th, shows the film at its own moment
 	// (CPresentSchedule::ChooseFrames, DX11VideoProcessorCadence.cpp). FgAsked: what the settings
 	// ask for, 0 off, 1 every refresh, k where the screen's rate is k times the target.
-	// FgEvery: the same, and 0 where there is nothing to make (FgNothingBetween).
+	// FgEvery: the same, and 0 where there is nothing to make (FgNothingBetween). A target of so
+	// many times the film is 1, the schedule finding which refreshes (FrameGenTimes).
 	int FgAsked() const;
 	int FgEvery() const;
+	// The pictures made for one of the film's, a frame being frameMs: what the GPU has to do besides.
+	double FgMadeAPicture(double frameMs) const;
 	// No refresh between two pictures of the film at that rate: a player that puts the screen at
 	// the film's own rate, 24 fps on 24Hz.
 	bool FgNothingBetween(int every) const;

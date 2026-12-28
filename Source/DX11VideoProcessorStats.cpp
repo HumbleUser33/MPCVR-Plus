@@ -541,7 +541,12 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		}
 		const double hz = m_dRefreshPeriodMs > 0 ? 1000.0 / m_dRefreshPeriodMs : 0.0;
 		const ScreenRate::State screen = ScreenRate::Now();
-		const std::wstring rate = screen.target <= 0 ? std::wstring(L"every refresh")
+		const int times = FrameGenTimes(m_iFrameGenTarget);
+		const double filmFps = 10000000.0 * (m_bDoubleFrames ? 2 : 1) / std::max(m_pFilter->m_FrameStats.GetAverageFrameDuration(), (REFERENCE_TIME)1);
+		const std::wstring rate = times ? (FgMadeAPicture(1000.0 / filmFps) < times * 0.98 - 1.0
+				? std::format(L"{}x is more than {:.0f} Hz: every refresh", times, hz)
+				: std::format(L"{}x: {:.3f} fps on {:.0f} Hz", times, times * filmFps, hz))
+			: screen.target <= 0 ? std::wstring(L"every refresh")
 			: screen.bNone ? std::format(L"no {} Hz mode, every refresh", screen.target)
 			: every == 1 ? std::format(L"target {}", screen.target)
 			: std::format(L"target {}, {:.0f} Hz: {} refreshes each", screen.target, hz, every);
@@ -573,15 +578,14 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 
 	// What the steps cost together, against the time a picture lasts: the first thing
 	// to look at when pictures come late. With the frame generation, the pictures made in a
-	// frame's time as well -- as many as it has refreshes but one, each at what one costs now --
-	// which the drawn picture's total left out, and which are most of what the GPU does then:
-	// 12.6 ms drawn and 1.5 pictures of 10.8 at 60 Hz read as a GPU with two thirds to spare.
+	// frame's time as well -- as many as it has refreshes but one, or as the target asks for,
+	// each at what one costs now -- which the drawn picture's total left out, and which are most
+	// of what the GPU does then: 12.6 ms drawn and 1.5 pictures of 10.8 at 60 Hz read as a GPU with two thirds to spare.
 	// The motion EchoFG's pictures stand on is measured once a picture of the film, and is in the
 	// drawn picture's part with the Motion step; each made picture is the picture alone.
 	const double frameMs = m_pFilter->m_FrameStats.GetAverageFrameDuration() / 10000.0 / (m_bDoubleFrames ? 2 : 1);
 	if (bTimed) {
-		const int every = FgEvery();
-		const double made = every > 0 && m_dRefreshPeriodMs > 0 && frameMs > 0 ? frameMs / (m_dRefreshPeriodMs * every) - 1.0 : 0.0;
+		const double made = FgMadeAPicture(frameMs);
 		if (made > 0.0 && m_FrameMaker.TimedCount() > 0) {
 			// And what EchoFG analyses of a pair once for all its pictures (CFrameMaker::PreparePair).
 			const double madeMs = m_FrameMaker.SynthMs();

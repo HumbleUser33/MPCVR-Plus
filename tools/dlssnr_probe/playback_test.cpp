@@ -163,7 +163,7 @@ static int g_filmToSdr = -1;      // --tosdr 0|1
 static int g_filmPreferDovi = -1; // --prefdovi 0|1
 static int g_filmCadence = -1;    // --cadence 0..2: where the cadence slips go (CADENCE_SLIPS_*)
 static int g_filmFrameGen = -1;   // --framegen 0..7: the frame generation (FRAMEGEN_*; 5 RIFE, 6 OccFGv2, 7 OccFGv2 + RIFE)
-static int g_filmFrameGenTarget = 0; // --fgtarget N: at N pictures a second, the screen put in that rate; 0, its own
+static int g_filmFrameGenTarget = 0; // --fgtarget N: at N pictures a second, the screen put in that rate; 0, its own; 2 to 4, the film's so many times over
 static int g_filmFrameGenTargetTo = -1; // --fgtargetto N: and changed to N three seconds in, as Apply does
 static int g_filmFrameGenTo = -1;       // --framegento N: or the frame generation itself
 static int g_filmVfgQuality = -1; // --vfgquality 0..2: NVIDIA VFG's model (FRAMEGEN_VFG_*)
@@ -4924,7 +4924,7 @@ int wmain(int argc, wchar_t* argv[])
 			// Tone mapping and Super Resolution are both invisible to it.
 			wprintf(L"   screen       : %s\n", r.screenLine.c_str());
 		}
-		if (g_filmFile && g_filmFrameGen > 0 && (g_filmFrameGenTarget > 0 || g_filmFrameGenTargetTo > 0)) {
+		if (g_filmFile && g_filmFrameGen > 0 && (FrameGenRate(g_filmFrameGenTarget) || FrameGenRate(g_filmFrameGenTargetTo))) {
 			// The film closed: the filter puts the screen back three seconds later.
 			const unsigned closed = ScreenHz();
 			Pump(6000);

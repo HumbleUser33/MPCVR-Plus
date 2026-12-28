@@ -221,6 +221,13 @@ struct FramesResult {
 	double leadMin = 1e9;           // ms from the render thread being free to the first frame's last moment
 	double leadEndMin = 1e9;        // the same, in the last hundred pictures
 	int queue = 0;                  // frames waiting in the swap chain beyond the one
+	// With the film's pictures so many times over (times):
+	unsigned shownWhole = 0;        // the film's own pictures, shown as they are
+	double worstEvenMs = 0;         // a frame on a refresh this far from the even place it has
+	double strayMs = 0;             // the film on the screen against its time, the spread of it (RMS)
+	double strayEvenMs = 0;         // the same, had the made pictures been of their even places
+	unsigned holdsMoved = 0;        // frames held longer or shorter than the one a turn of the cadence before
+	std::vector<std::pair<long long, double>> list;   // every frame's refresh and the film's time on it
 };
 
 // CPresentSchedule::ChooseFrames against a screen of periodMs: a film of frameMs, its clock
@@ -232,12 +239,16 @@ struct FramesResult {
 // of a refresh before it. The first lateUntil pictures come 40 ms after their time. With bGpuLate
 // the GPU is a refresh late with the first frame of every picture. The first composedUntil pictures
 // are composed by the desktop, a refresh later than they went in: a player that goes full screen
-// as the film starts.
+// as the film starts. times: the film's pictures so many times over instead (every is 1), the
+// cadence they fall in coming round every turn frames.
 FramesResult RunFrames(double frameMs, double periodMs, int every, int pictures, double clockPpm = 0, int missAt = -1,
-	int lateUntil = 0, bool bGpuLate = false, int composedUntil = 0)
+	int lateUntil = 0, bool bGpuLate = false, int composedUntil = 0, int times = 0, int turn = 0)
 {
 	CPresentSchedule s;
-	s.SetFrameGeneration(every);
+	s.SetFrameGeneration(every, times);
+	const double stepRefreshes = times ? frameMs / periodMs / times : 0.0;
+	std::vector<long long> holds;
+	double sums[2] = {}, squares[2] = {};
 	s.SetFrameQueueMost(CPresentSchedule::kFrameQueueMost);
 	LARGE_INTEGER f;
 	QueryPerformanceFrequency(&f);
@@ -318,8 +329,27 @@ FramesResult RunFrames(double frameMs, double periodMs, int every, int pictures,
 		res.delayMin = std::min(res.delayMin, delay);
 		res.delayMax = std::max(res.delayMax, delay);
 		res.delayEndMax = k >= pictures - 100 ? std::max(res.delayEndMax, delay) : res.delayEndMax;
+		res.list.push_back({ on, film });
+		if (stepRefreshes > 0) {
+			res.shownWhole += p.t >= 1.0f ? 1 : 0;
+			const double place = p.t * times - std::round(p.t * times);
+			res.worstEvenMs = std::max(res.worstEvenMs, std::abs(place) * frameMs / times);
+			const double even = film - place / times * (double)(due - before) / tpm;
+			for (const auto [i, stray] : { std::pair{ 0, delay }, std::pair{ 1, delay + film - even } }) {
+				sums[i] += stray;
+				squares[i] += stray * stray;
+			}
+			if (lastRefresh >= 0) {
+				holds.push_back(on - lastRefresh);
+				res.holdsMoved += turn && holds.size() > (size_t)turn && holds.back() != holds[holds.size() - 1 - turn] ? 1 : 0;
+			}
+		}
 		if (lastRefresh >= 0) {
-			res.gaps += on - lastRefresh == every ? 0 : 1;
+			// Evenly apart, or on the refresh before or after where the frames are not a whole number
+			// of refreshes from one another.
+			const long long held = on - lastRefresh;
+			res.gaps += (stepRefreshes >= 1.02 ? held >= (long long)std::floor(stepRefreshes - 0.02) && held <= (long long)std::ceil(stepRefreshes + 0.02)
+				: held == every) ? 0 : 1;
 			const double pace = (film - lastFilm) / ((double)(on - lastRefresh) * periodMs);
 			res.paceMin = std::min(res.paceMin, pace);
 			res.paceMax = std::max(res.paceMax, pace);
@@ -372,6 +402,11 @@ FramesResult RunFrames(double frameMs, double periodMs, int every, int pictures,
 	res.late = s.FramesLate();
 	res.slips = s.FrameSlips();
 	res.queue = s.FrameQueue();
+	if (stepRefreshes > 0 && res.frames) {
+		const auto Spread = [&](const int i) { return std::sqrt(std::max(squares[i] / res.frames - std::pow(sums[i] / res.frames, 2), 0.0)); };
+		res.strayMs = Spread(0);
+		res.strayEvenMs = Spread(1);
+	}
 	return res;
 }
 
@@ -1006,11 +1041,84 @@ static int RunCadence()
 		}
 	}
 
+	// The film's pictures two, three or four times over, on the screen as it is: five minutes of
+	// each. Every picture of the film shown as it is and so many less one made after it, none left
+	// out, each on the refresh nearest its place and held as evenly as the screen lets it be; the
+	// film no further from its time than the notch it may stray by and half a refresh.
+	{
+		const double f25 = 40.0, f30 = 1000.0 / 30.0, f50 = 20.0;
+		struct Screen { const char* name; double hz; };
+		const Screen screens[] = { { "60", 60 }, { "59.94", 60000.0 / 1001.0 }, { "75", 75 }, { "100", 100 }, { "120", 120 }, { "144", 144 },
+			{ "165", 165 }, { "180", 180 }, { "240", 240 } };
+		struct Film { const char* name; double frameMs; };
+		const Film films[] = { { "23.976", f23 }, { "25", f25 }, { "29.97", f29 }, { "50", f50 }, { "59.94", f59 } };
+		Out("\n  the film's pictures two, three or four times over, five minutes\n");
+		Out("  off: a made picture from its even place, at most; stray: the film on the screen from its time, RMS, and had the made ones been of their even places\n");
+		Out("  %-20s %8s %8s %6s %6s %6s %7s   %-22s %-9s %-12s   %s\n", "", "frames", "a pict.", "gaps", "late", "slips", "moved", "behind the film, ms",
+			"off, ms", "stray, ms", "waiting, and the time for the first");
+		for (const Film& f : films) {
+			for (const Screen& c : screens) {
+				for (int times = 2; times <= 4; times++) {
+					const double periodMs = 1000.0 / c.hz, step = f.frameMs / periodMs / times;
+					if (step < 1.02) {
+						continue;   // every refresh has its frame, as below
+					}
+					int turn = 0;
+					for (int k = 1; k <= 5 && !turn; k++) {
+						const double n = f.frameMs / periodMs * k;
+						turn = std::abs(n / std::round(n) - 1.0) <= CPresentSchedule::kFgNear ? k * times : 0;
+					}
+					const std::string name = std::string(f.name) + "@" + c.name + ", " + std::to_string(times) + "x";
+					const FramesResult r = RunFrames(f.frameMs, periodMs, 1, (int)(300000.0 / f.frameMs), 0, -1, 0, false, 0, times, turn);
+					Out("  %-20s %8u %8.3f %6u %6u %6u %7u   %7.2f to %7.2f     %5.2f     %5.2f, %5.2f    %d  %.1f ms\n", name.c_str(), r.frames,
+						r.pictures ? (double)r.frames / r.pictures : 0.0, r.gaps, r.late, r.slips, r.holdsMoved, r.delayMin, r.delayMax,
+						r.worstEvenMs, r.strayMs, r.strayEvenMs, r.queue, r.leadMin);
+					// The last picture's own frame is held for the one after it, which does not come. On a
+					// screen that is a multiple of what is asked a hiccup is interpolated as for a target:
+					// for the half second it takes every frame is a made one, and there is one more.
+					const double whole = std::round(step);
+					const bool bWhole = std::abs(step / whole - 1.0) <= CPresentSchedule::kFgNear;
+					const unsigned gliding = bWhole ? r.slips : 0;
+					Check(r.frames > 0 && std::abs((double)r.frames - (double)r.pictures * times - gliding) <= times + 1
+						&& r.pictures - r.shownWhole <= 1 + gliding * (unsigned)std::ceil(1.1 / (CPresentSchedule::kFgGlide * times))
+						&& r.late == 0 && r.waited == 0, (name + ": the film's pictures, and those between them").c_str());
+					Check(r.gaps == 0 && (turn == 0 || r.holdsMoved <= (r.slips + 1) * 4 * times) && (bWhole || r.worstEvenMs <= 0.62 * periodMs + 0.1),
+						(name + ": held as evenly as the screen allows").c_str());
+					Check(r.delayMax - r.delayMin < periodMs * (bWhole ? whole * 1.4 : 2.4) + 2.1, (name + ": the film against its time").c_str());
+					// Two of them apart, the refreshes making it up to one less now and then.
+					Check(r.leadMin >= std::min(CPresentSchedule::kFgLeadLeastMs, 2 * f.frameMs / times) - periodMs, (name + ": the time for the first frame").c_str());
+				}
+			}
+		}
+		// Where the screen is a multiple of what is asked, or has no more than that, it is what a
+		// target of that rate, or none, gives it: the same frames on the same refreshes.
+		struct Same { const char* name; double frameMs, periodMs; int times, every; };
+		const Same same[] = {
+			{ "23.976@144 2x, as 48 a second", f23, p144, 2, 3 },
+			{ "23.976@95.9 4x, as the screen's own", f23, 1000.0 / 95.904, 4, 1 },
+			{ "25@100 2x, as 50 a second", f25, 10.0, 2, 2 },
+			{ "30@120 2x, as 60 a second", f30, p120, 2, 2 },
+			{ "23.976@60 3x, as the screen's own", f23, p60, 3, 1 },
+			{ "23.976@60 4x, as the screen's own", f23, p60, 4, 1 },
+			{ "50@60 2x, as the screen's own", f50, p60, 2, 1 },
+			{ "29.97@60 2x, as the screen's own", f29, p60, 2, 1 },
+		};
+		for (const Same& c : same) {
+			const FramesResult a = RunFrames(c.frameMs, c.periodMs, 1, (int)(60000.0 / c.frameMs), 0, -1, 0, false, 0, c.times);
+			const FramesResult b = RunFrames(c.frameMs, c.periodMs, c.every, (int)(60000.0 / c.frameMs));
+			// To a microsecond of the film: the last digits go by the order the sums are made in.
+			const bool bSame = a.frames > 0 && std::equal(a.list.begin(), a.list.end(), b.list.begin(), b.list.end(),
+				[](const auto& x, const auto& y) { return x.first == y.first && std::abs(x.second - y.second) < 0.001; });
+			Out("  %-48s %u frames, %u; the same: %s\n", c.name, a.frames, b.frames, bSame ? "yes" : "NO");
+			Check(bSame, c.name);
+		}
+	}
+
 	// A refresh the desktop misses, the film playing: the queue is one behind from there, and each
 	// frame waits for the one before. A frame is left out and it is right again, the film where it
 	// was against its time.
 	{
-		struct Case { const char* name; double frameMs, periodMs; int every; };
+		struct Case { const char* name; double frameMs, periodMs; int every; int times = 0; };
 		const Case cases[] = {
 			{ "25@60, a refresh missed", 40.0, 1000.0 / 60.0, 1 },
 			{ "24@120, a refresh missed", 1000.0 / 24.0, 1000.0 / 120.0, 1 },
@@ -1018,11 +1126,19 @@ static int RunCadence()
 			{ "23.976@60, a refresh missed", 1001.0 / 24.0, 1000.0 / 60.0, 1 },
 			{ "50@60, a refresh missed", 20.0, 1000.0 / 60.0, 1 },
 			{ "25@120, 60 a second, a refresh missed", 40.0, 1000.0 / 120.0, 2 },
+			{ "24@120, 2x, a refresh missed", 1000.0 / 24.0, 1000.0 / 120.0, 1, 2 },
+			{ "24@120, 3x, a refresh missed", 1000.0 / 24.0, 1000.0 / 120.0, 1, 3 },
+			{ "24@120, 4x, a refresh missed", 1000.0 / 24.0, 1000.0 / 120.0, 1, 4 },
+			{ "24@144, 3x, a refresh missed", 1000.0 / 24.0, 1000.0 / 144.0, 1, 3 },
+			{ "23.976@180, 2x, a refresh missed", 1001.0 / 24.0, 1000.0 / 180.0, 1, 2 },
+			{ "23.976@180, 3x, a refresh missed", 1001.0 / 24.0, 1000.0 / 180.0, 1, 3 },
+			{ "25@165, 4x, a refresh missed", 40.0, 1000.0 / 165.0, 1, 4 },
+			{ "50@240, 2x, a refresh missed", 20.0, 1000.0 / 240.0, 1, 2 },
 		};
 		Out("\n  a refresh the desktop misses: the frames that waited after it, and the film against its time before and at the end\n");
 		for (const Case& c : cases) {
-			const FramesResult before = RunFrames(c.frameMs, c.periodMs, c.every, 600);
-			const FramesResult r = RunFrames(c.frameMs, c.periodMs, c.every, 600, 0, 300);
+			const FramesResult before = RunFrames(c.frameMs, c.periodMs, c.every, 600, 0, -1, 0, false, 0, c.times);
+			const FramesResult r = RunFrames(c.frameMs, c.periodMs, c.every, 600, 0, 300, 0, false, 0, c.times);
 			Out("  %-40s %4u waited, %u at the end, %u left out; at most %.2f ms behind, %.2f at the end\n", c.name,
 				r.waited, r.waitedAtEnd, r.late, before.delayMax, r.delayEndMax);
 			Check(before.waited == 0 && r.waited <= 40 && r.waitedAtEnd == 0 && r.lateAtEnd == 0 && r.late <= 2
@@ -1068,22 +1184,34 @@ static int RunCadence()
 			Out("  %-40s %u refreshes without a frame of their own, %u left out of %u\n", c.name, r.gaps, r.late, r.frames);
 			Check(r.gaps <= 16 && r.late <= 16, c.name);
 		}
+		// The film's pictures two, three and four times over: no worse.
+		for (const auto [hz, times] : { std::pair{ 60.0, 2 }, std::pair{ 120.0, 2 }, std::pair{ 120.0, 3 }, std::pair{ 120.0, 4 }, std::pair{ 180.0, 2 },
+				std::pair{ 180.0, 3 }, std::pair{ 240.0, 4 } }) {
+			const FramesResult r = RunFrames(1000.0 / 24.0, 1000.0 / hz, 1, 1200, 0, -1, 0, true, 0, times);
+			const std::string name = std::format("24@{:.0f}, {}x, the GPU late", hz, times);
+			// With none waiting each is late on its own, the first of two then a refresh nearer the second.
+			Out("  %-40s %u frames held for longer or less than any should be, %u left out of %u, %d waiting\n", name.c_str(), r.gaps, r.late, r.frames, r.queue);
+			Check((r.queue == 0 || r.gaps <= 24) && r.late <= 16, name.c_str());
+		}
 	}
 
 	// A film whose first pictures come late, the screen having changed mode under it: it does not
 	// stay late for it.
 	{
-		struct Case { const char* name; double frameMs, periodMs; int every; };
+		struct Case { const char* name; double frameMs, periodMs; int every; int times = 0; };
 		const Case cases[] = {
 			{ "25@100, a late start", 40.0, 10.0, 1 },
 			{ "24@60, a late start", 1000.0 / 24.0, 1000.0 / 60.0, 1 },
 			{ "23.976@120, a late start", 1001.0 / 24.0, 1000.0 / 120.0, 1 },
 			{ "24@50, a late start", 1000.0 / 24.0, 20.0, 1 },
 			{ "25@120, 60 a second, a late start", 40.0, 1000.0 / 120.0, 2 },
+			{ "24@60, 2x, a late start", 1000.0 / 24.0, 1000.0 / 60.0, 1, 2 },
+			{ "23.976@120, 4x, a late start", 1001.0 / 24.0, 1000.0 / 120.0, 1, 4 },
+			{ "23.976@180, 2x, a late start", 1001.0 / 24.0, 1000.0 / 180.0, 1, 2 },
 		};
 		Out("\n  a film whose first pictures come 40 ms late: the film against its time once it has settled\n");
 		for (const Case& c : cases) {
-			const FramesResult r = RunFrames(c.frameMs, c.periodMs, c.every, 600, 0, -1, 14);
+			const FramesResult r = RunFrames(c.frameMs, c.periodMs, c.every, 600, 0, -1, 14, false, 0, c.times);
 			Out("  %-40s %u waited, %u left out; %.2f to %.2f ms behind\n", c.name, r.waited, r.late, r.delayMin, r.delayMax);
 			Check(r.frames > 0 && std::max(std::abs(r.delayMin), std::abs(r.delayMax)) <= 1.5 * c.periodMs * c.every + 0.1, c.name);
 		}
