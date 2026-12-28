@@ -3,7 +3,7 @@
 `run_all_report.txt` here is what the whole battery measured on 28 December 2026, on an
 RTX 4060 (driver 621.40) with the Windows desktop in HDR, Windows' hardware-accelerated GPU
 scheduling on and NVIDIA's *Prefer maximum performance* set in the driver's global settings,
-all fifty-one steps green. The filter and the tools are the code of `23f1b203`, as the
+all fifty-one steps green. The filter and the tools are the code of `80719092`, as the
 report's commit line says, both built by MSVC 14.44, and every step is of the one run. `run_all.cmd` masks
 the working folder and the user's profile in it (`<repo>`, `%USERPROFILE%`). It is the thing a
 merge from upstream is compared against, at step 8 of
@@ -38,6 +38,28 @@ down. The tables move with:
 So the baseline is a local artefact of a known-good state, not a universal truth. When a
 merge lands and the numbers are explained, replace this file with the new report — that is
 step 10.
+
+## 28 December 2026: two, three and four times the film
+
+Against the report of the same morning (`44e16c57`), 4229 rows compared, 52 moved, none gone and 411 new, no
+failure in either; fifty-one steps, on the same machine, driver and saved settings. The code since is
+`63b34f9a` to `80719092`: the frame generation's target as a multiple of the film's own pictures, which leaves
+the screen at its rate.
+
+- **The new rows are all of "the cadence slips' schedule"**: 73 cases of a film, a screen and a multiple, from
+  60 to 240 Hz, five minutes each, with the checks made of them.
+- 35 rows moved there, and one of them says something. The others are checks that say `ok` and are matched by
+  their place in the step: the new ones stand before some of them, and every line the step had is in it still,
+  to the character. The one is "24@60, a late start", 18 pictures left out for 15: the simulated screen holds a
+  frame for the interval it was presented with, as DXGI does, where it held it for the next one's.
+- 17 rows moved elsewhere, none of them the code's:
+  - 13 of the logo step, its logos through x264 alone, as from one run to the next. One is lower than the
+    last nine references have it, 39.99 dB where they go from 40.51 to 41.48: the step played again four times gave
+    40.79, 40.71, 40.55 and 41.11, and nothing it runs has changed;
+  - 2 of "HDR settings changed while playing", 0.7 of a picture a second counted over a moment;
+  - 2 of the pipeline's times, 10.49 ms for 9.90 from upload to done.
+- **What this report does not hold** is a multiple on a real screen: no step of the battery plays one. It was
+  measured in MPC-HC at 60 and 120 Hz, and the manual gives the figures.
 
 ## 28 December 2026: Neural Deblock's weights in its shaders
 
