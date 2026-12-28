@@ -106,7 +106,8 @@ private:
 	unsigned m_read = 0;
 };
 
-// The network. Its weights come with the filter (IDR_DEBLOCK_NET), or from a file for the bench.
+// The network. Its weights come with the filter, written in its shaders, and its biases beside them
+// (IDR_DEBLOCK_NET); or both from a file, for the bench, by slower shaders that read them from a buffer.
 class CNetDeblock
 {
 public:
@@ -126,9 +127,12 @@ public:
 
 private:
 	struct Layer {
-		CComPtr<ID3D11Buffer> pWeights;
-		std::vector<float> biases;       // and what the level adds to them, after them
+		CComPtr<ID3D11ComputeShader> pCS[2];  // as m_pCS: First and Last alone have a second
+		CComPtr<ID3D11Buffer> pWeights;       // null where they are written in the shader
+		std::vector<float> biases;            // and what the level adds to them, after them
 		int dilation = 1;
+		UINT group = 8;                       // cells a side of a group
+		UINT stride = 1;                      // so many groups a side share a square, a cell in so many each
 	};
 	struct Features {
 		CComPtr<ID3D11Texture2D> pTexture;
@@ -138,8 +142,8 @@ private:
 	HRESULT CreateFeatures(UINT width, UINT height);
 
 	CComPtr<ID3D11Device> m_pDevice;
-	enum { Means, Halve, First, Down, Middle, Up, Join, Last, Deep, Rise, Lines, Bends, Store, PassCount };
-	CComPtr<ID3D11ComputeShader> m_pCS[PassCount][2]; // Cb and Cr together, a plane each: Means, First, Last and Store alone differ
+	enum { Means, Halve, Lines, Bends, Store, PassCount };
+	CComPtr<ID3D11ComputeShader> m_pCS[PassCount][2]; // Cb and Cr together, a plane each: Means and Store alone differ
 	CComPtr<ID3D11Buffer> m_pConstants;
 	CComPtr<ID3D11SamplerState> m_pNearest, m_pLinear;
 	std::vector<Layer> m_layers;                      // First, Down, the middle ones, Up, Join, Last, then the third floor's

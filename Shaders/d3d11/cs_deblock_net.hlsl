@@ -31,9 +31,13 @@
 // the means round them. Two of its inputs say where the codec's 8 x 8 grid runs, as cs_deblock_grid.hlsl
 // measured it on this very picture: nothing where it saw none, which is how it was trained.
 //
-// The weights are constants, a layer a buffer: float4 rows of the four outputs of a group, by tap, by
-// input. The biases come with each picture's constants: they are what the level moves, from a film
-// hardly damaged to a ruined one, as the network was taught.
+// The weights are written in the shaders, a layer a shader (LAYER; deblock_net_weights.hlsli, which
+// to_resource.py makes): float4 rows of the four outputs of a group, by tap, by input. Read from a
+// buffer of constants, as they were, they are 36 KB a middle layer for a card to fetch again for every few
+// cells, and that was half of the network's time: an RTX 4060 multiplies as fast as it can with them in the
+// code, 8.5 ms for the 17.1 of a 2160p picture, to the same bits. A shader without LAYER still reads them from
+// a buffer, for the bench, which tries other networks. The biases come with each picture's constants: they are
+// what the level moves, from a film hardly damaged to a ruined one, as the network was taught.
 //
 // The lines given back. A fold in a car's bumper is a shadow two codes deep and six pixels high: beside a
 // codec's patches the network cannot tell it from their edges, sees no further than 40 pixels to find out,
@@ -104,10 +108,14 @@
 #define TAPS 9
 #endif
 
+#ifdef LAYER
+#include "deblock_net_weights.hlsli"
+#else
 cbuffer LayerWeights : register(b0)
 {
 	float4 weights[TAPS * IN_GROUPS * 4 * OUT_GROUPS];
 };
+#endif
 
 cbuffer NetConstants : register(b1)
 {
@@ -332,7 +340,7 @@ Texture2D<float4> mean4 : register(t4);
 Texture2D<float4> mean8 : register(t5);
 RWTexture2DArray<float4> dst : register(u0);
 
-#define GROUP 8
+#define GROUP 16
 #define APRON 1
 #define HAS_CACHE
 
@@ -381,8 +389,21 @@ RWTexture2DArray<float4> dst : register(u0);
 Texture2DArray<float4> src : register(t0);
 Texture2DArray<float4> first : register(t1);    // RISE: the third floor's last layer
 RWTexture2DArray<float4> dst : register(u0);
+// The less a group reads round its cells, the more groups a card holds at once. LAYER comes with its DILATION
+// and has the apron it needs, or for a wide one takes one cell in two each way (STRIDE): its taps are then half as
+// far among its own.
+#ifndef LAYER
 #define GROUP 12
 #define APRON 4         // the widest dilation (CNetDeblock::Create refuses a wider one)
+#else
+#define GROUP 16
+#if DILATION > 2
+#define STRIDE 2
+#define APRON (DILATION / 2)
+#else
+#define APRON DILATION
+#endif
+#endif
 #define HAS_CACHE
 
 void Cell(int2 c, out float4 x[IN_GROUPS])
@@ -423,7 +444,7 @@ Texture2DArray<float4> src : register(t0);
 RWTexture2DArray<float4> dst : register(u0);
 RWTexture2D<unorm float4> dstRead : register(u1);       // the cells as they came, and as they would leave
 RWTexture2D<unorm float4> dstMade : register(u2);
-#define GROUP 8
+#define GROUP 16
 #define APRON 1
 #define HAS_CACHE
 
@@ -448,6 +469,25 @@ void Cell(int2 c, out float4 x[IN_GROUPS])
 #define FLOOR lower
 #endif
 
+#ifndef STRIDE
+#define STRIDE 1
+#endif
+#ifdef DILATION
+#define TAP (DILATION / STRIDE)
+#else
+#define TAP dilation
+#endif
+
+// The cell at a place of a group's, or round it. With a stride, STRIDE x STRIDE groups share a square.
+int2 CellOf(uint2 group, int2 place)
+{
+#if STRIDE == 1
+	return int2(group * GROUP) + place;
+#else
+	return int2(group / STRIDE * (GROUP * STRIDE) + group % STRIDE) + place * STRIDE;
+#endif
+}
+
 #ifdef HAS_CACHE
 // The group's cells and those its taps reach, read once: nine taps of six textures a cell
 // otherwise, which was a third of the network's time. Halves, as the textures hold them.
@@ -455,13 +495,13 @@ void Cell(int2 c, out float4 x[IN_GROUPS])
 #define COUNT (SIDE * SIDE)
 groupshared uint2 cache[COUNT][IN_GROUPS];
 
-void Fill(int2 group, uint index)
+void Fill(uint2 group, uint index)
 {
 	[unroll] for (uint n = 0; n < (COUNT + GROUP * GROUP - 1) / (GROUP * GROUP); n++) {
 		const uint i = index + n * GROUP * GROUP;
 		if (i < COUNT) {
 			float4 x[IN_GROUPS];
-			Cell(clamp(group * GROUP - APRON + int2(i % SIDE, i / SIDE), 0, FLOOR - 1), x);
+			Cell(clamp(CellOf(group, int2(i % SIDE, i / SIDE) - APRON), 0, FLOOR - 1), x);
 			[unroll] for (uint g = 0; g < IN_GROUPS; g++) {
 				cache[i][g] = f32tof16(x[g].xy) | (f32tof16(x[g].zw) << 16);
 			}
@@ -478,12 +518,12 @@ float4 Cached(int2 at, uint g)
 #endif
 
 [numthreads(GROUP, GROUP, 1)]
-void main(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint3 local : SV_GroupThreadID, uint index : SV_GroupIndex)
+void main(uint3 group : SV_GroupID, uint3 local : SV_GroupThreadID, uint index : SV_GroupIndex)
 {
 #ifdef HAS_CACHE
-	Fill(int2(group.xy), index);
+	Fill(group.xy, index);
 #endif
-	const int2 cell = int2(id.xy);
+	const int2 cell = CellOf(group.xy, int2(local.xy));
 	if (any(cell >= FLOOR)) {
 		return;
 	}
@@ -513,24 +553,32 @@ void main(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint3 local 
 #elif PASS == PASS_UP
 			const float4 x = src.Load(int4(cell, g, 0));
 #elif PASS == PASS_MIDDLE || PASS == PASS_RISE
-			const float4 x = Cached(int2(local.xy) + APRON + int2(t % 3 - 1, t / 3 - 1) * dilation, g);
+			const float4 x = Cached(int2(local.xy) + APRON + int2(t % 3 - 1, t / 3 - 1) * TAP, g);
 #else
 			const float4 x = Cached(int2(local.xy) + APRON + int2(t % 3 - 1, t / 3 - 1), g);
 #endif
 			[unroll] for (o = 0; o < OUT_GROUPS; o++) {
 				const uint w = ((t * IN_GROUPS + g) * 4) * OUT_GROUPS + o;
-				sum[o] += x.x * weights[w] + x.y * weights[w + OUT_GROUPS]
-					+ x.z * weights[w + 2 * OUT_GROUPS] + x.w * weights[w + 3 * OUT_GROUPS];
+				// one after the other: as a sum of four products added to it, five operations and not four
+				sum[o] = mad(x.x, weights[w], sum[o]);
+#if PASS == PASS_FIRST
+				if (g == 3) {
+					continue;       // the last group holds one input
+				}
+#endif
+				sum[o] = mad(x.y, weights[w + OUT_GROUPS], sum[o]);
+				sum[o] = mad(x.z, weights[w + 2 * OUT_GROUPS], sum[o]);
+				sum[o] = mad(x.w, weights[w + 3 * OUT_GROUPS], sum[o]);
 			}
 		}
 	}
 
 #if PASS == PASS_LAST
 	const float3 read = float3(dot(Luma(cell), 0.25), Chroma(cell));
-	dst[uint3(id.xy, 0)] = sum[0];
-	dst[uint3(id.xy, 1)] = sum[1];
-	dstRead[id.xy] = float4(read, 0);
-	dstMade[id.xy] = float4(saturate(read + kOut * float3(dot(sum[0], 0.25), sum[1].xy)), 0);
+	dst[uint3(cell, 0)] = sum[0];
+	dst[uint3(cell, 1)] = sum[1];
+	dstRead[cell] = float4(read, 0);
+	dstMade[cell] = float4(saturate(read + kOut * float3(dot(sum[0], 0.25), sum[1].xy)), 0);
 #else
 	[unroll] for (o = 0; o < OUT_GROUPS; o++) {
 #if PASS == PASS_MIDDLE
@@ -541,7 +589,7 @@ void main(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint3 local 
 #if PASS != PASS_UP
 		sum[o] = max(sum[o], 0.0);
 #endif
-		dst[uint3(id.xy, o)] = sum[o];
+		dst[uint3(cell, o)] = sum[o];
 	}
 #endif
 }

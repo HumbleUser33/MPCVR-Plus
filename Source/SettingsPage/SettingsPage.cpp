@@ -483,7 +483,7 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		L"Removes the blocks and flat patches that strong compression leaves.\n"
 		"\n"
 		"Neural Deblock: for every codec, HEVC, H.264 and AV1 included. Cleans best and keeps detail. "
-		"1080p 5.7 ms, 4K 18 ms.\n"
+		"1080p 3.0 ms, 4K 9.6 ms.\n"
 		"Grid Deblock: for DVD, XviD and DivX. Only touches the edges of 8x8 blocks, and nothing where "
 		"there are none. 1080p 0.3 ms, 4K 1.0 ms.\n"
 		"PP7: softens the whole picture. 1080p 0.3 ms, 4K 1.1 ms.\n"

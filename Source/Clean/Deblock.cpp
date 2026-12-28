@@ -266,6 +266,8 @@ bool CGridDeblock::Read(ID3D11DeviceContext* pContext, Clean::GridReading& readi
 // a layer), then each layer's weights, its biases and what the level adds to them, in half floats;
 // or the trainer's own file, "DBN3", in floats. The rows are the shader's as they stand. With a third
 // floor, "DBNX" and "DBN4": the dilations of its layers after the others', and those layers last.
+// The filter's own, pNet null, has its weights in its shaders as well (deblock_net_weights.hlsli), and
+// takes the biases alone from here.
 HRESULT CNetDeblock::Create(ID3D11Device* pDevice, const void* pNet, size_t size)
 {
 	if (IsReady()) {
@@ -275,7 +277,8 @@ HRESULT CNetDeblock::Create(ID3D11Device* pDevice, const void* pNet, size_t size
 		return E_POINTER;
 	}
 	HRESULT hr = S_OK;
-	if (!pNet) {
+	const bool bOwn = !pNet;
+	if (bOwn) {
 		LPVOID data = nullptr;
 		DWORD bytes = 0;
 		hr = GetDataFromResource(data, bytes, IDR_DEBLOCK_NET);
@@ -311,16 +314,37 @@ HRESULT CNetDeblock::Create(ID3D11Device* pDevice, const void* pNet, size_t size
 	if (bThird && dilations.size() < 4) {
 		return E_INVALIDARG;     // the third floor hangs between the second middle layer and the third
 	}
-	struct Shape { int taps, in, out, dilation; };
-	std::vector<Shape> shapes = { { 9, kShown, kUpper, 1 }, { 1, 4 * kUpper, kLower, 1 } };
+	// A layer's size, and its shaders with the cells a side of their groups: those that read any weights,
+	// and those that hold the filter's own.
+	struct Shape { int taps, in, out, dilation; UINT id, id3, group; };
+	std::vector<Shape> shapes = { { 9, kShown, kUpper, 1, IDF_CS_11_NET_ANY_FIRST2, IDF_CS_11_NET_ANY_FIRST3, 16 },
+		{ 1, 4 * kUpper, kLower, 1, IDF_CS_11_NET_ANY_DOWN, 0, 8 } };
 	for (const int d : dilations) {
-		shapes.push_back({ 9, kLower, kLower, d });
+		const bool bRise = bThird && shapes.size() == 4;       // the third middle layer takes the third floor in
+		shapes.push_back({ 9, kLower, kLower, d, (UINT)(bRise ? IDF_CS_11_NET_ANY_RISE : IDF_CS_11_NET_ANY_MIDDLE), 0, 12 });
 	}
-	shapes.insert(shapes.end(), { { 1, kLower, kUpper, 1 }, { 9, kUpper, kUpper, 1 }, { 9, kUpper, kAnswers, 1 } });
+	shapes.insert(shapes.end(), { { 1, kLower, kUpper, 1, IDF_CS_11_NET_ANY_UP, 0, 8 }, { 9, kUpper, kUpper, 1, IDF_CS_11_NET_ANY_JOIN, 0, 16 },
+		{ 9, kUpper, kAnswers, 1, IDF_CS_11_NET_ANY_LAST2, IDF_CS_11_NET_ANY_LAST3, 16 } });
 	if (bThird) {
-		shapes.push_back({ 1, 4 * kLower + 8, kLower, 1 });
+		shapes.push_back({ 1, 4 * kLower + 8, kLower, 1, IDF_CS_11_NET_ANY_DEEP, 0, 8 });
 		for (const int d : thirds) {
-			shapes.push_back({ 9, kLower, kLower, d });
+			shapes.push_back({ 9, kLower, kLower, d, IDF_CS_11_NET_ANY_MIDDLE, 0, 12 });
+		}
+	}
+	if (bOwn) {
+		static const struct { UINT id, id3, group; } own[] = {
+			{ IDF_CS_11_NET_FIRST2, IDF_CS_11_NET_FIRST3, 16 }, { IDF_CS_11_NET_DOWN, 0, 8 },
+			{ IDF_CS_11_NET_MIDDLE1, 0, 16 }, { IDF_CS_11_NET_MIDDLE2, 0, 16 }, { IDF_CS_11_NET_MIDDLE3, 0, 16 },
+			{ IDF_CS_11_NET_MIDDLE4, 0, 16 }, { IDF_CS_11_NET_MIDDLE5, 0, 16 },
+			{ IDF_CS_11_NET_UP, 0, 8 }, { IDF_CS_11_NET_JOIN, 0, 16 }, { IDF_CS_11_NET_LAST2, IDF_CS_11_NET_LAST3, 16 },
+		};
+		if (bThird || head[3] != 12421) {
+			return E_INVALIDARG;    // the shaders are compiled for these layers and these dilations (compile_shaders.cmd)
+		}
+		for (size_t i = 0; i < shapes.size(); i++) {
+			shapes[i].id = own[i].id;
+			shapes[i].id3 = own[i].id3;
+			shapes[i].group = own[i].group;
 		}
 	}
 
@@ -343,19 +367,21 @@ HRESULT CNetDeblock::Create(ID3D11Device* pDevice, const void* pNet, size_t size
 		}
 		at += bytes;
 		layers[i].dilation = q.dilation;
+		layers[i].group = q.group;
+		layers[i].stride = bOwn && q.dilation > 2 ? 2 : 1;      // cs_deblock_net.hlsl, STRIDE
 		layers[i].biases.assign(values.begin() + weights, values.end());
-		const D3D11_BUFFER_DESC desc = { (UINT)(weights * sizeof(float)), D3D11_USAGE_IMMUTABLE, D3D11_BIND_CONSTANT_BUFFER };
-		const D3D11_SUBRESOURCE_DATA data = { values.data() };
-		hr = pDevice->CreateBuffer(&desc, &data, &layers[i].pWeights);
+		hr = LoadShader(pDevice, q.id, &layers[i].pCS[0]);
+		if (SUCCEEDED(hr) && q.id3) hr = LoadShader(pDevice, q.id3, &layers[i].pCS[1]);
+		if (SUCCEEDED(hr) && !bOwn) {
+			const D3D11_BUFFER_DESC desc = { (UINT)(weights * sizeof(float)), D3D11_USAGE_IMMUTABLE, D3D11_BIND_CONSTANT_BUFFER };
+			const D3D11_SUBRESOURCE_DATA data = { values.data() };
+			hr = pDevice->CreateBuffer(&desc, &data, &layers[i].pWeights);
+		}
 	}
 	static const struct { int pass, planes; UINT id; } shaders[] = {
 		{ Means, 0, IDF_CS_11_NET_MEANS2 }, { Means, 1, IDF_CS_11_NET_MEANS3 }, { Halve, 0, IDF_CS_11_NET_HALVE },
-		{ First, 0, IDF_CS_11_NET_FIRST2 }, { First, 1, IDF_CS_11_NET_FIRST3 }, { Down, 0, IDF_CS_11_NET_DOWN },
-		{ Middle, 0, IDF_CS_11_NET_MIDDLE }, { Up, 0, IDF_CS_11_NET_UP }, { Join, 0, IDF_CS_11_NET_JOIN },
-		{ Last, 0, IDF_CS_11_NET_LAST2 }, { Last, 1, IDF_CS_11_NET_LAST3 },
 		{ Lines, 0, IDF_CS_11_NET_LINES }, { Bends, 0, IDF_CS_11_NET_BENDS },
 		{ Store, 0, IDF_CS_11_NET_STORE2 }, { Store, 1, IDF_CS_11_NET_STORE3 },
-		{ Deep, 0, IDF_CS_11_NET_DEEP }, { Rise, 0, IDF_CS_11_NET_RISE },
 	};
 	for (const auto& q : shaders) {
 		if (SUCCEEDED(hr)) hr = LoadShader(pDevice, q.id, &m_pCS[q.pass][q.planes]);
@@ -479,30 +505,37 @@ bool CNetDeblock::Run(ID3D11DeviceContext* pContext, const Clean::PlaneViews* pl
 	ID3D11SamplerState* samplers[2] = { m_pNearest, m_pLinear };
 	pContext->CSSetSamplers(0, 2, samplers);
 	ID3D11ShaderResourceView* const y = planes[0].pSrc, * const u = planes[1].pSrc, * const v = three ? planes[2].pSrc : nullptr;
-	auto run = [&](int pass, const Layer* pLayer, std::initializer_list<ID3D11ShaderResourceView*> srvs,
-			std::initializer_list<ID3D11UnorderedAccessView*> uavs, const int size[2], int group) {
-		if (pLayer) {
-			const size_t out = pLayer->biases.size() / 2;
-			for (size_t k = 0; k < out; k++) {
-				c.biases[k] = pLayer->biases[k] + level * pLayer->biases[out + k];
-			}
-			c.dilation = pLayer->dilation;
-		}
+	auto dispatch = [&](const CComPtr<ID3D11ComputeShader> (&pCS)[2], ID3D11Buffer* pWeights, std::initializer_list<ID3D11ShaderResourceView*> srvs,
+			std::initializer_list<ID3D11UnorderedAccessView*> uavs, const int size[2], const UINT group, const UINT stride) {
 		if (!Upload(pContext, m_pConstants, c)) {
 			return false;
 		}
-		ID3D11Buffer* buffers[2] = { pLayer ? pLayer->pWeights.p : nullptr, m_pConstants };
+		ID3D11Buffer* buffers[2] = { pWeights, m_pConstants };
 		pContext->CSSetConstantBuffers(0, 2, buffers);
-		ID3D11ComputeShader* const pShader = m_pCS[pass][three] ? m_pCS[pass][three] : m_pCS[pass][0];
-		Dispatch(pContext, pShader, srvs, uavs, (UINT)(size[0] + group - 1) / group, (UINT)(size[1] + group - 1) / group);
+		// Whole squares, of stride x stride groups.
+		const UINT square = group * stride;
+		Dispatch(pContext, pCS[three] ? pCS[three] : pCS[0], srvs, uavs,
+			(size[0] + square - 1) / square * stride, (size[1] + square - 1) / square * stride);
 		return true;
+	};
+	auto run = [&](int pass, std::initializer_list<ID3D11ShaderResourceView*> srvs, std::initializer_list<ID3D11UnorderedAccessView*> uavs, const int size[2]) {
+		return dispatch(m_pCS[pass], nullptr, srvs, uavs, size, 8, 1);
+	};
+	auto layer = [&](size_t i, std::initializer_list<ID3D11ShaderResourceView*> srvs, std::initializer_list<ID3D11UnorderedAccessView*> uavs, const int size[2]) {
+		const Layer& l = m_layers[i];
+		const size_t out = l.biases.size() / 2;
+		for (size_t k = 0; k < out; k++) {
+			c.biases[k] = l.biases[k] + level * l.biases[out + k];
+		}
+		c.dilation = l.dilation;
+		return dispatch(l.pCS, l.pWeights, srvs, uavs, size, l.group, l.stride);
 	};
 
 	const size_t middles = m_middles;
-	bool bOk = run(Means, nullptr, { nullptr, y, u, v }, { m_means[0].pUav.p }, c.means4, 8)
-		&& run(Halve, nullptr, { m_means[0].pSrv.p }, { m_means[1].pUav.p }, c.means8, 8)
-		&& run(First, &m_layers[0], { pGridState, y, u, v, m_means[0].pSrv.p, m_means[1].pSrv.p }, { m_upper[0].pUav.p }, c.cells, 8)
-		&& run(Down, &m_layers[1], { m_upper[0].pSrv.p }, { m_lower[0].pUav.p }, c.lower, 8);
+	bool bOk = run(Means, { nullptr, y, u, v }, { m_means[0].pUav.p }, c.means4)
+		&& run(Halve, { m_means[0].pSrv.p }, { m_means[1].pUav.p }, c.means8)
+		&& layer(0, { pGridState, y, u, v, m_means[0].pSrv.p, m_means[1].pSrv.p }, { m_upper[0].pUav.p }, c.cells)      // First
+		&& layer(1, { m_upper[0].pSrv.p }, { m_lower[0].pUav.p }, c.lower);                                             // Down
 	// The means of 16, 32 and 64 cells, for the third floor: each half of the one before.
 	const NetConstants floors = c;
 	for (int k = 2; k < 5 && m_thirds; k++) {
@@ -510,7 +543,7 @@ bool CNetDeblock::Run(ID3D11DeviceContext* pContext, const Clean::PlaneViews* pl
 			c.means4[i] = c.means8[i];
 			c.means8[i] = (c.means4[i] + 1) / 2;
 		}
-		bOk = bOk && run(Halve, nullptr, { m_means[k - 1].pSrv.p }, { m_means[k].pUav.p }, c.means8, 8);
+		bOk = bOk && run(Halve, { m_means[k - 1].pSrv.p }, { m_means[k].pUav.p }, c.means8);
 	}
 	c = floors;
 	const Features* pThird = nullptr;
@@ -518,14 +551,14 @@ bool CNetDeblock::Run(ID3D11DeviceContext* pContext, const Clean::PlaneViews* pl
 	for (size_t i = 0; i < middles && bOk; i++) {
 		if (m_thirds && i == 2) {
 			// The third floor, from the second layer, added to what the third one reads.
-			const Layer* const pLayers = &m_layers[5 + middles];
-			bOk = run(Deep, pLayers, { pIn->pSrv.p, m_means[0].pSrv.p, m_means[2].pSrv.p, m_means[4].pSrv.p }, { m_third[0].pUav.p }, c.third, 8);
+			const size_t deep = 5 + middles;
+			bOk = layer(deep, { pIn->pSrv.p, m_means[0].pSrv.p, m_means[2].pSrv.p, m_means[4].pSrv.p }, { m_third[0].pUav.p }, c.third);
 			pThird = &m_third[0];
 			memcpy(c.lower, c.third, sizeof(c.lower));
 			for (size_t k = 0; k < m_thirds && bOk; k++) {
 				const Features* pNext = &m_third[1 + (k & 1)];
 				c.addFirst = k + 1 == m_thirds ? 1 : 0;
-				bOk = run(Middle, &pLayers[1 + k], { pThird->pSrv.p, m_third[0].pSrv.p }, { pNext->pUav.p }, c.lower, 12);
+				bOk = layer(deep + 1 + k, { pThird->pSrv.p, m_third[0].pSrv.p }, { pNext->pUav.p }, c.lower);
 				pThird = pNext;
 			}
 			memcpy(c.lower, floors.lower, sizeof(c.lower));
@@ -533,15 +566,14 @@ bool CNetDeblock::Run(ID3D11DeviceContext* pContext, const Clean::PlaneViews* pl
 		const Features* pOut = &m_lower[1 + (i & 1)];
 		c.addFirst = i + 1 == middles ? 1 : 0;
 		// (a last layer that is the third as well would want both: Create refuses fewer than four with a third floor)
-		bOk = bOk && (pThird && i == 2 ? run(Rise, &m_layers[2 + i], { pIn->pSrv.p, pThird->pSrv.p }, { pOut->pUav.p }, c.lower, 12)
-			: run(Middle, &m_layers[2 + i], { pIn->pSrv.p, m_lower[0].pSrv.p }, { pOut->pUav.p }, c.lower, 12));
+		bOk = bOk && layer(2 + i, { pIn->pSrv.p, pThird && i == 2 ? pThird->pSrv.p : m_lower[0].pSrv.p }, { pOut->pUav.p }, c.lower);
 		pIn = pOut;
 	}
 	// The last layer's answer goes where the first one's was, read for the last time by Join.
 	const Features& answer = m_upper[0];
-	bOk = bOk && run(Up, &m_layers[2 + middles], { pIn->pSrv.p }, { m_up.pUav.p }, c.lower, 8)
-		&& run(Join, &m_layers[3 + middles], { m_up.pSrv.p, m_upper[0].pSrv.p }, { m_upper[1].pUav.p }, c.cells, 16)
-		&& run(Last, &m_layers[4 + middles], { m_upper[1].pSrv.p, y, u, v }, { answer.pUav.p, m_cells[0].pUav.p, m_cells[1].pUav.p }, c.cells, 8);
+	bOk = bOk && layer(2 + middles, { pIn->pSrv.p }, { m_up.pUav.p }, c.lower)                                    // Up
+		&& layer(3 + middles, { m_up.pSrv.p, m_upper[0].pSrv.p }, { m_upper[1].pUav.p }, c.cells)                       // Join
+		&& layer(4 + middles, { m_upper[1].pSrv.p, y, u, v }, { answer.pUav.p, m_cells[0].pUav.p, m_cells[1].pUav.p }, c.cells);   // Last
 	const Features* pBends = nullptr;
 	if (m_bLines) {
 		const bool bFine = (UINT64)m_width * m_height <= kFineLines;
@@ -552,7 +584,7 @@ bool CNetDeblock::Run(ID3D11DeviceContext* pContext, const Clean::PlaneViews* pl
 				c.means8[i] = c.lower[i];
 			}
 			for (int i = 0; i < 2 && bOk; i++) {
-				bOk = run(Halve, nullptr, { m_cells[i].pSrv.p }, { m_halves[i].pUav.p }, c.means8, 8);
+				bOk = run(Halve, { m_cells[i].pSrv.p }, { m_halves[i].pUav.p }, c.means8);
 			}
 			pCells = m_halves;
 			memcpy(c.cells, floors.lower, sizeof(c.cells));
@@ -567,15 +599,15 @@ bool CNetDeblock::Run(ID3D11DeviceContext* pContext, const Clean::PlaneViews* pl
 			c.biases[0] = std::cos(angle);
 			c.biases[1] = std::sin(angle);
 			c.addFirst = i == 0 ? 1 : 0;
-			bOk = run(Lines, nullptr, { pCells[0].pSrv.p, pCells[1].pSrv.p }, { m_lines[0].pUav.p, m_lines[1].pUav.p, m_lines[2].pUav.p }, c.bent, 8)
-				&& run(Bends, nullptr, { m_lines[0].pSrv.p, m_lines[1].pSrv.p, m_lines[2].pSrv.p, pBends ? pBends->pSrv.p : nullptr }, { pNext->pUav.p }, c.bent, 8);
+			bOk = run(Lines, { pCells[0].pSrv.p, pCells[1].pSrv.p }, { m_lines[0].pUav.p, m_lines[1].pUav.p, m_lines[2].pUav.p }, c.bent)
+				&& run(Bends, { m_lines[0].pSrv.p, m_lines[1].pSrv.p, m_lines[2].pSrv.p, pBends ? pBends->pSrv.p : nullptr }, { pNext->pUav.p }, c.bent);
 			pBends = pNext;
 		}
 		memcpy(c.cells, floors.cells, sizeof(c.cells));
 		c.coarse = bFine ? 2.0f : 4.0f;
 	}
-	return bOk && run(Store, nullptr, { answer.pSrv.p, y, u, v, pBends ? pBends->pSrv.p : nullptr },
-		{ planes[0].pDst, planes[1].pDst, three ? planes[2].pDst : nullptr }, c.cells, 8);
+	return bOk && run(Store, { answer.pSrv.p, y, u, v, pBends ? pBends->pSrv.p : nullptr },
+		{ planes[0].pDst, planes[1].pDst, three ? planes[2].pDst : nullptr }, c.cells);
 }
 
 bool DeblockByNet(ID3D11DeviceContext* pContext, CGridDeblock& grid, CNetDeblock& net, const Clean::PlaneViews* planes,

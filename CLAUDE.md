@@ -35,7 +35,7 @@ It is published as **MPCVR-Plus**: `origin` is HumbleUser33/MPCVR-Plus, the bran
 - **Resource numbers live in reserved ranges.** Upstream owns everything below 1900, and
   every control below 1200. Ours go in 4000-4019 (dialogs), 1900-1999 (shaders),
   2000-2099 (generated), 2100-2149 (EchoStorm's motion and synthesis, numbered as the
-  frame generation branch numbers them), 1200-1399 (controls) and, once that was full,
+  frame generation branch numbers them), 2150-2169 (the deblocking network's layers), 1200-1399 (controls) and, once that was full,
   4020-4099 (controls). The head of `Source/resource.h` says so,
   and section 5 of the pre-flight checks it. A number used by both sides compiles without
   a word and loads the wrong resource.
@@ -43,7 +43,8 @@ It is published as **MPCVR-Plus**: `origin` is HumbleUser33/MPCVR-Plus, the bran
 - **Some files are generated; do not edit them by hand.**
   `Shaders/mpv/<shader>/passNN.hlsl`, `Source/Upscale/MpvShaderTables.h` and the marked
   blocks of `Shaders/compile_shaders.cmd` and `Source/res/MpcVideoRenderer.rc2` all come
-  from `python Shaders\mpv\mpv_shaders.py renderer`.
+  from `python Shaders\mpv\mpv_shaders.py renderer`; `Shaders/d3d11/deblock_net_weights.hlsli` comes from
+  `python tools\dlssnr_probe\deblock_net\to_resource.py Source\res\deblock_net.bin`.
 
 - **Settings are saved by name**, and the enum values in `Source/IVideoRenderer.h` are
   append-only. The Upscaling, Downscaling and Chroma upsampling lists are shown in measured

@@ -1847,9 +1847,9 @@ against the true picture's 1.00. The time is one picture's three planes on an RT
 | level | psnr | kept | Y | Cb, Cr | fine | block | Y | Cb, Cr | fine | block | ms | ms |
 | untouched | — | 1.00 | 40.58 | 46.00 | 1.02 | 1.46 | 39.40 | 45.64 | 0.76 | 1.23 | — | — |
 | **Grid Deblock**, 3 | to the bit | 1.00 | 40.89 | 46.28 | 0.89 | 1.12 | 39.51 | 45.75 | 0.71 | 1.07 | **0.32** | **0.95** |
-| **Neural Deblock**, 1 | 91.9 | 0.99 | 41.02 | 46.42 | 0.90 | 1.19 | 39.63 | 45.91 | 0.70 | 1.09 | 5.7 | 18.3 |
-| **Neural Deblock**, 3 | 82.3 | 0.98 | 41.22 | 46.58 | 0.81 | 1.09 | 39.70 | 46.00 | 0.65 | 1.05 | 5.7 | 18.3 |
-| Neural Deblock, 5 | 67.1 | 0.96 | 41.12 | 46.57 | 0.72 | 1.01 | 39.61 | 45.98 | 0.61 | 1.02 | 5.7 | 18.3 |
+| **Neural Deblock**, 1 | 91.9 | 0.99 | 41.02 | 46.42 | 0.90 | 1.19 | 39.63 | 45.91 | 0.70 | 1.09 | 3.0 | 9.6 |
+| **Neural Deblock**, 3 | 82.3 | 0.98 | 41.22 | 46.58 | 0.81 | 1.09 | 39.70 | 46.00 | 0.65 | 1.05 | 3.0 | 9.6 |
+| Neural Deblock, 5 | 67.1 | 0.96 | 41.12 | 46.57 | 0.72 | 1.01 | 39.61 | 45.98 | 0.61 | 1.02 | 3.0 | 9.6 |
 | PP7, 1 | 52.8 | 0.91 | 40.92 | 46.48 | 0.90 | 1.23 | 39.57 | 45.94 | 0.69 | 1.11 | 0.29 | 1.1 |
 | PP7, 3 | 46.9 | 0.82 | 41.07 | 46.33 | 0.76 | 1.09 | 39.31 | 45.59 | 0.61 | 1.05 | 0.29 | 1.1 |
 | SPP, 1 | 51.2 | 0.86 | 41.28 | 46.68 | 0.79 | 1.14 | 39.72 | 45.99 | 0.62 | 1.07 | 0.90 | 3.5 |
@@ -1857,9 +1857,16 @@ against the true picture's 1.00. The time is one picture's three planes on an RT
 
 The network at its default comes nearer the true picture than PP7 does, and as near as SPP at its weakest,
 taking 2 % of an undamaged picture's finest detail where SPP takes 14; such a picture stays at 82 dB, a
-change nobody sees, where PP7 at its weakest leaves it at 53. It is the dearest: 5.7 ms at
-1080p, a seventh of the time a picture lasts at 24 per second, and at 2160p over two fifths, which is what the
+change nobody sees, where PP7 at its weakest leaves it at 53. It is the dearest: 3.0 ms at
+1080p, a fourteenth of the time a picture lasts at 24 per second, and at 2160p under a quarter, which is what the
 grid filter is for where the film has a grid.
+
+It took 5.7 and 18.3 ms until 3.8. The network is the same, and so are its pictures: 0.016 of a code of 8 bits apart
+at most, for sums made in another order. What it waited for was its own weights. A middle layer has 9 216, read as
+constants, and a card keeps few of those at hand: it fetched them again for every group of cells. They are now written
+in the shaders, a shader a layer (`deblock_net_weights.hlsli`); and the groups of cells read less round them, so that
+more of them run at once. In the filter, a 2160p HEVC film with the grain on: 10.3 ms for 19.3, and a picture ready in
+19.5 ms for 29.3. `--tclean` wants the shaders' weights and the file's to give the same bits.
 
 The network's levels say how damaged it is to take the film for, from hardly at 1 to ruined at 5: it was
 taught with that word beside the picture, off by up to a quarter, so that it also goes by what it sees. The

@@ -188,16 +188,18 @@ REM The chroma moved against where the video processor puts it
 %fxc_cs5% /Fo "%workdir%\cs_net_means2.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=0 /DPLANES=2
 %fxc_cs5% /Fo "%workdir%\cs_net_means3.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=0 /DPLANES=3
 %fxc_cs5% /Fo "%workdir%\cs_net_halve.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=1 /DPLANES=2
-%fxc_cs5% /Fo "%workdir%\cs_net_first2.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=2 /DPLANES=2
-%fxc_cs5% /Fo "%workdir%\cs_net_first3.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=2 /DPLANES=3
-%fxc_cs5% /Fo "%workdir%\cs_net_down.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=3 /DPLANES=2
-%fxc_cs5% /Fo "%workdir%\cs_net_middle.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=4 /DPLANES=2
-%fxc_cs5% /Fo "%workdir%\cs_net_up.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=5 /DPLANES=2
-%fxc_cs5% /Fo "%workdir%\cs_net_join.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=6 /DPLANES=2
-%fxc_cs5% /Fo "%workdir%\cs_net_last2.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=7 /DPLANES=2
-%fxc_cs5% /Fo "%workdir%\cs_net_last3.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=7 /DPLANES=3
-%fxc_cs5% /Fo "%workdir%\cs_net_deep.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=8 /DPLANES=2
-%fxc_cs5% /Fo "%workdir%\cs_net_rise.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=9 /DPLANES=2
+%fxc_cs5% /Fo "%workdir%\cs_net_first2.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=2 /DPLANES=2 /DLAYER=0
+%fxc_cs5% /Fo "%workdir%\cs_net_first3.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=2 /DPLANES=3 /DLAYER=0
+%fxc_cs5% /Fo "%workdir%\cs_net_down.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=3 /DPLANES=2 /DLAYER=1
+%fxc_cs5% /Fo "%workdir%\cs_net_middle1.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=4 /DPLANES=2 /DLAYER=2 /DDILATION=1
+%fxc_cs5% /Fo "%workdir%\cs_net_middle2.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=4 /DPLANES=2 /DLAYER=3 /DDILATION=2
+%fxc_cs5% /Fo "%workdir%\cs_net_middle3.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=4 /DPLANES=2 /DLAYER=4 /DDILATION=4
+%fxc_cs5% /Fo "%workdir%\cs_net_middle4.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=4 /DPLANES=2 /DLAYER=5 /DDILATION=2
+%fxc_cs5% /Fo "%workdir%\cs_net_middle5.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=4 /DPLANES=2 /DLAYER=6 /DDILATION=1
+%fxc_cs5% /Fo "%workdir%\cs_net_up.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=5 /DPLANES=2 /DLAYER=7
+%fxc_cs5% /Fo "%workdir%\cs_net_join.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=6 /DPLANES=2 /DLAYER=8
+%fxc_cs5% /Fo "%workdir%\cs_net_last2.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=7 /DPLANES=2 /DLAYER=9
+%fxc_cs5% /Fo "%workdir%\cs_net_last3.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=7 /DPLANES=3 /DLAYER=9
 %fxc_cs5% /Fo "%workdir%\cs_net_lines.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=11 /DPLANES=2
 %fxc_cs5% /Fo "%workdir%\cs_net_bends.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=12 /DPLANES=2
 %fxc_cs5% /Fo "%workdir%\cs_net_store2.cso" "d3d11\cs_deblock_net.hlsl" /DPASS=10 /DPLANES=2

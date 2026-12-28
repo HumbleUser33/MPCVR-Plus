@@ -14,6 +14,7 @@
 // detail (the picture less its 3 x 3 binomial) still there, by projection, and `fine`, that
 // detail's energy over the truth's, noise included.
 
+#include "resource.h"
 #include "Clean/Deblock.h"
 
 namespace temporal {
@@ -22,7 +23,8 @@ namespace clean {
 class CGridGpu
 {
 public:
-	bool Init(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstring& netFile = {})
+	// bRead: the filter's own network, by the shaders that read any network's weights from a buffer.
+	bool Init(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstring& netFile = {}, const bool bRead = false)
 	{
 		m_dev = dev;
 		m_ctx = ctx;
@@ -37,6 +39,13 @@ public:
 			fseek(f, 0, SEEK_SET);
 			fread(net.data(), 1, net.size(), f);
 			fclose(f);
+		} else if (bRead) {
+			LPVOID data = nullptr;
+			DWORD size = 0;
+			if (FAILED(GetDataFromResource(data, size, IDR_DEBLOCK_NET))) {
+				return false;
+			}
+			net.assign((const char*)data, (const char*)data + size);
 		}
 		return SUCCEEDED(m_grid.Create(dev)) && SUCCEEDED(m_net.Create(dev, net.empty() ? nullptr : net.data(), net.size()));
 	}
@@ -135,6 +144,8 @@ public:
 	}
 
 	void SetLines(bool bLines) { m_net.SetLines(bLines); }
+	ID3D11Device* Device() const { return m_dev; }
+	ID3D11DeviceContext* Context() const { return m_ctx; }
 
 	double Cost(int method, int W, int H)
 	{
@@ -679,6 +690,39 @@ static int RunGrid(CGridGpu& grid, const std::vector<Picture>& pics, CaseIndex c
 		const int worst = grid.ThreePlanes(Clean::kLevels, pics[0].cases[caseIndex("banding 4")], change);
 		Out("\nThe network on three planes and on two: %d of 65535 apart at most, where it changes the picture by up to %d\n", worst, change);
 		Check(worst >= 0 && worst <= 2 && change > 256, "the network gives three planes what it gives two");
+	}
+
+	{
+		// The weights written in the filter's shaders, a layer a shader, against the same read from a buffer: on
+		// noise in patches of 16, a step or two apart, at sizes that end inside a group and inside a cell of the
+		// lower floor.
+		CGridGpu own, read;
+		int worst = own.Init(grid.Device(), grid.Context()) && read.Init(grid.Device(), grid.Context(), {}, true) ? 0 : 65535, change = 0;
+		Out("\nThe network with its weights in its shaders, and read from a buffer:\n\n");
+		for (const auto& [W, H] : { std::pair{ 1920, 1080 }, std::pair{ 854, 478 }, std::pair{ 3840, 1606 } }) {
+			std::vector<uint16_t> y((size_t)W * H), c((size_t)W * H / 2), out[2][2];
+			uint32_t seed = 12345;
+			for (size_t i = 0; i < y.size(); i++) {
+				seed = seed * 1664525u + 1013904223u;
+				const unsigned patch = (unsigned)(i % W / 16) * 7919u ^ (unsigned)(i / W / 16) * 104729u;
+				y[i] = (uint16_t)(24000 + (patch * 2654435761u >> 22) + (seed >> 23));
+				if (i < c.size()) {
+					c[i] = (uint16_t)(32000 + (patch * 2654435761u >> 23) + (seed >> 24));
+				}
+			}
+			int here = 0;
+			const bool ok = own.RunRaw(y, c, W, H, Clean::DeblockNet, 3, out[0][0], out[0][1]) && read.RunRaw(y, c, W, H, Clean::DeblockNet, 3, out[1][0], out[1][1]);
+			for (int p = 0; p < 2 && ok; p++) {
+				const std::vector<uint16_t>& in = p ? c : y;
+				for (size_t i = 0; i < in.size(); i++) {
+					here = std::max(here, std::abs((int)out[0][p][i] - (int)out[1][p][i]));
+					change = std::max(change, std::abs((int)out[0][p][i] - (int)in[i]));
+				}
+			}
+			worst = std::max(worst, ok ? here : 65535);
+			Out("  %4d x %4d: %d of 65535 apart at most\n", W, H, ok ? here : -1);
+		}
+		Check(worst == 0 && change > 64, "the weights in the shaders are those of the network, to the bit");
 	}
 
 	{
