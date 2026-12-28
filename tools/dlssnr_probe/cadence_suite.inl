@@ -226,6 +226,7 @@ struct FramesResult {
 	double worstEvenMs = 0;         // a frame on a refresh this far from the even place it has
 	double strayMs = 0;             // the film on the screen against its time, the spread of it (RMS)
 	double strayEvenMs = 0;         // the same, had the made pictures been of their even places
+	unsigned elsewhere = 0;         // shown on another refresh than their own
 	unsigned holdsMoved = 0;        // frames held longer or shorter than the one a turn of the cadence before
 	std::vector<std::pair<long long, double>> list;   // every frame's refresh and the film's time on it
 };
@@ -234,7 +235,8 @@ struct FramesResult {
 // clockPpm off the screen's, every refresh or every `every`-th. What each refresh shows of the
 // film -- the instant a made picture is of, the stamp of a drawn one -- against the refresh.
 // The last frame of each interval is held until the next picture's frames are chosen, as the
-// renderer holds it. At picture missAt the desktop takes a frame one refresh late. Present holds
+// renderer holds it. A frame stays on the screen for the sync interval it was presented with, as
+// DXGI has it. At picture missAt the desktop takes a frame one refresh late. Present holds
 // one back while as many as may wait have not been taken, and lets it in as that changes, a fifth
 // of a refresh before it. The first lateUntil pictures come 40 ms after their time. With bGpuLate
 // the GPU is a refresh late with the first frame of every picture. The first composedUntil pictures
@@ -284,6 +286,7 @@ FramesResult RunFrames(double frameMs, double periodMs, int every, int pictures,
 	long long lastRefresh = -1, duePrevious = 0;
 	double lastFilm = 0;
 	std::vector<long long> taken;   // the refreshes the Presents were taken by
+	int stays = 1;                  // the sync interval of the last
 	bool bComposed = false;
 	seeUntil(now);
 	// A Present called at `now`: the refresh it is taken by, `now` moved to its return, and whether
@@ -298,8 +301,9 @@ FramesResult RunFrames(double frameMs, double periodMs, int every, int pictures,
 		}
 		long long on = (long long)std::ceil(refreshIndex(now)) + (bComposed ? 1 : 0);
 		if (!taken.empty()) {
-			on = std::max(on, taken.back() + plan.interval);
+			on = std::max(on, taken.back() + stays);
 		}
+		stays = std::max(plan.interval, 1);
 		on = bLate ? std::max(on, plan.refresh + 1) : on;
 		on += bMiss ? 1 : 0;
 		taken.push_back(on);
@@ -330,6 +334,7 @@ FramesResult RunFrames(double frameMs, double periodMs, int every, int pictures,
 		res.delayMax = std::max(res.delayMax, delay);
 		res.delayEndMax = k >= pictures - 100 ? std::max(res.delayEndMax, delay) : res.delayEndMax;
 		res.list.push_back({ on, film });
+		res.elsewhere += on != p.refresh ? 1 : 0;
 		if (stepRefreshes > 0) {
 			res.shownWhole += p.t >= 1.0f ? 1 : 0;
 			const double place = p.t * times - std::round(p.t * times);
@@ -371,6 +376,7 @@ FramesResult RunFrames(double frameMs, double periodMs, int every, int pictures,
 		seeUntil(now);
 		const int n = s.ChooseFrames(now, due, frameMs, frames, (int)std::size(frames));
 		if (held.k >= 0) {
+			held.plan.interval = n && s.HeldInterval() ? s.HeldInterval() : held.plan.interval;
 			show(held.plan, held.k, held.before, held.due, false, false);
 			held.k = -1;
 		}
@@ -1073,6 +1079,9 @@ static int RunCadence()
 					Out("  %-20s %8u %8.3f %6u %6u %6u %7u   %7.2f to %7.2f     %5.2f     %5.2f, %5.2f    %d  %.1f ms\n", name.c_str(), r.frames,
 						r.pictures ? (double)r.frames / r.pictures : 0.0, r.gaps, r.late, r.slips, r.holdsMoved, r.delayMin, r.delayMax,
 						r.worstEvenMs, r.strayMs, r.strayEvenMs, r.queue, r.leadMin);
+					if (r.elsewhere) {
+						Out("    %u of them on another refresh than their own\n", r.elsewhere);
+					}
 					// The last picture's own frame is held for the one after it, which does not come. On a
 					// screen that is a multiple of what is asked a hiccup is interpolated as for a target:
 					// for the half second it takes every frame is a made one, and there is one more.
@@ -1081,7 +1090,7 @@ static int RunCadence()
 					const unsigned gliding = bWhole ? r.slips : 0;
 					Check(r.frames > 0 && std::abs((double)r.frames - (double)r.pictures * times - gliding) <= times + 1
 						&& r.pictures - r.shownWhole <= 1 + gliding * (unsigned)std::ceil(1.1 / (CPresentSchedule::kFgGlide * times))
-						&& r.late == 0 && r.waited == 0, (name + ": the film's pictures, and those between them").c_str());
+						&& r.late == 0 && r.waited == 0 && r.elsewhere == 0, (name + ": the film's pictures, and those between them").c_str());
 					Check(r.gaps == 0 && (turn == 0 || r.holdsMoved <= (r.slips + 1) * 4 * times) && (bWhole || r.worstEvenMs <= 0.62 * periodMs + 0.1),
 						(name + ": held as evenly as the screen allows").c_str());
 					Check(r.delayMax - r.delayMin < periodMs * (bWhole ? whole * 1.4 : 2.4) + 2.1, (name + ": the film against its time").c_str());

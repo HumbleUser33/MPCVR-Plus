@@ -1403,6 +1403,9 @@ bool CDX11VideoProcessor::FgPresentPicture(const int nFrames, CComPtr<ID3D11Text
 		m_pDeviceContext->CopyResource(m_TexCadenceKeep.pTexture, pBackBuffer);
 		pDrawn = m_TexCadenceKeep.pTexture;
 	}
+	if (const int interval = m_PresentSchedule.HeldInterval()) {
+		m_fgHeld.interval = interval;   // until this picture's first frame, known now
+	}
 	FgJudge();   // first: RIFE given up drops what it was asked
 	FgAhead(nFrames);
 	if ((m_bFgHeld && !FgPresentHeld(pBackBuffer, bTrace)) || !pBackBuffer

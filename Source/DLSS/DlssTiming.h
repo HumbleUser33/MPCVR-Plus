@@ -531,7 +531,12 @@ public:
 	// With every refresh given a frame the frames are kept waiting by what a refresh lasts; these
 	// are further apart, and the time the first of an interval has is two of them and a third of a
 	// refresh: 45 ms of a 24 fps film twice over, no less than a picture lasts, and 24 of it four
-	// times over. As many are kept waiting as give it kFgLeadLeastMs: none, one and two.
+	// times over. As many are kept waiting as give it kFgLeadLeastMs: none, one and two. DXGI keeps
+	// a frame on the screen for the sync interval it was itself presented with, and what lies
+	// between two frames is therefore the first one's (Plan::interval): given to the second, the
+	// frames were held 2, 1 and 2 refreshes where 1, 2 and 2 were meant, one in three of them a
+	// refresh from its own (MPC-HC at 120 Hz, a 24 fps film three times over). The last frame of an
+	// interval waits for the next picture to be told how long: HeldInterval.
 	void SetFrameGeneration(int every, int times = 0);
 	// How many frames may wait in the swap chain beyond the one, which its buffers bound, and how
 	// many do (SetMaximumFrameLatency: one more).
@@ -540,6 +545,9 @@ public:
 	// How long before a picture's own refresh, a film's picture's time apart, the render thread is
 	// free to draw it: what its sample has to come earlier by.
 	double FrameAheadMs(double refreshMs) const;
+	// The sync interval of the frame held back from the picture before, as the last ChooseFrames
+	// found it; 0, the one its plan has.
+	int HeldInterval() const { return m_fgHeldInterval; }
 	// For the picture with this stamp, once the film has settled: the plans of every refresh
 	// from the last one shown up to it, in order, each with its t (Plan::t) -- 1, this picture
 	// itself; 0, the one before as it was drawn; between, a picture to make. At most max.
@@ -691,6 +699,8 @@ private:
 	int m_fgQueueMost = 0;
 	long long m_fgPrev = 0;        // the refresh of the frame planned last, or of the picture before them
 	long long m_fgRecent[kFrameQueueMost + 1] = {};   // and those of the frames before it, itself first
+	int m_fgHeldInterval = 0;
+	bool m_bFgFirst = false;       // no frame of its own yet since the delay was set
 	// Frames seen on another refresh than their own (FrameSeen): by how many, from which Present
 	// on, and how many of them have it put right; the Presents before m_fgSeenFrom went in before
 	// the last time it was.

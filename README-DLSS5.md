@@ -3679,6 +3679,22 @@ from 60 to 240Hz through the schedule: every picture of the film there, none lat
 above, and the film no further from its sound than a refresh or so. 144, 165, 180 and 240Hz are
 known here from that simulation alone: the screen of the machine stops at 120.
 
+On the screen, in the MPC-HC copy full screen at 4K and 120Hz on an RTX 4060, the 800-line test film
+at 23.976 fps through the video processor with RTX Video HDR, 22 s a run: past the film's first
+seconds, every frame of 2x, 3x and 4x was on the refresh it was planned for, with VFG and with
+OccFGv2, by the pacing trace. What the GPU was busy, as `nvidia-smi` has it:
+
+| At 120Hz | Screen's own | 4x | 3x | 2x |
+|---|---|---|---|---|
+| Pictures shown a second | 120 | 96 | 72 | 48 |
+| NVIDIA VFG, medium | 95 % | 74 % | 60 % | 38 % |
+| OccFGv2 | 54 % | 48 % | - | 28 % |
+| OccFGv2 + RIFE (DirectML) | RIFE given up, too slow | - | 83 % | 58 % |
+
+RIFE's motion had no time for a picture every refresh there, and was left for OccFGv2 alone; it kept
+up with three times the film and with twice. At 60Hz with 2x the three are busy 36, 27 and 38 % of
+the time, and OccFGv2 36 % with *Screen's own*.
+
 **A film that does not fit the screen's rate** -- 23.976 fps on 60Hz, 29.97 on 60, 23.976 on
 120 -- owes it a refresh now and then, the cadence's hiccup (*Cadence slips*), and it is
 interpolated. The film and the screen are held to the rate that would fit, 24 fps on 60Hz, so

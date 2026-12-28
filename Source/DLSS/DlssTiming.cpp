@@ -466,6 +466,7 @@ double CPresentSchedule::FrameDelayMs() const
 
 int CPresentSchedule::ChooseFrames(const long long tickNow, const long long tickStamp, const double frameMs, Plan* out, const int max)
 {
+	m_fgHeldInterval = 0;
 	// Nothing to do until Choose has settled the film, and nothing for a film with a picture
 	// for every refresh it would present on, or more.
 	if (!m_fgEvery || !Ready(tickNow) || frameMs <= 0 || !m_bLast || m_sinceFlush < kSettling || max < 1) {
@@ -507,6 +508,7 @@ int CPresentSchedule::ChooseFrames(const long long tickNow, const long long tick
 		}
 		m_fgPhase = m_fgPrev = m_lastRefresh;
 		std::fill(std::begin(m_fgRecent), std::end(m_fgRecent), m_lastRefresh);
+		m_bFgFirst = true;
 		m_bFgLocked = true;
 	}
 	const long long tickDue = SmoothDue(tickStamp, frameMs);
@@ -557,12 +559,22 @@ int CPresentSchedule::ChooseFrames(const long long tickNow, const long long tick
 	int skipped = 0;   // of those left out, not yet in an interval
 	// When a frame for refresh r is presented, and how long after the one before it. DXGI counts
 	// four refreshes at most. As many refreshes ahead of its own as frames wait, and one; where they
-	// are not on every refresh, once the frame that many before it, and one, is on the screen.
+	// are not on every refresh, once the frame that many before it, and one, is on the screen, the
+	// one before it being held until its own.
 	const bool bApart = m_fgTimes > 0 && (m_bFgUneven || m_fgEvery > 1);
+	int* pHeld = &m_fgHeldInterval;
 	const auto call = [&](Plan& p, const long long r) {
 		const long long gap = std::max(1LL, r - m_fgPrev - skipped) + hold;
-		const int early = gap <= 4 ? queue : 0;
-		p.interval = early > 0 ? (int)gap : 1;
+		// The first of them follows a picture that was not told to wait for it.
+		const int early = gap <= 4 && !(bApart && m_bFgFirst) ? queue : 0;
+		if (bApart) {
+			*pHeld = queue > 0 ? (int)std::min(gap, 4LL) : 1;
+			p.interval = 1;
+			pHeld = &p.interval;
+			m_bFgFirst = false;
+		} else {
+			p.interval = early > 0 ? (int)gap : 1;
+		}
 		p.tickWanted = RefreshTime((bApart && early > 0 ? m_fgRecent[early] : r - early - 1) - m_depth) + (long long)callPhase;
 		p.tickCall = std::max(tickNow, p.tickWanted);
 		m_fgPrev = r;
