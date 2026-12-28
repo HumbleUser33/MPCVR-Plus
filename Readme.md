@@ -237,8 +237,8 @@ C:\Program Files\MPC-HC\
 - About 680 MB in all, nearly all of it NVIDIA's.
 - The two `cudart64_12.dll` are not the same version: each stays in the folder it came in.
 - The RIFE zip also holds a `README.txt` and a folder `licenses`, which nothing needs to run.
-- To see what was found: the *Frame generation* tab says whether VFG's files are there, or RIFE's
-  once it is chosen, and the statistics (Ctrl+J) name what runs, or say why it does not. Their *RIFE*
+- To see what was found: the *Installed libraries* line of the *Frame generation* tab says it for
+  VFG, RIFE and TensorRT, and the statistics (Ctrl+J) name what runs, or say why it does not. Their *RIFE*
   line ends its model's name on `TensorRT` or `DirectML`, whichever runs it.
 
 Where each file of the RIFE zip comes from, and how to install the filter in MPC-BE and in

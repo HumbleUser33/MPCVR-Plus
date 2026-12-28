@@ -164,7 +164,7 @@ BEGIN
     LTEXT           "Method",IDC_STATIC40,14,32,40,8
     COMBOBOX        IDC_COMBO5,58,30,170,140,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     CONTROL         "Use this method instead of the video processor's chroma upsampling",IDC_CHECK27,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,50,300,10
-    LTEXT           "Not with Video Super Resolution, which leaves a 4:4:4 picture alone.",IDC_STATIC,22,66,424,20
+    LTEXT           "Not with Video Super Resolution, which needs 4:2:0 or 4:2:2 colour.",IDC_STATIC,22,66,424,20
 END
 
 IDD_SECTION_SCALING DIALOGEX 0, 0, 460, 180
@@ -177,19 +177,19 @@ BEGIN
     LTEXT           "Not available while Dolby Vision is playing.",IDC_STATIC_VPDOVI_NOTE,22,42,200,8
     LTEXT           "Video Super Resolution",IDC_STATIC7,22,56,96,8
     COMBOBOX        IDC_COMBO8,140,54,82,80,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "Needs the video processor resizing; not with DLSS SR, nor with the Chroma tab's box.",IDC_STATIC_SUPERRES_NOTE,22,70,200,20
+    LTEXT           "Needs the box above. Not with DLSS SR, nor with the Chroma tab's box.",IDC_STATIC_SUPERRES_NOTE,22,70,200,20
     LTEXT           "Upscaling",IDC_STATIC39,14,94,46,8
     COMBOBOX        IDC_COMBO2,64,92,158,170,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     CONTROL         "Use a lighter filter for small enlargements",IDC_CHECK29,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,22,108,200,10
     COMBOBOX        IDC_COMBO16,64,120,158,170,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "Under 5 % on both sides, as a slightly cropped 4K film on a 4K screen.",IDC_STATIC_SMALL_NOTE,22,136,200,16
+    LTEXT           "Under 5%: a slightly cropped 4K film on a 4K screen, for example.",IDC_STATIC_SMALL_NOTE,22,136,200,16
     LTEXT           "Downscaling",IDC_STATIC41,14,158,46,8
     COMBOBOX        IDC_COMBO3,64,156,158,100,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    GROUPBOX        "NVIDIA DLSS Super Resolution (experimental)",IDC_STATIC35,235,16,218,160
+    GROUPBOX        "NVIDIA DLSS Super Resolution, DLSS SR (experimental)",IDC_STATIC35,235,16,218,160
     CONTROL         "Use DLSS Super Resolution for upscaling",IDC_CHECK25,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,242,30,204,10
     CONTROL         "Also run when no enlarging is needed (DLAA)",IDC_CHECK28,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,250,44,196,10
-    LTEXT           "Needs a high-end RTX card at native 4K.",IDC_STATIC_DLAA_NOTE,262,56,184,8
-    LTEXT           "DLAA on a picture that something else resizes, before or after the resizing: the Picture cleaner, on the Detail tab.",IDC_STATIC_DLAA_AFTER_NOTE,242,74,204,24
+    LTEXT           "4.4 ms a picture at 4K on an RTX 4060.",IDC_STATIC_DLAA_NOTE,262,56,184,8
+    LTEXT           "To clean a picture another method resizes: the Picture cleaner, on the Detail tab.",IDC_STATIC_DLAA_AFTER_NOTE,242,74,204,24
     LTEXT           "Preset",IDC_STATIC36,242,122,28,8
     COMBOBOX        IDC_COMBO15,274,120,172,110,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     LTEXT           "DLL",IDC_STATIC37,242,140,18,8
@@ -202,7 +202,7 @@ IDD_SECTION_DETAIL DIALOGEX 0, 0, 460, 180
 STYLE DS_SETFONT | DS_CONTROL | WS_CHILD
 FONT 8, "MS Shell Dlg", 400, 0, 0x0
 BEGIN
-    LTEXT           "Cleaning the decoded video, before anything else, and the picture with DLSS; finishing touches after resizing.",IDC_STATIC_DESC_DETAIL,7,4,446,8
+    LTEXT           "Cleaning the video, and the finishing touches after the resizing.",IDC_STATIC_DESC_DETAIL,7,4,446,8
     GROUPBOX        "Artifact removal",IDC_CARD_CLEANING,7,16,222,78
     LTEXT           "Deblocking",IDC_STATIC_DEBLOCK,14,29,40,8
     COMBOBOX        IDC_DEBLOCK,56,27,166,90,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
@@ -222,11 +222,11 @@ BEGIN
     GROUPBOX        "Sharpening",IDC_CARD_SHARPENING,235,16,218,46
     LTEXT           "Method",IDC_STATIC_SHARPEN,242,30,38,8
     COMBOBOX        IDC_SHARPEN,284,28,162,90,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "Intensity",IDC_STATIC_SHARPEN_LEVEL,242,46,38,8
+    LTEXT           "Strength",IDC_STATIC_SHARPEN_LEVEL,242,46,38,8
     CONTROL         "",IDC_SHARPEN_LEVEL,"msctls_trackbar32",WS_TABSTOP | 0x400,284,44,144,14
     LTEXT           "3",IDC_SHARPEN_LEVEL_TEXT,432,46,14,8
     GROUPBOX        "Picture cleaner (experimental)",IDC_CARD_DLAA,235,66,218,58
-    CONTROL         "Apply DLAA Picture Cleaner",IDC_DLAA_AFTER,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,242,78,118,10
+    CONTROL         "Apply DLAA Picture cleaner",IDC_DLAA_AFTER,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,242,78,118,10
     COMBOBOX        IDC_DLAA_PLACE,364,76,82,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     LTEXT           "Preset",IDC_STATIC_DLAA_PRESET,250,96,28,8
     COMBOBOX        IDC_DLAA_PRESET,282,94,164,110,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
@@ -261,7 +261,7 @@ BEGIN
     LTEXT           "Strength",IDC_STATIC32,14,116,40,8
     CONTROL         "",IDC_SLIDER7,"msctls_trackbar32",WS_TABSTOP | 0x400,56,114,120,14
     EDITTEXT        IDC_EDIT8,180,115,42,12,ES_AUTOHSCROLL | ES_READONLY,WS_EX_RIGHT
-    LTEXT           "It follows NVIDIA Optical Flow's raw motion, whatever the network is given. The network's vectors and the motion's resolution: For DLSS 5 NR and Motion vectors resolution, on the Frame generation tab.",IDC_STATIC_DLSSNR_MOTION,14,134,208,34
+    LTEXT           "Motion settings: Motion vectors, on the Frame generation tab.",IDC_STATIC_DLSSNR_MOTION,14,134,208,34
     GROUPBOX        "Network",IDC_STATIC30,235,16,218,160
     LTEXT           "Style",IDC_STATIC21,242,32,24,8
     COMBOBOX        IDC_COMBO11,268,30,60,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
@@ -298,14 +298,14 @@ BEGIN
     EDITTEXT        IDC_EDIT_DISPLAYMAX,170,48,30,12,ES_AUTOHSCROLL | ES_NUMBER,WS_EX_RIGHT
     LTEXT           "Nits",IDC_STATIC100,204,50,18,8
     CONTROL         "Measured peak",IDC_CHECK20,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,60,64,62,10
-    CONTROL         "Start over at a scene cut",IDC_SDR_PEAK_CUTS,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,124,64,98,10
+    CONTROL         "Reset at scene changes",IDC_SDR_PEAK_CUTS,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,124,64,98,10
     LTEXT           "Dolby Vision",IDC_STATIC_DVTM,14,82,44,8
     COMBOBOX        IDC_COMBO_DVTM,60,80,106,110,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     LTEXT           "Windows HDR",IDC_STATIC5,14,100,56,8
     COMBOBOX        IDC_COMBO7,74,98,148,110,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     LTEXT           "Subtitle and OSD brightness",IDC_STATIC6,14,120,106,8
     CONTROL         "",IDC_SLIDER1,"msctls_trackbar32",WS_TABSTOP | 0x400,124,118,98,14
-    GROUPBOX        "If HDR output is impossible or off",IDC_CARD_FALLBACK,235,16,218,70
+    GROUPBOX        "When HDR output is off or impossible",IDC_CARD_FALLBACK,235,16,218,70
     CONTROL         "Convert to SDR",IDC_CHECK14,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,242,30,204,10
     LTEXT           "Method",IDC_STATIC_SDRTM,250,50,62,8
     COMBOBOX        IDC_COMBO_SDRTM,316,48,80,110,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
@@ -320,7 +320,7 @@ IDD_SECTION_HDRCURVE DIALOGEX 0, 0, 460, 180
 STYLE DS_SETFONT | DS_CONTROL | WS_CHILD
 FONT 8, "MS Shell Dlg", 400, 0, 0x0
 BEGIN
-    LTEXT           "A curve on the light of every picture sent in HDR (HDR10, HDR10+, Dolby Vision, RTX Video HDR): shadows, mid grey, highlights.",IDC_STATIC,7,4,446,8
+    LTEXT           "A brightness curve for every picture sent in HDR (HDR10, HDR10+, Dolby Vision, RTX Video HDR).",IDC_STATIC,7,4,446,8
     GROUPBOX        "HDR curve",IDC_STATIC,7,16,222,130
     CONTROL         "Adjust the light of HDR pictures",IDC_HDRCURVE_ENABLE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,30,208,10
     LTEXT           "Preset",IDC_STATIC_HDRCURVE_PRESET,14,50,44,8
@@ -328,9 +328,9 @@ BEGIN
     LTEXT           "Strength",IDC_STATIC_HDRCURVE_STRENGTH,14,70,44,8
     CONTROL         "",IDC_HDRCURVE_STRENGTH,"msctls_trackbar32",WS_TABSTOP | 0x400,56,68,126,14
     EDITTEXT        IDC_HDRCURVE_STRENGTH_TEXT,186,69,36,12,ES_AUTOHSCROLL | ES_READONLY,WS_EX_RIGHT
-    LTEXT           "Display peak, nits (as Nits on the HDR tab)",IDC_STATIC_HDRCURVE_NITS,14,90,168,8
+    LTEXT           "Display peak, nits",IDC_STATIC_HDRCURVE_NITS,14,90,168,8
     EDITTEXT        IDC_HDRCURVE_NITS,186,88,36,12,ES_AUTOHSCROLL | ES_NUMBER,WS_EX_RIGHT
-    LTEXT           "The presets are written for a 1000-nit display and scaled to the peak above. A value changed by hand makes the preset Custom.",IDC_STATIC,14,108,208,32
+    LTEXT           "The presets are scaled to the display's peak. Changing a value makes the preset Custom.",IDC_STATIC,14,108,208,32
     GROUPBOX        "Values",IDC_CARD_HDRCURVE_VALUES,235,16,218,130
     LTEXT           "Shadow lift, 1/100 EV",IDC_STATIC_HDRCURVE_LIFT,242,32,156,8
     EDITTEXT        IDC_HDRCURVE_LIFT,404,30,42,12,ES_AUTOHSCROLL,WS_EX_RIGHT
@@ -348,24 +348,24 @@ BEGIN
     LTEXT           "Key that tunes the curve to the film",IDC_STATIC_HDRCURVE_TUNEKEY,14,162,124,8
     COMBOBOX        IDC_HDRCURVE_TUNE_MOD,140,160,72,120,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     COMBOBOX        IDC_HDRCURVE_TUNE_KEY,216,160,62,200,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "16 places of the film looked at, 30 s at most, then back where it was; kept as Custom.",IDC_STATIC_HDRCURVE_TUNE_NOTE,284,158,164,16
+    LTEXT           "Looks at 16 places of the film, 30 s at most, then goes back. Saved as Custom.",IDC_STATIC_HDRCURVE_TUNE_NOTE,284,158,164,16
 END
 
 IDD_SECTION_FRAMEGEN DIALOGEX 0, 0, 460, 180
 STYLE DS_SETFONT | DS_CONTROL | WS_CHILD
 FONT 8, "MS Shell Dlg", 400, 0, 0x0
 BEGIN
-    LTEXT           "Pictures made between the film's own, so that every refresh shows the film at its own moment; and the motion every step that follows it is given.",IDC_STATIC,7,4,446,8
+    LTEXT           "Smoother motion, with pictures made between the film's own; and the motion vectors every step uses.",IDC_STATIC,7,4,446,8
     GROUPBOX        "Frame generation",IDC_FRAMEGEN_GROUP,7,16,222,126
     LTEXT           "Pictures made by",IDC_STATIC_FRAMEGEN,14,32,62,8
     COMBOBOX        IDC_FRAMEGEN,80,30,142,80,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     LTEXT           "VFG model",IDC_STATIC_FRAMEGEN_VFG,14,50,62,8
     COMBOBOX        IDC_FRAMEGEN_VFG,80,48,142,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "Target framerate",IDC_STATIC_FRAMEGEN_TARGET,14,68,62,8
+    LTEXT           "Target frame rate",IDC_STATIC_FRAMEGEN_TARGET,14,68,62,8
     COMBOBOX        IDC_FRAMEGEN_TARGET,80,66,60,140,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     LTEXT           "",IDC_FRAMEGEN_TARGET_NOTE,144,68,80,16
     LTEXT           "",IDC_FRAMEGEN_STATUS,14,88,208,18
-    LTEXT           "The target is the screen's rate while a film plays. Nothing is made across a change of shot. The hiccups are interpolated too; on a screen at the film's own rate, only they are made.",IDC_STATIC_FRAMEGEN_NOTE,14,108,208,32
+    LTEXT           "No picture is made across a scene change. On a screen at the film's own rate, only the hiccups are interpolated.",IDC_STATIC_FRAMEGEN_NOTE,14,108,208,32
     GROUPBOX        "Motion vectors",IDC_MOTION_GROUP,235,16,218,158
     LTEXT           "Motion vectors resolution",IDC_STATIC_FLOW_DIVIDER,242,30,204,8
     CONTROL         "",IDC_SLIDER10,"msctls_trackbar32",WS_TABSTOP | 0x400,242,40,160,14
@@ -376,10 +376,10 @@ BEGIN
     COMBOBOX        IDC_MOTION_NR,316,78,130,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     LTEXT           "For DLAA",IDC_STATIC_MOTION_DLAA,242,98,70,8
     COMBOBOX        IDC_MOTION_DLAA,316,96,130,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "EchoFG, OccFGv2",IDC_STATIC_MOTION_MADE,242,116,70,8
+    LTEXT           "For EchoFG, OccFGv2",IDC_STATIC_MOTION_MADE,242,116,73,8
     COMBOBOX        IDC_MOTION_MADE,316,114,130,80,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     CONTROL         "Edge Aegis at half resolution on 4K sources",IDC_MOTION_EDGE_AEGIS_HALF,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,242,132,204,10
-    LTEXT           "One NVIDIA Optical Flow measurement a picture, before anything enlarges it, for every step; NVIDIA VFG and EchoStorm measure their own.",IDC_STATIC_MOTION_NOTE,242,146,204,24
+    LTEXT           "Measured once a picture by NVIDIA Optical Flow, for every step. NVIDIA VFG and EchoStorm measure their own.",IDC_STATIC_MOTION_NOTE,242,146,204,24
 END
 
 IDD_SECTION_PRESENT DIALOGEX 0, 0, 460, 180
@@ -485,7 +485,7 @@ BEGIN
     COMBOBOX        IDC_PRESET_KEY10,279,144,66,160,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     PUSHBUTTON      "Save",IDC_PRESET_SAVE10,353,144,44,12
     PUSHBUTTON      "Load",IDC_PRESET_LOAD10,401,144,44,12
-    LTEXT           "Not in presets: the DLL paths, the DLSS 5 NR toggle key, the HDR curve's tune key, Start over at a scene cut (HDR tab), and the whole Presentation tab, the statistics and the video delay included.",IDC_STATIC_PRESETS_NOTE,9,160,444,16
+    LTEXT           "Not in presets: the DLL paths, the DLSS 5 NR toggle key, the HDR curve's tune key, Reset at scene changes (HDR tab) and the whole Presentation tab.",IDC_STATIC_PRESETS_NOTE,9,160,444,16
 END
 
 /////////////////////////////////////////////////////////////////////////////

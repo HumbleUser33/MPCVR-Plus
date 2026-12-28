@@ -62,7 +62,7 @@ struct Greying {
 	bool bDlssSRBox;         // "Use DLSS Super Resolution for upscaling"
 	bool bDlssSRDlaaBox;     // its "Also run when no enlarging is needed (DLAA)", and the note
 	bool bDlssPresetList;    // DLSS Super Resolution's preset, and its label
-	bool bDlaaAfterBox;      // the Detail tab's "Apply DLAA Picture Cleaner"
+	bool bDlaaAfterBox;      // the Detail tab's "Apply DLAA Picture cleaner"
 	bool bDlaaPlaceList;     // its Before / After scaling
 	bool bDlaaPresetList;    // its own preset, and the label
 	bool bDlaaAfterNRBox;    // its "Run it after DLSS 5 NR"

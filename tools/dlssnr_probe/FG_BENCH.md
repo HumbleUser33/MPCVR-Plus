@@ -887,7 +887,7 @@ PSNR of the whole picture, and of what covers and uncovers; Optical Flow raw unl
 | the film above, 1080p | 38.37 / 31.96 | **38.64 / 32.33** | 38.85 / 32.64 | 38.84 |
 | the shot in HDR (10-bit codes) | 39.95 / 34.40 | **41.17 / 36.23** | | |
 | the film in HDR | 41.37 / 35.50 | **41.61 / 35.86** | | |
-| 4K, two stretches of each | 38.07 / 34.81 | **39.07 / 36.33** | | |
+| 4K, two stretches of each | 38.07 / 34.81 | **39.07 / 36.33** | 39.29 / 36.72 | |
 | the shot, one picture in four, at 1/4, 2/4, 3/4 | 33.01, 31.33, 32.55 | **33.91, 32.30, 33.51** | | |
 | the film, the same | 35.10, 33.81, 35.39 | **35.30, 34.02, 35.56** | | |
 | the shot, EchoStorm's vectors | 36.72 / 31.58 | **37.54 / 32.49** | | |
@@ -897,7 +897,7 @@ PSNR of the whole picture, and of what covers and uncovers; Optical Flow raw unl
 | the film, Camera + raw, Edge Aegis | 38.15 / 31.55 | **38.64 / 32.35** | | |
 
 It costs 2.9 ms of GPU for the first picture of a pair at 1080p where EchoFG takes 0.5, and VFG's medium
-model 5.3 on the same shot. With three pictures to make between two that are four apart, more of them uncovered,
+model 4.6 on the same shot (its low 1.3, its high 33; at 4K 6.2 and 2.9, measured on 28 December 2026). With three pictures to make between two that are four apart, more of them uncovered,
 3.8 ms for the first and 2.6 for each after it (0.5 and 0.35). On a 4K picture the cells are of 8 pixels, the judge
 works a point in four and keeps the two best motions: 5.0 ms on the stretches above against 2.3. A picture that only
 pans costs less, few of its points being judged (`--tcadencemade`: 2.0 ms at 1080p and 3.3 at 4K, 1.0 and 1.4 for
@@ -917,7 +917,7 @@ films it never saw).
 ### RIFE in half floats, and as the filter runs it (`--fggens echo,riferender`, 9 December 2026)
 
 **Why.** The maintainer means to try RIFE on GPUs well above the RTX 4060, an RTX 4080 and an
-RTX 5090, and it went into the filter for that (*Pictures made by*: *RIFE (EchoFG when late)*).
+RTX 5090, and it went into the filter for that (*Pictures made by*: *RIFE*).
 The models it could take were measured first, one a run, alone with EchoFG on the card: nine
 generators at once had its 8 GB full and paging.
 
