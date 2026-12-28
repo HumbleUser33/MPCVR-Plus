@@ -125,6 +125,8 @@ between two:
   it uncovers: 38.64 dB on the same bench, 2.9 ms a picture at 1080p on an RTX 4060.
 - **EchoFG**, a port of EchoStorm's frame interpolation: the cheapest, 0.5 ms a picture there.
 - Too slow for the GPU, VFG gives way to OccFGv2, and OccFGv2 to EchoFG.
+- **How many** is yours to choose: one for every refresh; two, three or four times the film, on
+  a fast screen that stays at its own rate; or a rate the screen is switched to.
 - **RIFE** (Practical-RIFE 4.26), from a zip of its own, optionally on NVIDIA's TensorRT for
   RTX: 39.21 dB at 4K, for GPUs well above an RTX 4060. Where it falls behind, EchoFG takes over.
 - **OccFGv2 + RIFE**, with the same zip: RIFE finds the motion on a smaller picture and OccFGv2

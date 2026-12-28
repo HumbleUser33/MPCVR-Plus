@@ -669,8 +669,7 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 
 	// Frame generation
 	{ IDC_FRAMEGEN,
-		L"Smoother motion: makes pictures between the film's own, so that every refresh of the screen "
-		"has one.\n"
+		L"Smoother motion: makes pictures between the film's own.\n"
 		"\n"
 		"Auto: NVIDIA VFG where it runs, else OccFGv2.\n"
 		"NVIDIA VFG: RTX 40 and later. Quality 4/5. 1080p 4.6 ms, 4K 6.2 ms.\n"
@@ -690,9 +689,15 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"\n"
 		"Times: GPU time a picture on an RTX 4060. A model too slow gives way to the one below." },
 	{ IDC_FRAMEGEN_TARGET,
-		L"Pictures shown a second. The screen is switched to that rate, or to a multiple of it, while "
-		"the film plays, then put back.\n"
-		"Screen's own: the screen is left as it is. If the picture stutters, choose a lower rate." },
+		L"How many pictures are shown.\n"
+		"\n"
+		"Screen's own: one for every refresh, the screen left as it is. The smoothest.\n"
+		"2x, 3x, 4x the film: one, two or three made between two of the film's, the screen left as it "
+		"is. Fewer artifacts and less GPU, for screens of 120Hz and more: at 60Hz, 2x judders.\n"
+		"24 to 240 fps: the screen is switched to that rate, or to a multiple of it, while the film "
+		"plays, then put back.\n"
+		"\n"
+		"If the picture stutters, choose fewer." },
 	{ IDC_FRAMEGEN_STATUS,
 		L"VFG: the folder nvidia-vfx, beside the filter.\n"
 		"RIFE: the folder RIFE, beside the filter.\n"
@@ -1019,6 +1024,9 @@ void CVRSettingsPPage::FillCombos()
 	Combo_AddData(Item(IDC_FRAMEGEN_VFG), L"Medium (recommended)", FRAMEGEN_VFG_Medium);
 	Combo_AddData(Item(IDC_FRAMEGEN_VFG), L"High",                 FRAMEGEN_VFG_High);
 	Combo_AddData(Item(IDC_FRAMEGEN_TARGET), L"Screen's own", FRAMEGEN_TARGET_Screen);
+	for (int times = FRAMEGEN_TARGET_TIMES_MIN; times <= FRAMEGEN_TARGET_TIMES_MAX; times++) {
+		Combo_AddData(Item(IDC_FRAMEGEN_TARGET), std::format(L"{}x the film", times).c_str(), times);
+	}
 	for (const int rate : { 24, 25, 30, 48, 50, 60, 72, 90, 100, 120, 144, 240 }) {
 		Combo_AddData(Item(IDC_FRAMEGEN_TARGET), std::format(L"{} fps", rate).c_str(), rate);
 	}
@@ -1272,7 +1280,7 @@ void CVRSettingsPPage::EnableControls()
 	// The workarounds are render ahead's: its schedule places the cadence's hiccup and
 	// sees the pictures Windows holds back.
 	Enable(IDC_GROUP_WORKAROUNDS, !bUpstreamTiming);
-	// With the frame generation on, every refresh has its own picture and no hiccup is left.
+	// With the frame generation on, the pictures made take the hiccups up.
 	Enable(IDC_CADENCE_CUT, grey.bCadenceSlips);
 	Enable(IDC_CADENCE_MADE, grey.bCadenceSlips && m_SetsPP.iCadenceSlips != CADENCE_SLIPS_Off);
 	for (const int id : { IDC_FRAMEGEN_GROUP, IDC_STATIC_FRAMEGEN, IDC_FRAMEGEN, IDC_FRAMEGEN_STATUS, IDC_STATIC_FRAMEGEN_NOTE }) {
@@ -2024,10 +2032,15 @@ void CVRSettingsPPage::ShowFrameGenStatus()
 void CVRSettingsPPage::ShowFrameGenTarget()
 {
 	std::wstring text;
-	if (m_SetsPP.iFrameGenTarget > 0) {
-		MONITORINFOEXW mi = {};
-		mi.cbSize = sizeof(mi);
-		GetMonitorInfoW(MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST), &mi);
+	MONITORINFOEXW mi = {};
+	mi.cbSize = sizeof(mi);
+	GetMonitorInfoW(MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST), &mi);
+	if (FrameGenTimes(m_SetsPP.iFrameGenTarget)) {
+		DEVMODEW now = {};
+		now.dmSize = sizeof(now);
+		text = EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &now) && now.dmDisplayFrequency > 1
+			? std::format(L"the screen stays at {}Hz", now.dmDisplayFrequency) : std::wstring(L"the screen left as it is");
+	} else if (m_SetsPP.iFrameGenTarget > 0) {
 		const int hz = ScreenRate::PickFor(mi.szDevice, m_SetsPP.iFrameGenTarget);
 		text = !hz ? std::wstring(L"not on this screen: its own")
 			: hz == m_SetsPP.iFrameGenTarget ? std::format(L"the screen at {}Hz", hz)
