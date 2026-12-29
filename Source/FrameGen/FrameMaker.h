@@ -137,6 +137,10 @@ public:
 	bool VfgLoading() const { return m_vfgState.load() == kVfgLoading; }
 	bool VfgFailed() const { return m_vfgState.load() == kVfgFailed; }
 	std::wstring VfgStatus() const;
+	// Why VFG does not make the pictures though it was asked to: no GPU for it, no runtime, its model
+	// loading, too slow. Empty where it does or was not asked for; and what failed, for the trace.
+	std::wstring VfgWhyNot() const;
+	const std::wstring& VfgDetail() const { return m_Vfg.Detail(); }
 
 	// RIFE: started at the next Prepare, on a thread of its own, EchoFG making the pictures
 	// meanwhile, and for good where it cannot run (RifeStatus says why).
@@ -148,6 +152,10 @@ public:
 	// What RIFE makes is its motion, for OccFGv2 to weigh (GiveRife), and not the pictures (TakeRife).
 	bool RifeIsMotion() const { return m_wanted == Generator::OccRife; }
 	std::wstring RifeStatus() const;
+	// The same in the few words the statistics have room for: why RIFE makes none though it was asked
+	// to, empty where it does; and what it runs on.
+	std::wstring RifeWhyNot() const;
+	std::wstring RifeEngine() const;
 	// RIFE stopped, EchoFG making every picture, until the pictures' size changes (Take) or the
 	// generator is asked for again: why, for RifeStatus.
 	void GiveUpRife(const std::wstring& why);
@@ -174,7 +182,10 @@ public:
 	uint64_t RifeFrames() const { return m_rifeFrames; }
 	uint64_t RifeAsked() const { return m_rifeAsked; }
 	uint64_t RifeTaken() const { return m_rifeTaken; }
-	void Release(bool bWait = true);        // false: RIFE's session, if it is being made, is let go of by Reap
+	// bWait false: RIFE's session, if it is being made, is let go of by Reap. bAskVfgAgain false: a VFG
+	// that could not run is not tried again for that.
+	void Release(bool bWait = true, bool bAskVfgAgain = true);
+	bool Holds() const { return m_pictures[0].pTexture != nullptr; }   // anything: Take has been called
 	void Reap() { if (!m_rifeStopping.empty()) ReapRife(false); }
 	// The next picture follows nothing: a seek, another place, the slips back after a while.
 	void Reset();
@@ -308,6 +319,7 @@ private:
 	std::vector<std::unique_ptr<CRifeGenerator>> m_rifeStopping;   // asked to stop, their threads not ended yet
 	bool m_bRifeFailed = false;         // before it could start: no folder, no picture
 	std::wstring m_rifeWhy;
+	bool m_bRifeTooSlow = false;        // given up (GiveUpRife)
 	uint64_t m_rifeJob[CRifeGenerator::kOutputs] = {};   // the interval's jobs, 0 where none
 	uint64_t m_rifeLastJob = 0;
 	ID3D11ShaderResourceView* m_pRifeMotion = nullptr;   // GiveRife's, one of m_pRife's, and what it is of

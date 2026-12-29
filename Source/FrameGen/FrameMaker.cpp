@@ -83,7 +83,7 @@ void CFrameMaker::SetGenerator(const Generator generator, const unsigned vfgMode
 	m_bSteppedOffVfg = false;
 	if (!WantsRife() || !bSameRife) {   // its pictures and its motion are two sessions
 		StopRife(false);
-		m_bRifeFailed = false;
+		m_bRifeFailed = m_bRifeTooSlow = false;
 	}
 	if (generator != Generator::Vfg) {
 		StopVfg();
@@ -179,14 +179,14 @@ std::wstring CFrameMaker::MotionText() const
 {
 	const wchar_t* const aegis = m_bEdgeAegisHalf && Width() > 2560 ? L"Edge Aegis at half resolution" : L"Edge Aegis";
 	switch (m_shownMotion) {
-	case Motion::OpticalFlow: return std::format(L"{} on the pair, {}, for {}", m_PairFlow.GetStatusLine(),
-		m_source == Source::Merged ? std::format(L"camera and raw, merged with {}", aegis)
+	case Motion::OpticalFlow: return std::format(L"{}, {}, for {}", m_PairFlow.GetStatusLine(),
+		m_source == Source::Merged ? std::format(L"camera and raw, {}", aegis)
 		: m_source != Source::Cleaned ? L"raw" : m_pairFlow.globalModel > 0 ? L"camera" : L"cleaned", OwnName());
-	case Motion::StageMerged: return std::format(L"merged with {} for {}", aegis, OwnName());
-	case Motion::EchoStorm:   return std::format(L"EchoStorm {}x{} on the pair{}, for {}",
+	case Motion::StageMerged: return std::format(L"{} for {}", aegis, OwnName());
+	case Motion::EchoStorm:   return std::format(L"EchoStorm {}x{}{}, for {}",
 		m_EchoFlow.AnalysisWidth(), m_EchoFlow.AnalysisHeight(),
-		!m_bPairAegis ? std::wstring() : std::wstring(L" and ") + aegis, OwnName());
-	case Motion::Vfg:         return m_vfgMode < CVfgGenerator::High ? std::format(L"NVIDIA VFG's own, on {} lines", VfgMotionLines())
+		!m_bPairAegis ? std::wstring() : std::wstring(L", ") + aegis, OwnName());
+	case Motion::Vfg:         return m_vfgMode < CVfgGenerator::High ? std::format(L"NVIDIA VFG's own, {} lines", VfgMotionLines())
 		: std::wstring(L"NVIDIA VFG's own");
 	default:                  return {};   // the stage's, which says so itself
 	}
@@ -249,12 +249,24 @@ void CFrameMaker::TimeEchoAgain()
 std::wstring CFrameMaker::VfgStatus() const
 {
 	switch (m_vfgState.load()) {
-	case kVfgLoading: return L"loading its model";
+	case kVfgLoading: return L"VFG loading";
 	case kVfgReady:   return std::wstring(ModeName(m_vfgMode))
-		+ (m_vfgMode != m_vfgAsked ? std::format(L" ({} is too slow here)", ModeName(m_vfgMode + 1)) : std::wstring());
+		+ (m_vfgMode != m_vfgAsked ? std::format(L" ({} too slow)", ModeName(m_vfgMode + 1)) : std::wstring());
 	case kVfgFailed:  return m_Vfg.Status();
 	default:          return {};
 	}
+}
+
+std::wstring CFrameMaker::VfgWhyNot() const
+{
+	if (m_wanted != Generator::Vfg) {
+		return m_bSteppedOffVfg ? std::wstring(L"VFG too slow") : std::wstring();
+	}
+	if (VfgReady()) {
+		return {};
+	}
+	const std::wstring why = VfgStatus();
+	return why.empty() ? std::wstring(L"VFG not started") : why;
 }
 
 // VFG's runtime and model, loaded on a thread of their own: the model alone takes some 220 ms
@@ -285,6 +297,9 @@ void CFrameMaker::StartVfg()
 		// was guessed at 26 to 35 ms, which made none and kept none from being late.
 		const bool ok = m_Vfg.Init(pDevice) && m_Vfg.Ensure(w, h, format, mode, flow);
 		m_vfgWarmMs = ok ? m_Vfg.WarmUp() : -1.0;
+		if (!ok) {
+			m_Vfg.Release();   // CUDA's context with it, held for the whole film otherwise, for nothing
+		}
 		m_vfgState.store(ok ? kVfgReady : kVfgFailed);
 	});
 }
@@ -340,6 +355,22 @@ std::wstring CFrameMaker::RifeStatus() const
 	return m_pRife ? m_pRife->Status() : std::wstring();
 }
 
+std::wstring CFrameMaker::RifeWhyNot() const
+{
+	if (!WantsRife() || RifeReady()) {
+		return {};
+	}
+	return m_bRifeTooSlow ? L"RIFE too slow"
+		: RifeFailed() ? (m_pRife ? L"RIFE failed to load" : L"RIFE not detected")
+		: RifeLoading() ? L"RIFE loading" : L"RIFE not started";
+}
+
+std::wstring CFrameMaker::RifeEngine() const
+{
+	return !RifeReady() ? std::wstring() : m_pRife->OnTensorRT() ? std::wstring(L"TensorRT")
+		: m_pRife->TensorRTWhy().empty() ? std::wstring(L"DirectML") : std::wstring(L"DirectML (TensorRT failed to load)");
+}
+
 // Its runtime, its model, the Direct3D 12 device and the session at the pictures' size, made on its
 // thread: seconds (CRifeGenerator::Start). The pictures are EchoFG's meanwhile.
 void CFrameMaker::StartRife()
@@ -367,7 +398,7 @@ void CFrameMaker::StartRife()
 void CFrameMaker::GiveUpRife(const std::wstring& why)
 {
 	StopRife(false);
-	m_bRifeFailed = true;
+	m_bRifeFailed = m_bRifeTooSlow = true;
 	m_rifeWhy = why;
 }
 
@@ -459,14 +490,16 @@ bool CFrameMaker::GiveRife(ID3D11DeviceContext* pContext, const int k, const flo
 	return true;
 }
 
-void CFrameMaker::Release(const bool bWait)
+void CFrameMaker::Release(const bool bWait, const bool bAskVfgAgain)
 {
 	StopVfg();
 	m_Vfg.Release();
-	m_vfgState.store(kVfgNone);
+	if (bAskVfgAgain || !VfgFailed()) {
+		m_vfgState.store(kVfgNone);
+	}
 	StopRife(bWait);
 	ReapRife(bWait);
-	m_bRifeFailed = false;
+	m_bRifeFailed = m_bRifeTooSlow = false;
 	m_bOcc = m_bOccWanted;
 	Reset();
 	m_Synth.Release();
@@ -536,7 +569,7 @@ bool CFrameMaker::Take(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, ID3
 		// Another size, another place: nothing before it to compare with or make from.
 		StopVfg();
 		StopRife(false);
-		m_bRifeFailed = false;
+		m_bRifeFailed = m_bRifeTooSlow = false;
 		if (SteppedOffOcc()) {
 			m_bOcc = true;   // tried again at this size: what it takes is not known
 			TimeEchoAgain();

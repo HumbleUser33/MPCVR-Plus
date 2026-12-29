@@ -33,7 +33,9 @@
 // and 5.6 ms of GPU on the RTX 4060 with its medium model. It runs on CUDA. Its runtime is
 // NVIDIA's and is never shipped with the filter: it is looked for in a folder nvidia-vfx
 // beside the filter, then where NVIDIA's installer says it put it (NV_VIDEO_EFFECTS_PATH),
-// loaded by its full path, x64 only, and on the GPUs it takes (Ada and later).
+// loaded by its full path, x64 only, and on the GPUs it takes (Ada and later): the GPU is asked
+// first, and nothing of the runtime is loaded for one it does not take. An RTX 3050 loaded all of
+// it, was refused with an error of no meaning (-1999), and kept CUDA's context for the film.
 //
 // The pictures never leave the GPU. The renderer's textures are registered with CUDA once
 // (its Direct3D 11 interop), and for each picture made mapped, copied into the effect's
@@ -58,9 +60,13 @@ public:
 	// Where its runtime is, the folder holding NVVideoEffects.dll and
 	// nvVFXVideoFrameGeneration.dll; empty when nowhere.
 	static std::wstring FindRuntime();
+	// Whether it is made for this GPU, by the compute capability CUDA gives it: its shaders are
+	// compiled for 8.9 (Ada, RTX 40) and 12.0 (Blackwell, RTX 50) alone. Asked once a GPU, 20 ms.
+	// MPCVR_VFG_TEST=86 in the environment has every GPU say 8.6, an RTX 30's.
+	static bool TakesGpu(IDXGIAdapter* pAdapter);
 
 	// The runtime loaded and a CUDA context made on the GPU pDevice works on. False when it
-	// cannot, and Status() says why: no runtime, a GPU it does not take, a 32-bit filter.
+	// cannot, and Status() says why: a GPU it does not take, no runtime, a 32-bit filter.
 	bool Init(ID3D11Device* pDevice);
 	void Release();
 	bool IsReady() const { return m_ctx != nullptr; }
@@ -93,7 +99,10 @@ public:
 	// Every texture Make was given, let go: before any of them is released.
 	void Unregister();
 
+	// Why it does not run, in the few words the statistics have room for, or what it runs on; and
+	// what failed, by the name of the call, for the trace.
 	const std::wstring& Status() const { return m_status; }
+	const std::wstring& Detail() const { return m_detail; }
 
 private:
 	typedef int CUresult;
@@ -121,6 +130,7 @@ private:
 	};
 
 	bool Load(const std::wstring& dir);
+	bool Fail(const std::wstring& detail, int error = 0);
 	bool Cu(CUresult r, const char* what);
 	bool Cv(int r, const char* what);
 	CUgraphicsResource Registered(ID3D11Texture2D* pTexture);
@@ -152,6 +162,7 @@ private:
 	double m_loadMs = 0;
 	std::map<ID3D11Texture2D*, CUgraphicsResource> m_registered;
 	std::wstring m_status;
+	std::wstring m_detail;
 
 	CUresult (__stdcall* cuInit)(unsigned) = nullptr;
 	CUresult (__stdcall* cuD3D11GetDevice)(CUdevice*, IDXGIAdapter*) = nullptr;

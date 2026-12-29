@@ -144,6 +144,7 @@ public:
 	const std::wstring& ModelName() const { return m_modelName; }
 	// Why TensorRT is not what runs, where its folder is there; empty otherwise.
 	std::wstring TensorRTWhy() const { std::lock_guard lock(m_mutex); return m_trtWhy; }
+	bool OnTensorRT() const { return m_bTrt; }   // once ready
 
 private:
 	struct Job {

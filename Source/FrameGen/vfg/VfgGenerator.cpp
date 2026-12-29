@@ -20,6 +20,8 @@
 
 #include "stdafx.h"
 #include <format>
+#include <map>
+#include <mutex>
 #include <dxgi.h>
 #include "../../Helper.h"
 #include "../../DLSS/NgxRuntime.h"
@@ -29,6 +31,8 @@ namespace {
 
 constexpr int kMemDevice = 2, kMemArray = 3;   // CUmemorytype
 constexpr int kNotReady = 600;                                 // CUDA_ERROR_NOT_READY
+constexpr int kCapabilityMajor = 75, kCapabilityMinor = 76;    // CUdevice_attribute
+constexpr int kAda = 89;                                       // compute capability 8.9
 
 bool HasRuntime(const std::wstring& dir)
 {
@@ -46,6 +50,14 @@ std::wstring Environment(const wchar_t* name)
 		s.pop_back();
 	}
 	return s;
+}
+
+// MPCVR_VFG_TEST, for the measuring tools: a compute capability, 86 for an RTX 30's 8.6, which every
+// GPU then has; or "fail", and the model is refused as it is loaded.
+const std::wstring& Test()
+{
+	static const std::wstring s_test = Environment(L"MPCVR_VFG_TEST");
+	return s_test;
 }
 
 // The lines VFG measures its motion on, in the environment (the class's note), 0 putting back what
@@ -93,23 +105,66 @@ std::wstring CVfgGenerator::FindRuntime()
 	return {};
 }
 
+bool CVfgGenerator::TakesGpu(IDXGIAdapter* pAdapter)
+{
+#ifndef _WIN64
+	UNREFERENCED_PARAMETER(pAdapter);
+	return false;
+#else
+	DXGI_ADAPTER_DESC desc = {};
+	if (!pAdapter || FAILED(pAdapter->GetDesc(&desc)) || desc.VendorId != PCIV_NVIDIA) {
+		return false;
+	}
+	static std::mutex s_mutex;
+	static std::map<std::pair<LONG, DWORD>, bool> s_known;
+	const std::lock_guard<std::mutex> lock(s_mutex);
+	const auto key = std::make_pair(desc.AdapterLuid.HighPart, desc.AdapterLuid.LowPart);
+	if (const auto it = s_known.find(key); it != s_known.end()) {
+		return it->second;
+	}
+	int capability = _wtoi(Test().c_str());
+	if (!capability) {
+		// Left loaded: CUDA is asked again when a film plays, and the driver's own library is small.
+		CUresult (__stdcall* init)(unsigned) = nullptr;
+		CUresult (__stdcall* getDevice)(CUdevice*, IDXGIAdapter*) = nullptr;
+		CUresult (__stdcall* getAttribute)(int*, int, CUdevice) = nullptr;
+		const HMODULE hCuda = LoadLibraryExW(L"nvcuda.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+		if (hCuda) {
+			init = reinterpret_cast<decltype(init)>(GetProcAddress(hCuda, "cuInit"));
+			getDevice = reinterpret_cast<decltype(getDevice)>(GetProcAddress(hCuda, "cuD3D11GetDevice"));
+			getAttribute = reinterpret_cast<decltype(getAttribute)>(GetProcAddress(hCuda, "cuDeviceGetAttribute"));
+		}
+		CUdevice device = 0;
+		int major = 0, minor = 0;
+		if (init && getDevice && getAttribute && init(0) == 0 && getDevice(&device, pAdapter) == 0
+				&& getAttribute(&major, kCapabilityMajor, device) == 0 && getAttribute(&minor, kCapabilityMinor, device) == 0) {
+			capability = 10 * major + minor;
+		}
+	}
+	DLog(L"CVfgGenerator::TakesGpu() : {}, compute capability {}.{}", desc.Description, capability / 10, capability % 10);
+	// Later ones are let try: what refuses them says so as the model is loaded.
+	return s_known[key] = capability >= kAda;
+#endif
+}
+
+// What failed, for the trace, and for the statistics that it did, with the error's number.
+bool CVfgGenerator::Fail(const std::wstring& detail, const int error)
+{
+	m_detail = detail;
+	m_status = error ? std::format(L"VFG failed to load, error {}", error) : std::wstring(L"VFG failed to load");
+	DLog(L"CVfgGenerator : {}", detail);
+	return false;
+}
+
 bool CVfgGenerator::Cu(CUresult r, const char* what)
 {
-	if (r != 0) {
-		m_status = std::format(L"CUDA {}: error {}", (const wchar_t*)CA2W(what), r);
-		DLog(L"CVfgGenerator : {}", m_status);
-	}
-	return r == 0;
+	return r == 0 || Fail(std::format(L"CUDA {}: error {}", (const wchar_t*)CA2W(what), r), r);
 }
 
 bool CVfgGenerator::Cv(int r, const char* what)
 {
-	if (r != 0) {
-		m_status = std::format(L"VFX {}: error {} ({})", (const wchar_t*)CA2W(what), r,
-			errorString ? (const wchar_t*)CA2W(errorString(r)) : L"");
-		DLog(L"CVfgGenerator : {}", m_status);
-	}
-	return r == 0;
+	return r == 0 || Fail(std::format(L"VFX {}: error {} ({})", (const wchar_t*)CA2W(what), r,
+		errorString ? (const wchar_t*)CA2W(errorString(r)) : L""), r);
 }
 
 bool CVfgGenerator::Load(const std::wstring& dir)
@@ -119,8 +174,7 @@ bool CVfgGenerator::Load(const std::wstring& dir)
 	}
 	m_hCuda = LoadLibraryExW(L"nvcuda.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
 	if (!m_hCuda) {
-		m_status = L"no CUDA driver (nvcuda.dll)";
-		return false;
+		return Fail(L"no CUDA driver (nvcuda.dll)");
 	}
 	// By their full paths, the folder searched for what each needs (the CUDA runtime, NPP).
 	const wchar_t* names[] = { L"cudart64_12.dll", L"NVCVImage.dll", L"nvngxruntime.dll", L"NVVideoEffects.dll", L"nvVFXVideoFrameGeneration.dll" };
@@ -128,8 +182,8 @@ bool CVfgGenerator::Load(const std::wstring& dir)
 		const std::wstring path = dir + L"\\" + names[i];
 		m_hModules[i] = LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
 		if (!m_hModules[i]) {
-			m_status = std::format(L"{} not loaded from the runtime's folder (error {})", names[i], GetLastError());
-			return false;
+			const DWORD error = GetLastError();
+			return Fail(std::format(L"{} not loaded from the runtime's folder (error {})", names[i], error), (int)error);
 		}
 	}
 	HMODULE image = m_hModules[1], core = m_hModules[3];
@@ -156,8 +210,7 @@ bool CVfgGenerator::Load(const std::wstring& dir)
 		&& Bind(image, "NvCVImage_Init", imageInit) && Bind(image, "NvCVImage_FromD3DFormat", imageFromD3D)
 		&& Bind(image, "NvCV_GetErrorStringFromCode", errorString);
 	if (!ok) {
-		m_status = L"an entry point is missing from the CUDA driver or the Video Effects runtime";
-		return false;
+		return Fail(L"an entry point is missing from the CUDA driver or the Video Effects runtime");
 	}
 	m_bLoaded = true;
 	return true;
@@ -167,25 +220,29 @@ bool CVfgGenerator::Init(ID3D11Device* pDevice)
 {
 #ifndef _WIN64
 	UNREFERENCED_PARAMETER(pDevice);
-	m_status = L"64-bit only";
+	m_status = L"VFG in the 64-bit filter only";
 	return false;
 #else
 	if (m_ctx) {
 		return true;
 	}
-	const std::wstring dir = FindRuntime();
-	if (dir.empty()) {
-		m_status = L"its runtime is not installed (a folder nvidia-vfx beside the filter)";
-		return false;
-	}
-	if (!pDevice || !Load(dir)) {
-		Release();
-		return false;
-	}
+	m_detail.clear();
 	CComPtr<IDXGIDevice> pDxgi;
 	CComPtr<IDXGIAdapter> pAdapter;
-	if (FAILED(pDevice->QueryInterface(IID_PPV_ARGS(&pDxgi))) || FAILED(pDxgi->GetAdapter(&pAdapter))) {
-		m_status = L"the adapter of the Direct3D 11 device";
+	if (!pDevice || FAILED(pDevice->QueryInterface(IID_PPV_ARGS(&pDxgi))) || FAILED(pDxgi->GetAdapter(&pAdapter))) {
+		return Fail(L"no adapter of the Direct3D 11 device");
+	}
+	// The GPU before the runtime: on one it does not take, installing it would change nothing.
+	if (!TakesGpu(pAdapter)) {
+		m_status = L"no VFG compatible GPU";
+		return false;
+	}
+	const std::wstring dir = FindRuntime();
+	if (dir.empty()) {
+		m_status = L"VFG runtime not detected";
+		return false;
+	}
+	if (!Load(dir)) {
 		Release();
 		return false;
 	}
@@ -329,7 +386,7 @@ bool CVfgGenerator::Ensure(const UINT w, const UINT h, const DXGI_FORMAT format,
 		&& Cv(vfxSetU32(m_effect, "Mode", mode), "Mode")
 		&& Cv(vfxSetU32(m_effect, "AutomaticShotChangeDetectionEnabled", 0), "AutomaticShotChangeDetectionEnabled")
 		&& Cv(vfxSetImage(m_effect, "SrcImage0", m_image[0]), "SrcImage0") && Cv(vfxSetImage(m_effect, "SrcImage1", m_image[1]), "SrcImage1")
-		&& Cv(vfxLoad(m_effect), "NvVFX_Load")
+		&& Cv(Test() == L"fail" ? -1999 : vfxLoad(m_effect), "NvVFX_Load")
 		&& Cv(vfxSetImage(m_effect, "DstImage0", m_image[2]), "DstImage0");
 	QueryPerformanceCounter(&end);
 	QueryPerformanceFrequency(&frequency);
