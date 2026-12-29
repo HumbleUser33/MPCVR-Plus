@@ -1,10 +1,11 @@
 # The reference numbers
 
-`run_all_report.txt` here is what the whole battery measured on 28 December 2026, on an
+`run_all_report.txt` here is what the whole battery measured on 29 December 2026, on an
 RTX 4060 (driver 621.40) with the Windows desktop in HDR, Windows' hardware-accelerated GPU
 scheduling on and NVIDIA's *Prefer maximum performance* set in the driver's global settings,
-all fifty-one steps green. The filter and the tools are the code of `80719092`, as the
-report's commit line says, both built by MSVC 14.44, and every step is of the one run. `run_all.cmd` masks
+all fifty-one steps green. The filter is the code of `5b3637e3`, as the report's commit line says, and
+so are the tools but for three steps, run again with those of `5c309c36` (below); both were built by
+MSVC 14.44. `run_all.cmd` masks
 the working folder and the user's profile in it (`<repo>`, `%USERPROFILE%`). It is the thing a
 merge from upstream is compared against, at step 8 of
 [MERGING-UPSTREAM.md](../../../MERGING-UPSTREAM.md):
@@ -38,6 +39,36 @@ down. The tables move with:
 So the baseline is a local artefact of a known-good state, not a universal truth. When a
 merge lands and the numbers are explained, replace this file with the new report — that is
 step 10.
+
+## 29 December 2026: cards without VFG, slow cards, and the statistics in fewer words
+
+Against the report of 28 December (`74519cbc`), 4640 rows compared, 406 moved, 1 gone and 17 new, no failure
+in either; fifty-one steps, on the same machine, driver and saved settings. The code since is `f6c6f897` to
+`5b3637e3`: VFG asked for only on a card that has it, the hiccups watched once the film's rate is sure and
+their frame timed anew at each size, and the statistics in fewer words.
+
+- **Three steps are not of the one run.** The two of "artifact removal through the filter" failed, nine times
+  each, with every picture as it was to the hundredth of a decibel: the bench looked for words the statistics
+  had lost. `5c309c36` has it read the new ones, and has "the picture made for a cadence slip" measure its costs
+  before its new check and not after: the copy of a 4K picture read 0.095 ms there, and reads 0.009 again, as in
+  the reports before. The three were run again once it had ended, as the battery runs them and by the same
+  filter, and stand in the report in the place of the first ones.
+- **The new rows** are checks: 9 of "the cadence slips' schedule", a film's rate measured on stamps rounded to
+  the millisecond, and 4 of the hiccup's frame timed anew at three sizes. The other 4 are the picture from
+  which each of the 9 that owes hiccups was watched.
+- 390 rows moved in "the cadence slips' schedule", and one of them says something. The others are checks that
+  say `ok` and are matched by their place in the step: the new ones stand before them, and every line the step
+  had is in it still, to the character. The one is "23.976@60 else made, DXGI's count going back 1", 9 made
+  for 6 with the same intervals played: the counts go on when the presentation is started again part of the
+  way through a film, and only a start, a pause or a seek clears them.
+- The row gone is a place of the film the HDR curve's tune measured in "the HDR curve's tune and the player's
+  Play": it is stopped after 1.5 s, and had measured 7 places by then for 8. The seven read what they did.
+- 16 rows moved elsewhere, none of them the code's:
+  - 13 of the logo step, its logos through x264 alone, as from one run to the next, by 0.9 dB at most;
+  - 1 of "HDR settings changed while playing", 0.7 of a picture a second counted over a moment;
+  - 2 of times: VFG's, 6.38 ms a picture for 6.25, and the pipeline's from upload to done, 8.25 for 10.49.
+- **What this report does not hold** is a slower card: no step of the battery lowers the GPU's clock. It was
+  measured in MPC-HC with the clock held down, and the manual gives the figures.
 
 ## 28 December 2026: two, three and four times the film
 
