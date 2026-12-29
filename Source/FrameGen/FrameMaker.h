@@ -250,6 +250,11 @@ public:
 	// where this fits (CDX11VideoProcessor::CadencePresentMade).
 	double EchoMs() const;
 	int EchoTimedCount() const { return m_echoTimes.count; }
+	// A hiccup's whole frame: VFG's, or OccFGv2's or EchoFG's with its pair's work, which is asked for
+	// ahead of it (PreparePair) and timed apart. HiccupSynthMs: without the motion, for the statistics.
+	double HiccupMs(const bool bVfg) const { return MadeMsOf(bVfg) + (bVfg ? 0.0 : PairMs()); }
+	double HiccupSynthMs() const { return SynthMs() + (MakesVfg() ? 0.0 : std::max(PairMs() - std::max(PairMotionMs(), 0.0), 0.0)); }
+	double LastPairMs() const { return m_lastPairMs; }   // the last one timed, 0 until then
 	// Of VFG's times, those of pictures made, its warming up left out: none yet, and the renderer
 	// makes one on the pair at hand, not shown (CDX11VideoProcessor::CadenceTakePicture). And what
 	// the model took as it was loaded, -1 until then.
@@ -383,6 +388,7 @@ private:
 	CComPtr<ID3D11Query> m_pPairTimingMid;
 	bool m_bPairTimingPending = false;
 	bool m_bPairTimedMotion = false;
+	double m_lastPairMs = 0.0;
 	// The last times of one generator.
 	struct MadeTimes {
 		static constexpr int kMost = 9;

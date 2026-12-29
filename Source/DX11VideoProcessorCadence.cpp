@@ -188,12 +188,16 @@ void CDX11VideoProcessor::CadenceRelease(const bool bWait, const bool bAskVfgAga
 // What the GPU has finished timing of the pictures made, and of its pace (CFrameMaker::MadeMs).
 void CDX11VideoProcessor::CadenceReadTiming()
 {
-	const double ms = m_FrameMaker.ReadTimes(m_pDeviceContext);
+	double ms = m_FrameMaker.ReadTimes(m_pDeviceContext);
 	if (ms < 0 || !m_PacingTrace.Enabled()) {
 		return;
 	}
+	if (FgEvery() == 0 && !m_FrameMaker.LastReadVfg()) {
+		ms += m_FrameMaker.LastPairMs();   // a hiccup's frame is timed in two parts
+	}
 	if (m_cadenceMadeRt) {
 		m_PacingTrace.SetGpu(m_cadenceMadeRt, -1.0f, (float)ms);   // on the made picture's own line
+		m_cadenceMadeRt = 0;   // the next one timed may be of a picture that is not shown
 	} else if (FgEvery() == 0) {   // the frame generation makes pictures all along: no note for each
 		m_PacingTrace.Note(std::format(L"cadence slips: {}'s interpolated frame of {}x{} takes {:.1f} ms of GPU",
 			m_FrameMaker.LastReadVfg() ? std::format(L"VFG {}", CFrameMaker::ModeName(m_FrameMaker.VfgMode())) : std::wstring(m_FrameMaker.OwnName()),
@@ -208,7 +212,7 @@ double CDX11VideoProcessor::CadenceMarginMs(const bool bVfg) const
 {
 	const Over& over = m_cadenceOver[bVfg];
 	return 1.0 + (over.count ? *std::max_element(over.ms, over.ms + over.count)
-		: 1.0 + 0.3 * (bVfg ? m_FrameMaker.MadeMs() : m_FrameMaker.EchoMs()));
+		: 1.0 + 0.3 * m_FrameMaker.HiccupMs(bVfg));
 }
 
 void CDX11VideoProcessor::CadenceTook(const bool bVfg, const double overMs)
@@ -420,9 +424,13 @@ void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 		const bool bHiccups = FgEvery() == 0 && CadenceSlips() == CADENCE_SLIPS_OnCutOrMade;
 		const bool bHiccupsVfg = bHiccups && m_FrameMaker.MakesVfg();
 		if (m_FrameMaker.TimedCount() == 0 || (bHiccupsVfg && m_FrameMaker.VfgTimedCount() < 2)) {
+			if (bHiccups && !bHiccupsVfg) {
+				CadenceMake(0.5f, 0, false, true, true);   // in two parts, as a hiccup's is
+			}
 			CadenceMake(0.5f, 0, true);
 		} else if (bHiccups && (m_FrameMaker.EchoTimedCount() < 3 || m_bCadenceRetimeEcho)) {
 			m_bCadenceRetimeEcho = false;
+			CadenceMake(0.5f, 0, false, true, true);
 			CadenceMake(0.5f, 0, true, true);
 		}
 	}
@@ -457,7 +465,7 @@ void CDX11VideoProcessor::CadenceUpdateAhead()
 	// has to be ready, and the made one too, by the refresh before its own.
 	int ahead = 0;
 	if (CadenceSlips() == CADENCE_SLIPS_OnCutOrMade && m_FrameMaker.Ready() && m_PresentSchedule.SlipWaiting()) {
-		ahead = (int)((m_dRefreshPeriodMs + m_FrameMaker.MadeMs() + CadenceMarginMs(m_FrameMaker.MakesVfg())) * 10000.0);
+		ahead = (int)((m_dRefreshPeriodMs + m_FrameMaker.HiccupMs(m_FrameMaker.MakesVfg()) + CadenceMarginMs(m_FrameMaker.MakesVfg())) * 10000.0);
 	}
 	// With the frame generation the render thread takes each picture as soon as it has presented
 	// the next to last frame of the interval before (FgPresentFrames), some two refreshes, the
@@ -1017,7 +1025,7 @@ void CDX11VideoProcessor::CadenceJudgeOwn()
 	}
 	const double frameMs = m_pFilter->m_FrameStats.GetAverageFrameDuration() / 10000.0 / (m_bDoubleFrames ? 2 : 1);
 	const double roomMs = m_PresentSchedule.MadeRoomMs(frameMs);
-	const double needMs = m_RenderAhead.MaxLatencyMs() + m_FrameMaker.EchoMs() + CadenceMarginMs(false);
+	const double needMs = m_RenderAhead.MaxLatencyMs() + m_FrameMaker.HiccupMs(false) + CadenceMarginMs(false);
 	m_cadenceNoRoom = roomMs > 0 && needMs > roomMs ? m_cadenceNoRoom + 1 : 0;
 	if (m_cadenceNoRoom >= 2 * CPresentSchedule::kSlipsSure) {
 		m_cadenceNoRoom = 0;
@@ -1043,7 +1051,7 @@ bool CDX11VideoProcessor::OccDown(const std::wstring& why)
 {
 	m_cadenceOwnShort = {};
 	m_cadenceOver[0] = {};   // EchoFG's is another
-	const double ms = m_FrameMaker.EchoMs();
+	const double ms = m_FrameMaker.HiccupMs(false);
 	if (!m_FrameMaker.StepDownOcc()) {
 		return false;
 	}
@@ -1084,8 +1092,8 @@ bool CDX11VideoProcessor::CadencePresentMade(const CPresentSchedule::Plan& plan,
 	// loaded, and for a hiccup VFG has no time for OccFGv2 on its own time, or EchoFG once OccFGv2
 	// has had none either (CadenceShort); the same without VFG otherwise.
 	const bool bVfg = m_FrameMaker.MakesVfg();
-	const double vfgMs = bVfg ? m_FrameMaker.MadeMs() : 0.0;
-	const double echoMs = m_FrameMaker.EchoMs();
+	const double vfgMs = bVfg ? m_FrameMaker.HiccupMs(true) : 0.0;
+	const double echoMs = m_FrameMaker.HiccupMs(false);
 	const auto TicksFor = [&](const bool bEcho) { return (long long)(((bEcho ? echoMs : vfgMs) + CadenceMarginMs(!bEcho)) * ticksPerMs); };
 	const auto Who = [&](const bool bEcho) {
 		return bEcho ? std::format(L"{}'s {:.1f} ms", m_FrameMaker.OwnName(), echoMs)
@@ -1122,6 +1130,14 @@ bool CDX11VideoProcessor::CadencePresentMade(const CPresentSchedule::Plan& plan,
 	{
 		const long long tickLatest = m_PresentSchedule.ReadyBy(made) - waitTicks;
 		m_CadenceDone.Mark(m_pDevice, m_pDeviceContext);
+		// The pair's work right behind the drawn picture's, as the frame generation asks for it (FgAhead):
+		// the GPU waited for with nothing else to do had gone to rest, and the motion of a hiccup, 0.8 ms
+		// at 2160p on an RTX 4060, took up to 3.0 for the time it needs to come back from there. Where there
+		// is no time for the frame after all, it was for nothing: the work of one pair.
+		if (!bVfg) {
+			CadenceMake(0.5f, 0, false, true, true);
+			m_pDeviceContext->Flush();
+		}
 		m_CadenceDone.WaitUntil(m_pDeviceContext, m_PreciseSleep, tickLatest,
 			[this] { return m_pFilter->m_filterState == State_Running; });
 		// Nothing that can say so: by the estimate alone.
@@ -1169,6 +1185,9 @@ bool CDX11VideoProcessor::CadencePresentMade(const CPresentSchedule::Plan& plan,
 	const bool bTimed = !m_FrameMaker.TimingPending();
 	const long long tickAsked = (long long)GetPreciseTick();
 	m_bCadenceMadeQueued = true;
+	if (bVfg && bEchoFG) {
+		CadenceMake(0.5f, 0, false, true, true);   // not asked for above, VFG having been the one to make it
+	}
 	const bool bMade = CadenceMake((float)t, 0, true, bEchoFG);
 	if (bTimed) {
 		m_cadenceMadeRt = traced.rtStart - (long long)((double)(plan.tickDue - made.tickDue) * 10000000.0 / GetPreciseTicksPerSecond());

@@ -517,7 +517,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 				text += WhyNot();
 			}
 			Line(bVfg ? std::wstring(L"    VFG") : std::format(L"    {}", m_FrameMaker.OwnName()), text,
-				m_FrameMaker.TimedCount() ? m_FrameMaker.SynthMs() : -1.0, Time::Aside);
+				m_FrameMaker.TimedCount() ? m_FrameMaker.HiccupSynthMs() : -1.0, Time::Aside);
 		}
 	}
 

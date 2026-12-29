@@ -1050,6 +1050,7 @@ double CFrameMaker::ReadTimes(ID3D11DeviceContext* pContext)
 		}
 		if (hr == S_OK) {
 			m_pairTimes.Add(ms, ProbeMs(), kEchoTimes, m_bPairTimedMotion ? motionMs : -1.0);
+			m_lastPairMs = ms;
 		}
 	}
 	if (m_bProbePending) {
