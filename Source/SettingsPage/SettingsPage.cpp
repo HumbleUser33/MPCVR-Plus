@@ -1432,6 +1432,7 @@ HRESULT CVRSettingsPPage::OnActivate()
 		// background, and the page reads as a dialog stuck on top of a tab control
 		// rather than as its page.
 		EnableThemeDialogTexture(hSection, ETDT_ENABLETAB);
+		EnumChildWindows(hSection, HostDialogTheme::InstallGroupBox, 0);
 		if (hTabs) {
 			TCITEMW item = {};
 			item.mask = TCIF_TEXT | TCIF_PARAM;
