@@ -4511,6 +4511,7 @@ int wmain(int argc, wchar_t* argv[])
 	std::map<int, double> calGradient;          // --sharpencal: each run's mean luma gradient
 	int calW = 0, calH = 0;
 	std::map<int, std::wstring> cleanLines;     // and what the statistics said of the cleaning
+	std::map<int, std::wstring> cleanPaths;     // and of what converted the picture
 	// --dlaaafter, whatever the mode: its own step after the resizing where DLSS SR is off,
 	// none where it is on (it gives way), and with DLSS 5 NR after the upscaling, before the
 	// network or, with --dlaaafternr, after it. --dlaabefore: the same before the resizing, and
@@ -4848,6 +4849,7 @@ int wmain(int argc, wchar_t* argv[])
 			const CleanMetrics m = ScoreClean(r.picture, firstPicture, firstW, firstH);
 			cleanScores[c] = m;
 			cleanLines[c] = artifacts;
+			cleanPaths[c] = r.vprocLine;
 			printf("   %-44s psnr %6.2f  block %.3f\n\n", config.name, m.psnr, m.block);
 			continue;
 		}
@@ -5072,13 +5074,28 @@ int wmain(int argc, wchar_t* argv[])
 	// SPP leaves fewer blocks than PP7 at the same level. The two that keep the picture sharp do not
 	// set out to: they are measured on what else they leave (dlssnr_harness --tclean).
 	if (g_bClean && only < 0) {
-		const struct { int off, on; const wchar_t* where; } pairs[] = {
-			{ 1, 2, L"on the planes" }, { 4, 5, L"back into the processor's planes" }, { 6, 7, L"on the planes" },
+		// The statistics name the method and its level, and the step above them what converts the picture:
+		// a run that went by another path than the one it is named after would gain as well.
+		const wchar_t* shaders = L"shaders, chroma ";
+		const wchar_t* processor = L"D3D11 VP to ";
+		const wchar_t* replaced = L"4:2:0 -> 4:4:4 ";
+		const auto Said = [&](int run, const wchar_t* what, const wchar_t* path) {
+			if (cleanLines[run].find(what) != 0) {
+				wprintf(L"   FAIL: the statistics do not say %s\n", what);
+				failures++;
+			}
+			if (cleanPaths[run].find(path) != 0) {
+				wprintf(L"   FAIL: the picture was not converted by \"%s\"\n", path);
+				failures++;
+			}
 		};
-		const struct { int off, on, pp7; const wchar_t* where; bool bFewer; } otherPairs[] = {
-			{ 1, 10, 2, L"SPP 3, on the planes", true }, { 4, 11, 5, L"SPP 3, back into the processor's planes", true },
-			{ 1, 12, 2, L"Grid Deblock 3, on the planes", false }, { 4, 13, 5, L"Grid Deblock 3, back into the processor's planes", false },
-			{ 1, 14, 2, L"Neural Deblock 3, on the planes", false }, { 4, 15, 5, L"Neural Deblock 3, back into the processor's planes", false },
+		const struct { int off, on; const wchar_t* path; } pairs[] = {
+			{ 1, 2, shaders }, { 4, 5, processor }, { 6, 7, replaced },
+		};
+		const struct { int off, on, pp7; const wchar_t* what; const wchar_t* path; bool bFewer; } otherPairs[] = {
+			{ 1, 10, 2, L"SPP 3", shaders, true }, { 4, 11, 5, L"SPP 3", processor, true },
+			{ 1, 12, 2, L"Grid Deblock 3", shaders, false }, { 4, 13, 5, L"Grid Deblock 3", processor, false },
+			{ 1, 14, 2, L"Neural Deblock 3", shaders, false }, { 4, 15, 5, L"Neural Deblock 3", processor, false },
 		};
 		printf("the artifact removal, path by path\n");
 		double lo = 1e9, hi = -1e9;
@@ -5095,10 +5112,7 @@ int wmain(int argc, wchar_t* argv[])
 				printf("   FAIL: the cleaning did not take the blocks out on this path\n");
 				failures++;
 			}
-			if (cleanLines[p.on].find(p.where) == std::wstring::npos) {
-				wprintf(L"   FAIL: the statistics do not say it ran %s\n", p.where);
-				failures++;
-			}
+			Said(p.on, L"PP7 3", p.path);
 			lo = std::min(lo, b.block);
 			hi = std::max(hi, b.block);
 		}
@@ -5140,10 +5154,7 @@ int wmain(int argc, wchar_t* argv[])
 				printf("   FAIL: it left as many blocks as PP7\n");
 				failures++;
 			}
-			if (cleanLines[p.on].find(p.where) == std::wstring::npos) {
-				wprintf(L"   FAIL: the statistics do not say %s\n", p.where);
-				failures++;
-			}
+			Said(p.on, p.what, p.path);
 			// Two paths a method, one after the other.
 			if ((&p - otherPairs) % 2 == 0) {
 				lo = hi = b.block;
