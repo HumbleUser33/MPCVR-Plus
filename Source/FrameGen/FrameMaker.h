@@ -124,7 +124,8 @@ public:
 	const wchar_t* OwnName() const { return m_bOcc ? L"OccFGv2" : L"EchoFG"; }
 	// EchoFG makes them because the GPU had no time for OccFGv2.
 	bool SteppedOffOcc() const { return m_bOccWanted && !m_bOcc; }
-	// What EchoFG takes forgotten: a picture is made and timed again before one is wanted.
+	// What EchoFG takes forgotten, a timing the GPU has not said yet with it: a picture is made and
+	// timed again before one is wanted. The first kCold made from there on do not count.
 	void TimeEchoAgain();
 	unsigned VfgMode() const { return m_vfgMode; }
 	// EchoFG makes the pictures because VFG's low model had no time either.
@@ -241,7 +242,7 @@ public:
 	Tex2D_t& Made(int index) { return m_rifeMade[index] ? *m_rifeMade[index] : m_madeByVfg[index] ? m_vfgOut[index] : m_made[index]; }
 	Motion LastMotion() const { return m_motion; }
 
-	// What a made picture costs the GPU now, whoever makes them now. EchoFG's: the last five
+	// What a made picture costs the GPU now, whoever makes them now. EchoFG's: the last nine
 	// timed, each brought to the GPU's pace of the moment, and their median; until one has been
 	// timed, guessed from the size. VFG's: a low one of the last nine, from its model's own
 	// warming up on (CVfgGenerator::WarmUp).
@@ -249,14 +250,20 @@ public:
 	// EchoFG's own, whoever makes the pictures now: a hiccup VFG has no time for is made by EchoFG
 	// where this fits (CDX11VideoProcessor::CadencePresentMade).
 	double EchoMs() const;
-	int EchoTimedCount() const { return m_echoTimes.count; }
+	// Timed as often as its median takes to be one: before that the statistics have nothing to say,
+	// and the renderer times it again (CDX11VideoProcessor::CadenceTimeUnseen).
+	bool OwnTimesKnown() const { return m_echoTimes.count >= 3; }
+	bool OwnTimesFull() const { return m_echoTimes.count >= kEchoTimes; }
 	// A hiccup's whole frame: VFG's, or OccFGv2's or EchoFG's with its pair's work, which is asked for
 	// ahead of it (PreparePair) and timed apart. HiccupSynthMs: without the motion, for the statistics.
 	double HiccupMs(const bool bVfg) const { return MadeMsOf(bVfg) + (bVfg ? 0.0 : PairMs()); }
 	double HiccupSynthMs() const { return SynthMs() + (MakesVfg() ? 0.0 : std::max(PairMs() - std::max(PairMotionMs(), 0.0), 0.0)); }
 	double LastPairMs() const { return m_lastPairMs; }   // the last one timed, 0 until then
+	// The last whole one timed at this size, those that do not count among them, which took longer than
+	// the next will; 0 until then.
+	double LastHiccupMs() const { return m_lastMadeMs + m_lastPairMs; }
 	// Of VFG's times, those of pictures made, its warming up left out: none yet, and the renderer
-	// makes one on the pair at hand, not shown (CDX11VideoProcessor::CadenceTakePicture). And what
+	// makes one on the pair at hand, not shown (CDX11VideoProcessor::CadenceTimeUnseen). And what
 	// the model took as it was loaded, -1 until then.
 	int VfgTimedCount() const { return m_vfgTimedOnPictures; }
 	double VfgWarmMs() const { return m_vfgWarmMs; }
@@ -275,6 +282,9 @@ public:
 	void BeginProbe(ID3D11Device* pDevice, ID3D11DeviceContext* pContext);
 	void EndProbe(ID3D11DeviceContext* pContext);
 	double ProbeMs() const;
+	// Known at this size, from as many pictures as its median is of: what is timed before is
+	// brought to a pace that is not the GPU's yet.
+	bool PaceKnown() const { return m_probeCount >= (int)std::size(m_probeMs); }
 	// What the GPU has finished timing; a made picture's time when one was just read, else -1.
 	double ReadTimes(ID3D11DeviceContext* pContext);
 
@@ -388,6 +398,11 @@ private:
 	CComPtr<ID3D11Query> m_pPairTimingMid;
 	bool m_bPairTimingPending = false;
 	bool m_bPairTimedMotion = false;
+	// Made cold, a frame takes up to three times what the ones after it do, and the second is still
+	// slow on its motion: neither counts.
+	static constexpr int kCold = 2;
+	int m_madeCold = kCold, m_pairCold = kCold;   // left to time since the times were forgotten
+	double m_lastMadeMs = 0.0;
 	double m_lastPairMs = 0.0;
 	// The last times of one generator.
 	struct MadeTimes {
@@ -399,7 +414,7 @@ private:
 		void Add(double time, double probeMs, int most, double motionMs = -1.0);
 		void Clear() { count = next = 0; }
 	};
-	static constexpr int kEchoTimes = 5;
+	static constexpr int kEchoTimes = MadeTimes::kMost;
 	MadeTimes m_echoTimes, m_vfgTimes, m_pairTimes;
 	const MadeTimes& Times() const { return MakesVfg() ? m_vfgTimes : m_echoTimes; }
 	enum class Part { All, Motion, Synthesis };
@@ -412,4 +427,5 @@ private:
 	bool m_bProbeOpen = false;
 	float m_probeMs[5] = {};
 	int m_probeCount = 0, m_probeNext = 0;
+	bool m_bProbeCold = false;           // the one to be read is another size's, or this size's first
 };

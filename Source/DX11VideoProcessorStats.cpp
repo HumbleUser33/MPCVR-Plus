@@ -240,7 +240,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 			if (const std::wstring made = m_FrameMaker.MotionText(); !made.empty()) {
 				text += text.empty() ? L"" : L"; ";
 				text += made;
-				if (const double pairMs = m_FrameMaker.PairMotionMs(); pairMs >= 0) {
+				if (const double pairMs = bFG || m_FrameMaker.OwnTimesKnown() ? m_FrameMaker.PairMotionMs() : -1.0; pairMs >= 0) {
 					if (bFG) {
 						ms = counted = Sum(counted, pairMs);
 					} else if (ms < 0) {
@@ -497,7 +497,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 	// slip may come, and the interpolated frame made for one no scene change came in time
 	// for. That one is made every few seconds and not for every picture: its time is
 	// its own, timed on the GPU and brought to the GPU's pace of the moment (the median
-	// of the last five), and is not in the total. The motion it stands on, where it was
+	// of the last nine), and is not in the total. The motion it stands on, where it was
 	// measured on the pair, is on the Motion step; what decides whether one is made is the
 	// two together (CFrameMaker::MadeMs). Its size is the picture's, which the Scaling step has.
 	const int cadenceSlips = CadenceSlips();
@@ -517,7 +517,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 				text += WhyNot();
 			}
 			Line(bVfg ? std::wstring(L"    VFG") : std::format(L"    {}", m_FrameMaker.OwnName()), text,
-				m_FrameMaker.TimedCount() ? m_FrameMaker.HiccupSynthMs() : -1.0, Time::Aside);
+				(bVfg ? m_FrameMaker.TimedCount() > 0 : m_FrameMaker.OwnTimesKnown()) ? m_FrameMaker.HiccupSynthMs() : -1.0, Time::Aside);
 		}
 	}
 

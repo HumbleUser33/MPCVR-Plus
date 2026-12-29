@@ -1828,6 +1828,39 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 			Check(bStaleDiffers, std::format("the vectors renamed change {}'s picture, so the check above can fail at {}x{}", who, W, H).c_str());
 		}
 
+		// What a hiccup's frame takes, as the renderer times it (CDX11VideoProcessor::CadenceTimeUnseen): known
+		// after three, the two before them made cold and left out, and of nothing once the pictures are of
+		// another size. The times of the size before, brought to this one, were wrong by up to twice.
+		{
+			CStabilizerPasses sp;
+			std::string spError;
+			CFrameMaker maker;
+			maker.SetGenerator(CFrameMaker::Generator::OccFGv2, maker.VfgMode());
+			bool bOk = sp.Init(dev, spError);
+			for (const CRect& place : { CRect(0, 0, W / 2, H / 2), CRect(0, 0, W, H) }) {
+				int made = 0, pictures = 0;
+				bool bStarted = false, bForgotten = false;
+				for (; pictures == 0 || (pictures < 60 && bOk && !maker.OwnTimesKnown()); pictures++) {
+					maker.ReadTimes(ctx);
+					maker.BeginProbe(dev, ctx);
+					bOk = bOk && maker.Take(dev, ctx, (pictures & 1) ? texC.pTexture : texA.pTexture, place, bStarted);
+					maker.EndProbe(ctx);
+					if (pictures == 0) {
+						bForgotten = bStarted && !maker.OwnTimesKnown() && !maker.PaceKnown();
+					}
+					bOk = bOk && maker.Prepare(dev, ctx, sp.InputLayout(), sp.VertexShader(), sp.SamplerPoint(), sp.SamplerLinear());
+					if (bOk && maker.HavePair() && maker.PaceKnown() && !maker.TimingPending()) {
+						bOk = maker.PreparePair(ctx, nullptr, 0, nullptr, nullptr, 0) && maker.Make(ctx, 0.5f, 0, nullptr, 0, true);
+						made++;
+					}
+					ctx->Flush();
+					Sleep(maker.TimingPending() ? 30 : 5);
+				}
+				Check(bOk && bForgotten && maker.OwnTimesKnown() && made >= 5 && made <= 7,
+					std::format("a hiccup's frame is timed anew at {}x{}, the first two made there left out", place.Width(), place.Height()).c_str());
+			}
+		}
+
 		CutTold(dev, ctx, texA, a, (UINT)W, (UINT)H);
 
 		// What each part costs the GPU: the detector, the copy of the video area, the motion of

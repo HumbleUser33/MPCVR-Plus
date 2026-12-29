@@ -836,6 +836,11 @@ private:
 	Over m_cadenceOver[2];                     // OccFGv2's and EchoFG's, VFG's
 	int m_cadenceIdle = 0;                     // pictures drawn since one was last wanted for them
 	bool m_bCadenceRetimeEcho = false;         // a hiccup refused on OccFGv2's or EchoFG's time: timed again
+	void CadenceTimeUnseen(long long tickCall);
+	bool m_bCadenceUnseenWanted = false;       // one to time on the picture at hand, before its Present or after it
+	bool m_bCadenceUnseen = false;             // one timed after the last Present: the next picture's time is not only its own
+	bool m_bCadenceWaited = false;             // SlipWaiting at the last picture
+	int m_cadenceSinceTimed = 0;               // pictures
 	// MPCVR_CADENCE_DUMP: the first made pictures kept with the two they were made between
 	Tex2D_t m_TexCadenceDump[3];
 	bool m_bCadenceDumpPending = false;

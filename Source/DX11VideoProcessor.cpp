@@ -3855,7 +3855,9 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 
 	if (plan.bValid) {
 		// Only the first picture of a sample is started early; a second field follows it.
-		WaitForScheduledPresent(plan, field == 1 && !m_bCadenceMadeQueued);
+		const bool bOwnTime = field == 1 && !m_bCadenceMadeQueued && !m_bCadenceUnseen;
+		CadenceTimeUnseen(plan.tickCall);
+		WaitForScheduledPresent(plan, bOwnTime);
 		// A cadence slip waiting for a cut: this picture is one or it is not, which the
 		// GPU has said by now if it is done with it. A cut takes the slip -- the refresh
 		// more, or the picture less at a film's own rate.
@@ -3928,6 +3930,9 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 		// Where it will be on the screen against where its time is: the offset that
 		// matters, known before it happens.
 		m_rtScheduledOffset = (REFERENCE_TIME)((double)(plan.tickRefresh - plan.tickDue) * 10000000.0 / GetPreciseTicksPerSecond());
+		if (SUCCEEDED(hr)) {
+			CadenceTimeUnseen(0);
+		}
 	}
 
 	if (bTrace) {

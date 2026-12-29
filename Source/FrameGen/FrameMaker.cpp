@@ -143,12 +143,11 @@ void CFrameMaker::ReleaseUnusedMotion()
 }
 
 // Another motion costs another time: EchoFG's are timed again from the next pair (the renderer
-// times one as soon as there are none, CadenceTakePicture), rather than the budget and the
+// times one as soon as there are none, CadenceTimeUnseen), rather than the budget and the
 // statistics keeping those of the motion before.
 void CFrameMaker::ForgetMotionTimes()
 {
-	m_echoTimes.Clear();
-	m_pairTimes.Clear();
+	TimeEchoAgain();
 	m_shownMotion = Motion::None;
 }
 
@@ -244,6 +243,10 @@ void CFrameMaker::TimeEchoAgain()
 {
 	m_echoTimes.Clear();
 	m_pairTimes.Clear();
+	m_bTimingPending = false;
+	m_bPairTimingPending = false;
+	m_madeCold = m_pairCold = kCold;
+	m_lastMadeMs = m_lastPairMs = 0.0;
 }
 
 std::wstring CFrameMaker::VfgStatus() const
@@ -525,12 +528,10 @@ void CFrameMaker::Release(const bool bWait, const bool bAskVfgAgain)
 		q.Release();
 	}
 	m_pPairTimingMid.Release();
-	m_bTimingPending = false;
-	m_bPairTimingPending = false;
 	m_bProbePending = false;
 	m_bProbeOpen = false;
-	m_echoTimes.Clear();
-	m_pairTimes.Clear();
+	m_bProbeCold = false;
+	TimeEchoAgain();
 	m_vfgTimes.Clear();
 	m_vfgTimedOnPictures = 0;
 	m_probeCount = m_probeNext = 0;
@@ -572,17 +573,21 @@ bool CFrameMaker::Take(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, ID3
 		m_bRifeFailed = m_bRifeTooSlow = false;
 		if (SteppedOffOcc()) {
 			m_bOcc = true;   // tried again at this size: what it takes is not known
-			TimeEchoAgain();
 		}
 		m_rect = rect;
 		m_format = bb.Format;
 		Reset();
 		m_bReady = false;
 		bStartedOver = true;
-		// The probe's work is the size's: its times start again. A made picture's, kept as a
-		// multiple of the probe, carry over.
+		// The probe's work is the size's: its times start again, and a made picture's with them. Those
+		// were kept as a multiple of the probe until 3.8.1, but one does not follow the other from size to
+		// size: a player opened in a window and then given the whole screen said 2.0 to 5.6 ms for
+		// OccFGv2 at 2160p, and 1.6 to 9.7 for its motion, by what the window had been, where they
+		// took 2.9 and 0.85 -- and the hiccups were judged by it.
 		m_probeCount = 0;
 		m_probeNext = 0;
+		m_bProbeCold = true;
+		TimeEchoAgain();
 		for (auto& t : m_pictures) {
 			if (FAILED(t.Create(pDevice, bb.Format, w, h, Tex2D_DefaultShader))) {
 				DLog(L"CFrameMaker::Take() : the copies of {}x{} could not be made", w, h);
@@ -897,7 +902,7 @@ CFrameMaker::PairWork CFrameMaker::PairFor(ID3D11DeviceContext* pContext, ID3D11
 	return { motion, (m_motion == Motion::Stage && !motionName) ? 0 : m_synthName, bMeasured, bOfStage ? pBackward : nullptr };
 }
 
-// What a made picture costs the GPU now: the last five times one was made, timed on the GPU,
+// What a made picture costs the GPU now: the last nine times one was made, timed on the GPU,
 // each brought to the GPU's pace of the moment, and their median; until one has been made,
 // guessed from the size, from what was measured in MPC-HC on an RTX 4060 (about 3 ms a million
 // pixels) with room to spare. The pace is the probe's: work every picture has, timed while made
@@ -1037,9 +1042,14 @@ double CFrameMaker::ReadTimes(ID3D11DeviceContext* pContext)
 			m_bTimingPending = false;
 		}
 		if (hr == S_OK) {
-			m_echoTimes.Add(ms, ProbeMs(), kEchoTimes, m_bTimedPair ? motionMs : -1.0);
-			m_bLastReadVfg = false;
-			made = ms;
+			m_lastMadeMs = ms;
+			if (m_madeCold > 0) {
+				m_madeCold--;
+			} else {
+				m_echoTimes.Add(ms, ProbeMs(), kEchoTimes, m_bTimedPair ? motionMs : -1.0);
+				m_bLastReadVfg = false;
+				made = ms;
+			}
 		}
 	}
 	if (m_bPairTimingPending) {
@@ -1049,8 +1059,12 @@ double CFrameMaker::ReadTimes(ID3D11DeviceContext* pContext)
 			m_bPairTimingPending = false;
 		}
 		if (hr == S_OK) {
-			m_pairTimes.Add(ms, ProbeMs(), kEchoTimes, m_bPairTimedMotion ? motionMs : -1.0);
 			m_lastPairMs = ms;
+			if (m_pairCold > 0) {
+				m_pairCold--;
+			} else {
+				m_pairTimes.Add(ms, ProbeMs(), kEchoTimes, m_bPairTimedMotion ? motionMs : -1.0);
+			}
 		}
 	}
 	if (m_bProbePending) {
@@ -1059,7 +1073,9 @@ double CFrameMaker::ReadTimes(ID3D11DeviceContext* pContext)
 		if (hr != S_FALSE) {
 			m_bProbePending = false;
 		}
-		if (hr == S_OK && ms > 0) {
+		if (hr != S_FALSE && m_bProbeCold) {
+			m_bProbeCold = false;
+		} else if (hr == S_OK && ms > 0) {
 			m_probeMs[m_probeNext] = (float)ms;
 			m_probeNext = (m_probeNext + 1) % (int)std::size(m_probeMs);
 			m_probeCount = std::min(m_probeCount + 1, (int)std::size(m_probeMs));

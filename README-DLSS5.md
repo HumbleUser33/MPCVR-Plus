@@ -3141,7 +3141,7 @@ when the picture is not ready for its refresh, the slip is a plain one.
 It has to be ready a refresh before the drawn picture's own, and the drawn picture cannot come
 before the one ahead of it has been presented: at 23.976 fps on 60Hz that leaves about 38 ms for
 the GPU to draw the picture and EchoFG to make the one before it. So the renderer waits for the GPU
-to be done with the drawn picture, and starts EchoFG only if its time -- the median of the last five
+to be done with the drawn picture, and starts EchoFG only if its time -- the median of the last nine
 times it ran, timed on the GPU, the first of them once alone as playback starts -- still fits
 before the refresh, by the schedule's guard. A made picture the GPU has not finished by then is not
 shown: the drawn one goes back into the back buffer and the slip is a plain one.
@@ -3232,6 +3232,21 @@ every pass, and fxc's /O3 changes nothing. Four changes followed:
   | 3840x1600 HEVC HDR | 1.2 to 3.0 ms | 0.8 to 0.9 | 5.6 ms | 4.2 |
   | 1080p AV1 HDR enlarged to 3840x2160 | 1.0 to 2.1 ms | 0.9 to 1.1 | 7.4 ms | 6.7 |
 
+- What a frame takes is timed again when the picture's size changes (since 3.8.1). The times of the size
+  before were kept, brought to the new one by what the copy and the cut test take at each, which does
+  not follow what a frame takes: a player opened in a window and then given the whole screen judged its
+  hiccups by a wrong time, another at each opening, and showed it. The same film, the same place, the
+  whole screen asked for after 0.5, 1.5 and 3 seconds: *OccFGv2* read 4.8, 4.3 and 8.6 ms, and *Motion*
+  0.9, 0.9 and 3.1. The first two frames made at a size, up to three times slower, no longer count, and
+  where the GPU has the time six more are timed in the seconds after, so that the number is of more than
+  one scene. After 0.5 and 2 seconds in a window, then six of film, that film reads 4.79 and 4.77 ms, and
+  another 2.59 and 2.56; *Motion* 0.95 and 0.94, 0.80 and 0.79.
+- Those frames, made to be timed and not shown, no longer hold up the pictures they are made on: they are
+  asked for behind them where they are done by the Present, and otherwise after it. On the same film, three
+  pictures in a row were done 11 to 14 ms after they were drawn, for 7 before and after them. Now the
+  picture after the first of those frames is, 13 to 17 ms, now and then the one after the second, 9 to 12,
+  and none after that.
+
 In a window the desktop composes the picture a refresh before the screen shows it, and the made
 picture has to be done by then; it was allowed a refresh more, as full screen is. Measured in
 MPC-HC after these changes, the film at 60Hz:
@@ -3275,7 +3290,8 @@ picture's size, the setting or the film changes: two in a row until 3.8.1, which
 every other one never came to. And where drawing a picture and making the one before it plainly take
 longer than a hiccup leaves -- 56 ms at 23.976 fps on 60Hz, two seconds of pictures in a row -- EchoFG,
 in half the time, comes without waiting for one to be lost (`CadenceJudgeOwn`). OccFGv2, or EchoFG in its
-place, is timed three times on frames not shown, its median the time, and once more after a hiccup refused on it: the first frame either makes is made cold, and
+place, is timed three times on frames not shown, its median the time, then up to nine over the seconds after
+(`CadenceTimeUnseen`), and once more after a hiccup refused on it: the first frame either makes is made cold, and
 EchoFG's first, alone, once took 71.1 ms of GPU at 1280x720 where the films after it in the same
 process took 0.8 to 2.2 -- every hiccup of that film was refused, and no frame was made again to
 learn better. The *Cadence* step of the
@@ -4402,7 +4418,7 @@ steps work in.
 | Scaling | From what size to what size, and what does it, with all it costs: the processor's second turn after DLSS 5 NR or the Picture cleaner, DLSS SR, or an mpv prescaler, each with the resize shader that finishes the job; under DLSS SR a *motion* line only when it was given no vectors, and why. `SuperResolution*` when the driver's Super Resolution runs, and `(No Super Resolution when chroma by shaders)` when it was asked for on a 4:4:4 picture. When the processor resized in its own step, a time here is only the resize shader copying the picture to its place -- a film with black bars, or one in a window -- and the line says `placed by the shaders`: 0.5 ms for a 2.39:1 film on a 4K screen, which is not Super Resolution's (that is in the processor's time). With *DLSS SR* ticked and not enlarging, a sub-line says why |
 | DLAA | *Apply DLAA Picture cleaner*: DLSS's DLAA, its preset and the size it runs at; its vectors are on the *Motion* step. Where it runs: before the *Scaling* step at the film's size, or after it at the size the picture is shown at; before DLSS 5 NR on the same side, or after it with *Run it after DLSS 5 NR*. Asked for and not running, it says why |
 | Finish | What runs at the size the picture is shown at: a correction, the tone mapping, the sharpening and its level, the player's shaders, the grain, the dither |
-| Cadence | With *Hide the cadence hiccup at a scene change*: the picture copied out of the back buffer and measured for a scene change, every picture while a hiccup may come. Under it, *VFG*, *OccFGv2* or *EchoFG* makes `one frame per hiccup` (*Otherwise, an interpolated frame (VFG, else OccFGv2)*): VFG with its model, the others with the reason it is not VFG's, or OccFGv2's, where there is one: `no VFG compatible GPU`, `VFG runtime not detected`, `VFG too slow`, `OccFGv2 too slow`. VFG's time is a low one of its last nine, the others' the median of their last five on the GPU, each brought to the GPU's clock of the moment; in brackets, since it is made every few seconds and not for every picture. A driver leaves a GPU that is a third busy at a fraction of its clock, so that the same frame may read 5 ms and 20 from one moment to the next. OccFGv2's also follows the picture, having motions to choose between only where those around a pixel disagree: over 44 s of one film at 3840x1600, 2.0 ms on its quietest scene and 3.4 on its busiest, and the same again when it was played again. The motion it stands on, where it is measured on the pair, is on the *Motion* step; the two together decide whether one is made |
+| Cadence | With *Hide the cadence hiccup at a scene change*: the picture copied out of the back buffer and measured for a scene change, every picture while a hiccup may come. Under it, *VFG*, *OccFGv2* or *EchoFG* makes `one frame per hiccup` (*Otherwise, an interpolated frame (VFG, else OccFGv2)*): VFG with its model, the others with the reason it is not VFG's, or OccFGv2's, where there is one: `no VFG compatible GPU`, `VFG runtime not detected`, `VFG too slow`, `OccFGv2 too slow`. VFG's time is a low one of its last nine, the others' the median of their last nine on the GPU, each brought to the GPU's clock of the moment; in brackets, since it is made every few seconds and not for every picture. A driver leaves a GPU that is a third busy at a fraction of its clock, so that the same frame may read 5 ms and 20 from one moment to the next. OccFGv2's also follows the picture, having motions to choose between only where those around a pixel disagree: over 44 s of one film at 3840x1600, 2.0 ms on its quietest scene and 3.4 on its busiest, and the same again when it was played again. The motion it stands on, where it is measured on the pair, is on the *Motion* step; the two together decide whether one is made |
 | Frame gen | With *Frame generation*: who makes the pictures -- VFG and its model, with the one left as too slow for this GPU; OccFGv2 or EchoFG, with why it is not the one before; *RIFE, else EchoFG*, or *OccFGv2 + RIFE*, and under it a line *RIFE*: what it runs on, and of the pictures to make how many it made in time --, the rate held, *every refresh* without a target or on a screen that has no mode for it, and in brackets what one picture made costs the GPU; their motion is on the *Motion* step, and EchoFG's time here is the picture alone. Under it, how many were made, and how many shown as the drawn picture nearer them, at a cut (`at cuts`) or for want of time (`too late`); and *screen*, the display mode the player asked for and was given the target's rate instead of. Where the film is on the screen against its time is *On screen*'s. On a screen no faster than the film, *nothing to make* and the two rates; `off` and why, where *NVIDIA VFG* is chosen and does not run |
 
 Each time is the mean of the last 32 pictures, measured on the GPU with timestamps read back
