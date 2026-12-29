@@ -439,8 +439,9 @@ void CDX11VideoProcessor::PlanPicture(CPresentSchedule::Plan& plan, int& nFrames
 		// thread does not wait for.
 		const double drawMs = std::max((double)(tickNow - (long long)tickStart) * 1000.0 / GetPreciseTicksPerSecond(),
 			m_RenderAhead.MaxLatencyMs());
-		// What a made picture would take now, with the margin CadencePresentMade allows it.
-		m_PresentSchedule.SetMadeMs(CadenceSlips() == CADENCE_SLIPS_OnCutOrMade && m_FrameMaker.Ready() ? m_FrameMaker.MadeMs() + 1.0 : 0.0);
+		// What a made picture would take now, with what CadencePresentMade allows for besides.
+		m_PresentSchedule.SetMadeMs(CadenceSlips() == CADENCE_SLIPS_OnCutOrMade && m_FrameMaker.Ready()
+			? m_FrameMaker.MadeMs() + CadenceMarginMs(m_FrameMaker.MakesVfg()) : 0.0);
 		// The frame generation's frames once the film has settled; Choose's plan until then,
 		// and wherever it has nothing to make, which the screen's rate says.
 		m_PresentSchedule.SetFrameGeneration(FgEvery(), FrameGenTimes(m_iFrameGenTarget));

@@ -820,6 +820,20 @@ private:
 	Shorts m_cadenceShort;                     // VFG's
 	Shorts m_cadenceOwnShort;                  // OccFGv2's
 	int m_cadenceNoRoom = 0;                   // pictures in a row OccFGv2 would have had no time after
+	// What a hiccup's made picture takes beyond its own GPU time, from the moment it is asked for to
+	// the GPU being done with it: its commands written, the GPU coming to them, the drawn picture kept
+	// and the overlays drawn again. The longest of the last four, VFG's apart from the others', and a
+	// millisecond to spare; reckoned from the picture's time until one has been made. A hiccup refused
+	// for want of that time says nothing of it: what is reckoned then comes down by itself, or one
+	// frame out of the ordinary would have every hiccup after it refused.
+	double CadenceMarginMs(bool bVfg) const;
+	void CadenceTook(bool bVfg, double overMs);
+	void CadenceRefused(bool bVfg);
+	struct Over {
+		float ms[4] = {};
+		int count = 0, next = 0;
+	};
+	Over m_cadenceOver[2];                     // OccFGv2's and EchoFG's, VFG's
 	int m_cadenceIdle = 0;                     // pictures drawn since one was last wanted for them
 	bool m_bCadenceRetimeEcho = false;         // a hiccup refused on OccFGv2's or EchoFG's time: timed again
 	// MPCVR_CADENCE_DUMP: the first made pictures kept with the two they were made between

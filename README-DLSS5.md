@@ -3207,6 +3207,20 @@ every pass, and fxc's /O3 changes nothing. Four changes followed:
   12.5 ms of their time either way. A plain slip there would be a 4, so it is done only where the
   made picture fits on a 3 and not on a 2; where it fits on neither, the slip is a 2 made a 3.
 
+- What a made picture takes is more than the GPU time of making it: its commands have to be written and
+  the GPU to come to them, then the drawn picture kept and the overlays drawn again. A millisecond was
+  allowed for all that until 3.8.1. Now the time from the asking to the GPU being done is learnt at each
+  hiccup, the longest of the last four counting (`CadenceMarginMs`), and a picture that does not fit on a
+  2 with it goes on a 3. MPC-HC, a 1080p film at 23.976 fps enlarged to 3840x1600 by FSRCNNX 16 AR on a
+  60Hz screen, every cut ignored, 48 s, OccFGv2, the clock of the RTX 4060 held down (`nvidia-smi -lgc`):
+
+  | GPU clock | the picture drawn | hiccups once it was ready, 3.8 | 3.8.1 |
+  |---|---|---|---|
+  | its own, 2505 MHz | 5.1 ms | 6 of 6 interpolated | 5 of 5 |
+  | 1100 MHz, FSRCNNX as long as on an RTX 3050 6 GB | 9.2 ms | 5 of 5 | 5 of 5 |
+  | 550 MHz | 17.6 ms | **3 of 5** | **9 of 10**, three runs |
+  | 350 MHz | 27.1 ms | 2 of 3 | 10 of 11, three runs, EchoFG |
+
 In a window the desktop composes the picture a refresh before the screen shows it, and the made
 picture has to be done by then; it was allowed a refresh more, as full screen is. Measured in
 MPC-HC after these changes, the film at 60Hz:
@@ -3248,10 +3262,9 @@ else OccFGv2 on its own time, else the slip is a plain one. Two hiccups of the l
 for step its model down too, and two of the last four OccFGv2 has none for leave them to EchoFG, until the
 picture's size, the setting or the film changes: two in a row until 3.8.1, which a GPU that missed
 every other one never came to. And where drawing a picture and making the one before it plainly take
-longer than a hiccup leaves -- 46.7 ms at 23.976 fps on 60Hz, two seconds of pictures in a row -- EchoFG,
-in half the time, comes before the first one is lost (`CadenceJudgeOwn`). OccFGv2, or EchoFG in its place, is timed three
-times on frames not shown, its median the
-time, and once more after a hiccup refused on it: the first frame either makes is made cold, and
+longer than a hiccup leaves -- 56 ms at 23.976 fps on 60Hz, two seconds of pictures in a row -- EchoFG,
+in half the time, comes without waiting for one to be lost (`CadenceJudgeOwn`). OccFGv2, or EchoFG in its
+place, is timed three times on frames not shown, its median the time, and once more after a hiccup refused on it: the first frame either makes is made cold, and
 EchoFG's first, alone, once took 71.1 ms of GPU at 1280x720 where the films after it in the same
 process took 0.8 to 2.2 -- every hiccup of that film was refused, and no frame was made again to
 learn better. The *Cadence* step of the
@@ -3621,7 +3634,7 @@ eight had no time over some five seconds at 60Hz. One whose refresh had gone by 
 asked for counts too (since 3.6): a GPU kept busy enough loses them all there, none was ever made short,
 and nothing was left for a cheaper one. In MPC-HC at 4K, the GPU given 115 copies of a 4K picture with
 each of the film's (`MPCVR_GPU_STALL=1,115`), VFG's medium model gives way to the low one, to OccFGv2 and
-to EchoFG in 22 seconds. EchoFG has no time either there, and the film then loses one picture in five that
+to EchoFG in 22 seconds; with the clock of the RTX 4060 held to 550 MHz, in 14. EchoFG has no time either under those copies, and the film then loses one picture in five that
 it does not lose with the frame generation off. The statistics name the model that was too slow.
 OccFGv2 is left for EchoFG by the count alone: where one picture in eight has no time, until the
 picture's size or the setting changes. One in twenty was enough for VFG until then, and the first
