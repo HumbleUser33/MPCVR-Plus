@@ -4361,7 +4361,7 @@ settings, a 1920x800 film in the same window):
     6 Finish      : dither                                                       0.2
       Frame gen   : NVIDIA VFG, medium, 60 fps                                 (9.5)
         pictures  : 1418 made, 12 at cuts, 0 too late
-      Total       : 7.9 drawn + 1.5 x 9.5 made, of 41.7 ms a picture            22.2
+      Total       : 7.9 drawn + 1.5 x 9.5 made, of 41.7 ms                      22.2
 
 **The pipeline**, in the order a picture goes through it. The heading names the format the
 steps work in.
@@ -4386,7 +4386,7 @@ later, never waited for, and only while the statistics are shown. A step whose t
 fit before its time goes on under it, so that the column stays where it is. A time in brackets is
 not in the total: a frame made for a hiccup, a picture of the frame generation's. With the frame
 generation, **Total** says what the drawn picture costs and what the pictures made in a frame's
-time cost besides -- `7.9 drawn + 1.5 x 9.5 made, of 41.7 ms a picture`, and 22.2 in the
+time cost besides -- `7.9 drawn + 1.5 x 9.5 made, of 41.7 ms`, and 22.2 in the
 column: those are most of what the GPU does then. The motion EchoFG's pictures stand on is
 measured once a picture of the film, and is in the drawn picture's part with the *Motion* step;
 each made picture is counted at what the picture alone costs, the first of an interval's, an upper

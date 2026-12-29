@@ -581,7 +581,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 			// And what EchoFG analyses of a pair once for all its pictures (CFrameMaker::PreparePair).
 			const double madeMs = m_FrameMaker.SynthMs();
 			const double pairMs = m_FrameMaker.MakesVfg() ? 0.0 : std::max(m_FrameMaker.PairMs() - std::max(m_FrameMaker.PairMotionMs(), 0.0), 0.0);
-			Line(L"  Total", std::format(L"{:.1f} drawn{} + {:.1f} x {:.1f} made, of {:.1f} ms a picture", total,
+			Line(L"  Total", std::format(L"{:.1f} drawn{} + {:.1f} x {:.1f} made, of {:.1f} ms", total,
 				pairMs >= 0.05 ? std::format(L" + {:.1f} pair", pairMs) : std::wstring(), made, madeMs, frameMs),
 				total + pairMs + made * madeMs, Time::Total);
 		} else {
