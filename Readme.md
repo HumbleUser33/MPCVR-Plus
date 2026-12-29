@@ -240,8 +240,9 @@ C:\Program Files\MPC-HC\
 - The two `cudart64_12.dll` are not the same version: each stays in the folder it came in.
 - The RIFE zip also holds a `README.txt` and a folder `licenses`, which nothing needs to run.
 - To see what was found: the *Installed libraries* line of the *Frame generation* tab says it for
-  VFG, RIFE and TensorRT, and the statistics (Ctrl+J) name what runs, or say why it does not. Their *RIFE*
-  line ends its model's name on `TensorRT` or `DirectML`, whichever runs it.
+  VFG, RIFE and TensorRT -- `GPU not compatible` for VFG on a card older than the RTX 40, which has no use
+  for its files --, and the statistics (Ctrl+J) name what runs, or say why it does not. Their *RIFE* line
+  begins with `TensorRT` or `DirectML`, whichever runs it.
 
 Where each file of the RIFE zip comes from, and how to install the filter in MPC-BE and in
 MPC-HC: [What you need](README-DLSS5.md#what-you-need), in the manual.
