@@ -247,6 +247,9 @@ public:
 
 	// The graph is about to leave the stopped state.
 	virtual void FilmStarts() {}
+	// The pictures start coming, from the beginning, a pause or another place: the statistics' counts
+	// start over with that of the pictures received. Called with none of the renderer's locks.
+	virtual void PicturesStart() {}
 
 	virtual HRESULT ProcessSample(IMediaSample* pSample) = 0;
 	virtual HRESULT Render(int field, const REFERENCE_TIME frameStartTime) = 0;

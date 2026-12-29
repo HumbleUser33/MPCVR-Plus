@@ -1304,6 +1304,28 @@ bool CDlssNR::Evaluate(const Params& p)
 // Reporting
 // ============================================================================
 
+std::wstring CDlssNR::GetStatsLine() const
+{
+	switch (m_State) {
+	case State::Off:            return L"off";
+	case State::DllNotFound:    return std::wstring(s_SnippetName) + L" not detected";
+	case State::ShimMissing:    return std::wstring(s_ShimName) + L" not detected";
+	case State::DllLoadFailed:
+	case State::ExportsMissing: return std::wstring(s_SnippetName) + L" failed to load";
+	case State::NoD3D12:        return L"needs Direct3D 12";
+	case State::DeviceLost:     return L"stopped, the GPU was reset";
+	case State::ApiInitFailed:
+	case State::FeatureCreateFailed:
+		return m_LastResult == NGX_Result_FAIL_FeatureNotSupported ? std::wstring(L"not supported by this GPU")
+			: m_LastResult == NGX_Result_FAIL_OutOfGPUMemory ? std::wstring(L"not enough video memory")
+			: std::format(L"failed to start (0x{:08X})", m_LastResult);
+	case State::ShareFailed:    return L"failed to start";
+	case State::EvaluateFailed: return L"stopped after an error";
+	case State::Ready:          return L"starting";
+	}
+	return L"?";
+}
+
 std::wstring CDlssNR::GetStatusLine() const
 {
 	switch (m_State) {

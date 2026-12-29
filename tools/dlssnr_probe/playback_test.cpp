@@ -13,7 +13,6 @@
 //   on screen    the renderer's line of that name: what DXGI saw of a picture, and
 //                how many were repeated, dropped or late once the film had settled
 //   skipped      pictures the renderer dropped while measuring
-//   late         pictures render ahead held that were ready only after their time
 //
 // Then it pauses, runs and stops the graph, and fails if a state change takes more
 // than a second: a held picture must never block the player.
@@ -880,7 +879,8 @@ static std::wstring StatsLine(const std::wstring& text, const wchar_t* label)
 // A line of the statistics' pipeline, by the step's name and whatever number it was
 // given ("3 Scaling     : ..."), or a step's sub-line ("    motion    : ..."): what
 // follows the colon, and the time at its end, in a column of its own, apart. The time
-// is the last word when it is a number with one decimal, which no step's text ends on.
+// is the last word when it is a number with one decimal, which no step's text ends on, in
+// brackets where it is not in the total.
 // A text too long for the room before the time goes on under it, on lines that start
 // where the text does; they are put back after it.
 static std::wstring StepLine(const std::wstring& text, const wchar_t* name, double* pMs = nullptr)
@@ -935,7 +935,10 @@ static std::wstring StepLine(const std::wstring& text, const wchar_t* name, doub
 		}
 		const size_t space = rest.find_last_of(L' ', last);
 		if (space != std::wstring::npos) {
-			const std::wstring word = rest.substr(space + 1, last - space);
+			std::wstring word = rest.substr(space + 1, last - space);
+			if (word.size() > 2 && word.front() == L'(' && word.back() == L')') {
+				word = word.substr(1, word.size() - 2);
+			}
 			const size_t dot = word.find(L'.');
 			wchar_t* stop = nullptr;
 			const double value = wcstod(word.c_str(), &stop);
@@ -1089,8 +1092,6 @@ struct Result {
 	int skippedAtEnd = -1;
 	int framesAtStart = 0;
 	int framesAtEnd = 0;
-	int lateAtStart = 0;
-	int lateAtEnd = 0;
 	std::wstring nrLine, srLine, dlssTimes, aheadLine;
 	std::wstring onScreenLine;   // what DXGI saw of a picture, and what the schedule had to do
 	std::wstring vprocLine, scalingLine, prescaleTimes;
@@ -1339,22 +1340,9 @@ static bool SaveBmp(const std::wstring& path, const std::vector<BYTE>& bgra, int
 static bool ParseSkipped(const std::wstring& text, int& frames, int& skipped)
 {
 	const std::wstring line = StatsLine(text, L"Frames        : ");
-	int dropped2 = 0, failed = 0;
-	return !line.empty() && swscanf_s(line.c_str(), L"%d received, skipped %d late + %d fields, failed %d",
-		&frames, &skipped, &dropped2, &failed) >= 2;
-}
-
-// The pictures the GPU was still finishing when Present was called, at the end of the
-// Render ahead line; 0 when there is none.
-static int ParseLate(const std::wstring& text)
-{
-	const std::wstring line = StatsLine(text, L"Render ahead  : ");
-	const size_t pos = line.rfind(L" after Present");
-	if (pos == std::wstring::npos) {
-		return 0;
-	}
-	const size_t start = line.find_last_of(L' ', pos - 1);
-	return _wtoi(line.c_str() + (start == std::wstring::npos ? 0 : start + 1));
+	int failed = 0;
+	return !line.empty() && swscanf_s(line.c_str(), L"%d received, %d skipped, %d failed",
+		&frames, &skipped, &failed) >= 2;
 }
 
 #include "file_graph.inl"
@@ -2727,7 +2715,6 @@ static Result RunConfig(HMODULE hFilter, HWND hwnd, const Config& config, SIZE s
 
 	std::wstring text = StatsText(pRenderer);
 	ParseSkipped(text, result.framesAtStart, result.skippedAtStart);
-	result.lateAtStart = ParseLate(text);
 
 	// --logo: the analysis started as the button starts it.
 	std::wstring lastLogo;
@@ -2962,7 +2949,6 @@ static Result RunConfig(HMODULE hFilter, HWND hwnd, const Config& config, SIZE s
 	}
 
 	ParseSkipped(text, result.framesAtEnd, result.skippedAtEnd);
-	result.lateAtEnd = ParseLate(text);
 	// The report keeps its own lines as they were: what the statistics now say step by
 	// step is put back into them.
 	result.nrLine = StepLine(text, L"DLSS 5 NR");
@@ -4538,7 +4524,7 @@ int wmain(int argc, wchar_t* argv[])
 		if (!dlaa.empty()) {
 			wprintf(L"   DLAA         : %s%s\n", dlaa.c_str(), dlaaMs >= 0 ? std::format(L", {:.1f} ms", dlaaMs).c_str() : L"");
 		}
-		const bool bRuns = dlaa.find(L"DLSS SR DLAA") != std::wstring::npos;
+		const bool bRuns = !dlaa.compare(0, 7, L"preset ");
 		if (config.bSR && !dlaa.empty()) {
 			printf("   FAIL: a DLAA step after the resizing with DLSS SR on, which it is to give way to\n");
 			failures++;
@@ -4650,11 +4636,11 @@ int wmain(int argc, wchar_t* argv[])
 				double rifeMs = -1;
 				const std::wstring rife = StepLine(r.statsAll, L"RIFE", &rifeMs);
 				wprintf(L"   RIFE         : %s%s\n", rife.empty() ? L"(no line)" : rife.c_str(), rifeMs >= 0 ? std::format(L", {:.1f} ms", rifeMs).c_str() : L"");
-				const size_t of = rife.find(L"; ");
+				const size_t of = rife.rfind(L", ");   // "DirectML, 476 of 2100 in time"
 				const unsigned long long taken = of != std::wstring::npos ? wcstoull(rife.c_str() + of + 2, nullptr, 10) : 0;
-				if (who.find(L"no folder RIFE") != std::wstring::npos) {
+				if (who.find(L"RIFE not detected") != std::wstring::npos) {
 					printf("   (RIFE's folder is not there: the pictures were EchoFG's)\n");
-				} else if (who.find(L"RIFE too slow here") != std::wstring::npos) {
+				} else if (who.find(L"RIFE too slow") != std::wstring::npos) {
 					printf("   (RIFE left for EchoFG, too slow for this GPU at this size: the renderer's own judgement)\n");
 				} else if (!wcstoull(pictures.c_str(), nullptr, 10) && r.aheadLine.empty()) {
 					// Nothing made at all, EchoFG's none either, and no render ahead: DXGI gave no
@@ -5019,8 +5005,8 @@ int wmain(int argc, wchar_t* argv[])
 			printf("   no Sync offset read\n");
 			failures++;
 		}
-		printf("   frames       : %d shown while measuring, %d skipped, %d after Present (%d while settling)\n",
-			r.framesAtEnd - r.framesAtStart, r.skippedAtEnd - r.skippedAtStart, r.lateAtEnd - r.lateAtStart, r.lateAtStart);
+		printf("   frames       : %d shown while measuring, %d skipped\n",
+			r.framesAtEnd - r.framesAtStart, r.skippedAtEnd - r.skippedAtStart);
 		printf("   state changes: pause %.2f s, run %.2f s, stop %.2f s\n", r.stopSeconds[0], r.stopSeconds[1], r.stopSeconds[2]);
 		for (double s : r.stopSeconds) {
 			if (s > 1.0) {

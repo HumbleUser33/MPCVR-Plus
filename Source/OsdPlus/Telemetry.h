@@ -336,7 +336,7 @@ class COsdTelemetry {
             DWORD average = bitrate ? bitrate->GetAverageBitRate() : 0;
             const DWORD current = bitrate ? bitrate->GetCurrentBitRate() : 0;
             if (!average) average = declaredRate;
-            std::wstring text = std::format(L"\nCodec         : {}\nVideo bitrate : avg {}, current {}\n-- Hardware --------------------------------------------------------------------\nCPU           : {} total, {} player\nGPU           : {} busiest engine, decode {}\nVRAM / DRAM   : {} / {} (player only)",
+            std::wstring text = std::format(L"\nCodec         : {}\nVideo bitrate : avg {}, current {}\n-- Hardware --------------------------------------------------------------------\nCPU           : {} total, {} player\nGPU           : {}, decode {}\nVRAM / DRAM   : {} / {} (player only)",
                 codec, Rate(average), Rate(current), Percent(cpu), Percent(process), Percent(usage), Percent(decode),
                 hasMemory ? std::format(L"{:.0f} MiB", memory.CurrentUsage / 1048576.0) : L"N/A",
                 ram >= 0 ? std::format(L"{:.0f} MiB", ram) : L"N/A");
@@ -344,7 +344,7 @@ class COsdTelemetry {
             if (!hasUtility) text += L"\nCPU metric    : busy time (Utility unavailable)";
             if (fileAverage > 0 || !sourceStatus.empty()) {
                 std::wstring sourceText;
-                if (fileAverage > 0) sourceText += std::format(L"\nFile avg      : {:.2f} Mb/s (all streams + container)", fileAverage / 1000000.0);
+                if (fileAverage > 0) sourceText += std::format(L"\nFile avg      : {:.2f} Mb/s (whole file)", fileAverage / 1000000.0);
                 if (!sourceStatus.empty()) sourceText += L"\nSource info   : " + sourceStatus;
                 const auto hardware = text.find(L"\n-- Hardware");
                 text.insert(hardware, sourceText);

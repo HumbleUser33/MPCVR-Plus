@@ -52,6 +52,7 @@
 #include "SubPic/DX11SubPic.h"
 
 #include <atomic>
+#include <bit>
 
 #define TEST_SHADER 0
 
@@ -791,21 +792,35 @@ private:
 	long long m_fgGpuFree = 0;                 // when the GPU is reckoned to be done with the last one made
 	long long m_fgRifeFree = 0;                // when RIFE is reckoned to be done with what it was asked for, 0 when it is
 	int m_fgRifeTraced = 0;                    // RIFE's state as the trace last said it
+	bool m_bFgVfgTraced = false;               // and that VFG cannot run
 	uint64_t m_fgRifeJudgedFrames = 0, m_fgRifeJudgedTaken = 0;   // RIFE's counts as FgJudge last judged them
 	unsigned m_fgRifeJudgedShort = 0;          // and the frames not made or left out, then
 	int m_fgHeldRife = -1;                     // RIFE's picture asked for the frame held back, not done in time
 	unsigned m_fgShortNoted = 0;               // pictures with no time noted in the trace, the first few
+	std::atomic<bool> m_bCountsStart = false;  // the schedule's counts start over with the next picture (PicturesStart)
 	std::atomic<int> m_cadenceAhead = 0;       // how much earlier samples are asked for so that one can be made, 100 ns
 	unsigned m_cadenceMadeFailed = 0;          // forced slips a made picture could not be had for
 	// The hiccups' interpolated frame where the frame generation makes none, VFG's model one step
 	// cheaper where it has no room (CFrameMaker::StepDown): decided on what it takes against a
-	// refresh before a hiccup needs it, and on two hiccups in a row it had no time for.
+	// refresh before a hiccup needs it, and on two hiccups of the last four it had no time for.
+	// OccFGv2 then gives way to EchoFG the same way, or before the first where it plainly cannot be
+	// there in time (CadenceJudgeOwn).
 	void CadenceJudgeVfg();
+	void CadenceJudgeOwn();
 	void CadenceShort(bool bVfg);
 	void CadenceVfgDown(const std::wstring& why);
 	bool OccDown(const std::wstring& why);
-	unsigned m_cadenceShort = 0;               // hiccups in a row VFG had no time for
-	unsigned m_cadenceOwnShort = 0;            // and OccFGv2
+	// The last four hiccups a generator was wanted for, a bit each: set, it had no time. In a row was
+	// not enough to ask: one that missed every other one was never left.
+	struct Shorts {
+		unsigned bits = 0;
+		void Made() { bits = bits << 1 & 0xF; }
+		bool Short() { bits = (bits << 1 | 1) & 0xF; return std::popcount(bits) >= 2; }   // too many
+	};
+	Shorts m_cadenceShort;                     // VFG's
+	Shorts m_cadenceOwnShort;                  // OccFGv2's
+	int m_cadenceNoRoom = 0;                   // pictures in a row OccFGv2 would have had no time after
+	int m_cadenceIdle = 0;                     // pictures drawn since one was last wanted for them
 	bool m_bCadenceRetimeEcho = false;         // a hiccup refused on OccFGv2's or EchoFG's time: timed again
 	// MPCVR_CADENCE_DUMP: the first made pictures kept with the two they were made between
 	Tex2D_t m_TexCadenceDump[3];
@@ -819,7 +834,9 @@ private:
 	bool CadencePresentMade(const CPresentSchedule::Plan& plan, CComPtr<ID3D11Texture2D>& pBackBuffer, bool bMeasure, bool bTrace, const CPacingTrace::Picture& traced);
 	void CadenceUpdateAhead();
 	void CadenceReset();
-	void CadenceRelease(bool bWait = true);   // bWait: for RIFE's session, if one is being made
+	// bWait: for RIFE's session, if one is being made. bAskVfgAgain: a VFG that could not run is tried
+	// again when it is next wanted.
+	void CadenceRelease(bool bWait = true, bool bAskVfgAgain = true);
 	// rtSubtitles: the subtitles of that time, a made picture's; INVALID_TIME, the picture's own.
 	void DrawOverlays(ID3D11Texture2D* pBackBuffer, HRESULT& hr, REFERENCE_TIME rtSubtitles = INVALID_TIME);
 
@@ -1021,6 +1038,7 @@ public:
 	// Settings
 	void Configure(const Settings_t& config) override;
 	void FilmStarts() override;
+	void PicturesStart() override { m_bCountsStart = true; }
 
 	void SetRotation(int value) override;
 	void SetStereo3dTransform(int value) override;

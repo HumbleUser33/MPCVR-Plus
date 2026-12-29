@@ -98,7 +98,7 @@ public:
 
 	State GetState() const { return m_State; }
 	std::wstring GetStatusLine() const;   // one line, for the property page
-	std::wstring GetStatsLine() const;    // the same, short enough for the statistics
+	std::wstring GetStatsLine() const;    // for the statistics: its sizes, mode and preset, or why it does not run, in a few words
 	std::wstring GetInfoBlock() const;    // several lines, for the statistics and the harness
 	const std::wstring& GetDllPath() const { return m_DllPath; }
 

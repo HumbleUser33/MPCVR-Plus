@@ -205,7 +205,8 @@ public:
 	}
 
 	State            GetState() const { return m_State; }
-	std::wstring     GetStatusLine() const;   // one line, for the property page
+	std::wstring     GetStatusLine() const;   // one line, for the property page and the trace
+	std::wstring     GetStatsLine() const;    // why it does not run, in the few words the statistics have room for
 	std::wstring     GetInfoBlock() const;    // multi-line, for the Information page
 	const std::wstring& GetDllPath() const { return m_DllPath; }
 

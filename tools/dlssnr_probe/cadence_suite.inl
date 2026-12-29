@@ -26,6 +26,11 @@
 #include <set>
 #include <wincodec.h>
 #include "DLSS/DlssTiming.h"
+#include "Times.h"
+#ifndef UNITS
+#define UNITS 10000000LL   // the base classes', which the filter's frame statistics count in
+#endif
+#include "FrameStats.h"
 #include "Cadence/SceneCut.h"
 #include "GpuDone.h"
 #include "FrameGen/echo/EchoFlow.h"
@@ -69,6 +74,7 @@ struct CadenceResult {
 	// Of the pictures of the run's second half, how many the schedule said were in a cadence
 	// the renderer copies pictures out and looks for cuts for (SlipsPlaced).
 	unsigned later = 0, watched = 0;
+	int firstWatched = -1;                      // and the first picture of all it said so of
 };
 
 // The filter's CPresentSchedule against a screen of periodMs, Present shown on the first
@@ -78,11 +84,14 @@ struct CadenceResult {
 // was seen to do. late: the refreshes whose time DXGI gives that many ms late, its count
 // right, as a window composed by the desktop had it. shiftAt, shiftMs: from that refresh on,
 // the screen's refreshes themselves that much later. missed: the refreshes the system lets go by
-// without the picture meant for them, which the next one replaces (a sync interval of 0).
+// without the picture meant for them, which the next one replaces (a sync interval of 0). bMeasured:
+// the pictures' times rounded to the millisecond, as a Matroska file has them, and how long one lasts
+// measured on them by the filter's own CFrameStats, from the first.
 CadenceResult RunSchedule(double frameMs, double periodMs, int mode, const std::set<int>& cuts, int pictures, double clockPpm = 0,
 	double madeMs = 0, const std::map<long long, int>& astray = {}, const std::map<long long, double>& late = {},
-	long long shiftAt = -1, double shiftMs = 0, const std::set<long long>& missed = {})
+	long long shiftAt = -1, double shiftMs = 0, const std::set<long long>& missed = {}, bool bMeasured = false)
 {
+	CFrameStats stats;
 	const bool bReplace = !missed.empty();
 	CPresentSchedule s;
 	s.SetCadenceSlips(mode);
@@ -137,16 +146,21 @@ CadenceResult RunSchedule(double frameMs, double periodMs, int mode, const std::
 	long long lastDrawnRefresh = -1;
 	seeUntil(now);
 	for (int k = 0; k < pictures; k++) {
-		const long long due = due0 + (long long)(k * frame * tpm);
+		const double stampMs = bMeasured ? std::round(k * frame) : k * frame;
+		const long long due = due0 + (long long)(stampMs * tpm);
 		now = std::max(now + (long long)(1 * tpm), due - (long long)(60 * tpm));
 		seeUntil(now);
-		CPresentSchedule::Plan plan = s.Choose(now, due, frameMs, 8.0);
+		stats.Add((REFERENCE_TIME)(stampMs * 10000.0));
+		CPresentSchedule::Plan plan = s.Choose(now, due, bMeasured ? stats.GetAverageFrameDuration() / 10000.0 : frameMs, 8.0);
 		if (!plan.bValid) {
 			continue;
 		}
 		if (k >= pictures / 2) {
 			res.later++;
 			res.watched += s.SlipsPlaced() ? 1 : 0;
+		}
+		if (res.firstWatched < 0 && s.SlipsPlaced()) {
+			res.firstWatched = k;
 		}
 		s.ApplyCut(plan, cuts.count(k) != 0);
 		if (plan.bDrop) {
@@ -974,6 +988,31 @@ static int RunCadence()
 		const CadenceResult r = RunSchedule(w.frameMs, w.periodMs, CS::CadenceSlipsOnCut, none, (int)(60000.0 / w.frameMs), w.ppm);
 		Out("  %-50s %u of %u pictures watched\n", w.name, r.watched, r.later);
 		Check(w.bWanted ? r.later > 0 && r.watched == r.later : r.watched == 0, w.name);
+	}
+
+	// The same as a film starts, its rate measured on times rounded to the millisecond: a 24 fps film
+	// on a 60Hz screen looks like a 23.976 one on a picture or two of its first ones, and must not be
+	// taken for it; one that owes hiccups is known within three seconds. On this machine's 59.997Hz too.
+	{
+		const double p59997 = 1000.0 / 59.997;
+		const Watch start[] = {
+			{ "23.976@60 measured", f23, p60, 0, true },
+			{ "23.976@59.997 measured", f23, p59997, 0, true },
+			{ "29.97@59.997 measured", f29, p59997, 0, true },
+			{ "59.94@59.997 measured", f59, p59997, 0, true },
+			{ "24@60 measured", p24, p60, 0, false },
+			{ "24@59.997 measured", p24, p59997, 0, false },
+			{ "25@60 measured", 40.0, p60, 0, false },
+			{ "25@59.997 measured", 40.0, p59997, 0, false },
+			{ "30@59.997 measured", 1000.0 / 30.0, p59997, 0, false },
+		};
+		for (const Watch& w : start) {
+			const int count = (int)(60000.0 / w.frameMs);
+			const CadenceResult r = RunSchedule(w.frameMs, w.periodMs, CS::CadenceSlipsOnCut, none, count, 0, 0, {}, {}, -1, 0, {}, true);
+			Out("  %-50s %s\n", w.name, r.firstWatched < 0 ? "never watched" : std::format("watched from picture {}", r.firstWatched).c_str());
+			Check(w.bWanted ? r.firstWatched >= CS::kSlipsSure - 1 && r.firstWatched * w.frameMs < 3000.0 && r.watched == r.later : r.firstWatched < 0,
+				std::format("{}: {}", w.name, w.bWanted ? "watched within three seconds, and to the end" : "never watched").c_str());
+		}
 	}
 
 	// The frame generation's schedule: five minutes of each film on each screen.

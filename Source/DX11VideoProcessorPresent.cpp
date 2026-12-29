@@ -233,11 +233,6 @@ void CDX11VideoProcessor::WaitForScheduledPresent(const CPresentSchedule::Plan& 
 		m_PictureDone.Sleep(m_PreciseSleep, std::min(remainingMs, 10.0));
 	}
 
-	// Not done at its present time. A frame of the frame generation is put in the back buffer
-	// just before it, with the refresh before the screen takes it: not counted.
-	if (!tickDone && !plan.bFrame) {
-		m_RenderAhead.CountLate();
-	}
 	m_tickPictureDone = tickDone;
 	if (bMeasure) {
 		const uint64_t tickEnd = tickDone ? tickDone : GetPreciseTick();
@@ -372,9 +367,6 @@ void CDX11VideoProcessor::HoldUntilPresentTime(const REFERENCE_TIME frameStartTi
 		m_PictureDone.Sleep(m_PreciseSleep, std::min(rtRemaining / 10000.0, 10.0));
 	}
 
-	if (!tickDone) {
-		m_RenderAhead.CountLate(); // not done at its present time
-	}
 	m_tickPictureDone = tickDone;
 	if (bMeasure) {
 		// Exact when the GPU was done in time. Otherwise the picture took at least
@@ -431,6 +423,10 @@ bool CDX11VideoProcessor::TraceBegin(CPacingTrace::Picture& traced, const int fi
 void CDX11VideoProcessor::PlanPicture(CPresentSchedule::Plan& plan, int& nFrames, long long& tickPictureDue, const int field,
 	const REFERENCE_TIME frameDueTime, const uint64_t tickStart)
 {
+	if (m_bCountsStart.exchange(false)) {
+		m_PresentSchedule.ClearCounts();
+		m_RenderStats.dropped2 = m_RenderStats.failed = 0;
+	}
 	ReadPresentSchedule();
 	CRefTime rtNow;
 	if (SUCCEEDED(m_pFilter->StreamTime(rtNow))) {

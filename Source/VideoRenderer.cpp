@@ -793,6 +793,7 @@ STDMETHODIMP CMpcVideoRenderer::Run(REFERENCE_TIME rtStart)
 	m_filterState = State_Running;
 	m_bClockStalled = false;
 	NoteWhoKeepsTime();
+	m_VideoProcessor->PicturesStart();
 
 	return CBaseVideoRenderer2::Run(rtStart);
 }

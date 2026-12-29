@@ -315,7 +315,7 @@ const wchar_t* CDX11VideoProcessor::PlanesWhyNot() const
 	return m_srcParams.CSType != CS_YUV ? L"not on RGB"
 		: !m_srcParams.pDX11Planes || m_srcParams.pDX11Planes->FmtPlane2 == DXGI_FORMAT_UNKNOWN ? L"not in packed formats"
 		: InterlacedForReal() ? L"not on interlaced pictures"
-		: m_bCleanFailed ? L"the processor's planes take no render target here"
+		: m_bCleanFailed ? L"not possible with this format"
 		: L"not applied";
 }
 
@@ -336,7 +336,7 @@ void CDX11VideoProcessor::UpdateCleanStatus()
 		static const wchar_t* const names[DEBLOCK_COUNT] = { L"", L"PP7", L"SPP", L"Grid Deblock", L"Neural Deblock" };
 		const bool bNotNet = m_iDeblock == DEBLOCK_Net && m_bCleanFilters && !m_bCleanByNet;
 		what = std::format(L"{} {}{}", names[bNotNet ? DEBLOCK_Grid : m_iDeblock], m_iDeblockLevel,
-			bNotNet ? L" (Neural Deblock takes 4:2:0 only)" : L"");
+			bNotNet ? L" (Neural Deblock: 4:2:0 only)" : L"");
 	}
 	if (m_bDeband) {
 		what += std::format(L"{}deband {}", what.empty() ? L"" : L", ", m_iDebandLevel);
@@ -347,7 +347,7 @@ void CDX11VideoProcessor::UpdateCleanStatus()
 	}
 
 	if (m_bCleanFilters) {
-		m_strCleanStatus = what + (m_bCleanVP ? L", back into the processor's planes" : L", on the planes");
+		m_strCleanStatus = what;
 		return;
 	}
 	m_strCleanStatus = what + L": " + (CleaningAllowed() ? PlanesWhyNot() : L"left to RTX Video Super Resolution");
@@ -366,9 +366,9 @@ std::wstring CDX11VideoProcessor::GridText()
 		return L"not measured yet";
 	}
 	if (m_GridReading.limit <= 0) {
-		return m_bCleanByNet ? L"none" : L"none, picture left as it is";
+		return m_bCleanByNet ? L"none" : L"none, nothing to do";
 	}
-	return std::format(L"steps x{:.2f}, moved by {:.1f} levels", m_GridReading.ratio, m_GridReading.limit);
+	return std::format(L"found, x{:.2f}, up to {:.1f} levels", m_GridReading.ratio, m_GridReading.limit);
 }
 
 // One plane of the source as the cleaning reads it, and its size.

@@ -60,19 +60,20 @@ public:
 		return m_values;
 	}
 
-	// For the statistics: the two switches, then RTX HDR's sliders while it is on.
-	static std::wstring DescribeSwitches(const Values& v)
+	// For the statistics: the switches of what the driver is asked for, then RTX HDR's sliders while
+	// it is on.
+	static std::wstring DescribeSwitches(const Values& v, const bool bSuperRes, const bool bHdr)
 	{
 		if (!v.Known()) {
-			return L"its settings could not be read";
+			return L"settings not readable";
 		}
 		std::wstring text;
-		if (v.superRes == 0) {
+		if (bSuperRes && v.superRes == 0) {
 			text = L"Super Resolution off";
-		} else if (v.superRes > 0) {
+		} else if (bSuperRes && v.superRes > 0) {
 			text = std::format(L"Super Resolution {}", v.superRes);
 		}
-		if (v.trueHdr >= 0) {
+		if (bHdr && v.trueHdr >= 0) {
 			if (!text.empty()) {
 				text += L", ";
 			}

@@ -5807,13 +5807,6 @@ void CDX11VideoProcessor::UpdateStatsPresent()
 	DXGI_SWAP_CHAIN_DESC1 swapchain_desc;
 	if (m_pDXGISwapChain1 && S_OK == m_pDXGISwapChain1->GetDesc1(&swapchain_desc)) {
 		m_strStatsPresent.assign(L"\nSwap chain    : ");
-		if (m_nSwapChainResizeFailed) {
-			m_strStatsPresent.append(std::format(L"rebuilt after {} refused resize(s), ", m_nSwapChainResizeFailed));
-		}
-		if (m_nSwapChainRenewed) {
-			m_strStatsPresent.append(std::format(L"renewed {} time(s) for skipped flips{}, ", m_nSwapChainRenewed,
-				m_bSwapChainRenewGivenUp ? L" (no longer)" : L""));
-		}
 		switch (swapchain_desc.SwapEffect) {
 		case DXGI_SWAP_EFFECT_DISCARD:
 			m_strStatsPresent.append(L"Discard");
@@ -5833,22 +5826,24 @@ void CDX11VideoProcessor::UpdateStatsPresent()
 		// How many pictures it can hold decides whether a heavy chain waits a refresh
 		// before it can draw the next (InitSwapChain, MPCVR_SWAPCHAIN_BUFFERS).
 		m_strStatsPresent += std::format(L", {} buffers", swapchain_desc.BufferCount);
+		// What it had to be made again for, on lines of their own under it: the resizes DXGI refused, and
+		// the flips Windows held back at 23.976Hz (RenewSwapChainIfStuck).
+		if (m_nSwapChainResizeFailed) {
+			m_strStatsPresent += std::format(L"\n{:16}rebuilt, {} resize{} refused", L"", m_nSwapChainResizeFailed, m_nSwapChainResizeFailed > 1 ? L"s" : L"");
+		}
+		if (m_nSwapChainRenewed) {
+			m_strStatsPresent += std::format(L"\n{:16}repaired {} time{} (23Hz stutter){}", L"", m_nSwapChainRenewed, m_nSwapChainRenewed > 1 ? L"s" : L"",
+				m_bSwapChainRenewGivenUp ? L", no longer tried" : L"");
+		}
 
 		// With render ahead the two settings below are not what times a Present: with a
 		// flip model each picture is given a refresh, without one it is held to its time.
 		if (m_bDlssRenderAhead) {
 			if (swapchain_desc.SwapEffect != DXGI_SWAP_EFFECT_DISCARD
 					&& swapchain_desc.SwapEffect != DXGI_SWAP_EFFECT_SEQUENTIAL) {
+				// What becomes of the hiccups is the Hiccups line's: said here as well, "hiccups
+				// hidden/interpolated" stood over a line that counted them.
 				m_strStatsPresent.append(L"\nFrame sync    : a refresh chosen for each picture");
-				// Where the cadence slips (iCadenceSlips), within the 80 columns of the rules: the
-				// pipeline's EchoFG line says why there are no interpolated frames, when there are none.
-				if (FgAsked() > 0) {
-					m_strStatsPresent.append(L", hiccups interpolated");
-				} else if (m_iCadenceSlips == CADENCE_SLIPS_OnCut || (m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade && m_FrameMaker.Failed())) {
-					m_strStatsPresent.append(L", hiccups hidden");
-				} else if (m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade) {
-					m_strStatsPresent.append(L", hiccups hidden/interpolated");
-				}
 			} else {
 				m_strStatsPresent.append(L"\nFrame sync    : held to its time");
 			}
@@ -5875,7 +5870,7 @@ void CDX11VideoProcessor::UpdateStatsStatic()
 	}
 
 	if (m_srcParams.cformat) {
-		m_strStatsHeader = std::format(L"MPC VR {}, Direct3D 11, Windows {}", _CRT_WIDE(VERSION_STR), GetWindowsVersion());
+		m_strStatsHeader = std::format(L"MPCVR-Plus {} ({}), Direct3D 11, Windows {}", _CRT_WIDE(PLUS_VERSION_STR), _CRT_WIDE(VERSION_STR), GetWindowsVersion());
 
 		UpdateStatsInputFmt();
 
@@ -5890,7 +5885,7 @@ void CDX11VideoProcessor::UpdateStatsStatic()
 				if (m_bHdrPassthrough || m_bVPUseRTXVideoHDR) {
 					m_strStatsHDR.append(L"Passthrough");
 				} else if (m_bHdrLocalToneMapping) {
-					m_strStatsHDR.append(L"Local tone mapping:");
+					m_strStatsHDR.append(L"Tone map:");
 					switch (HdrLocalToneMappingType()) {
 						case 1:
 							m_strStatsHDR.append(L" ACES");
@@ -5919,13 +5914,13 @@ void CDX11VideoProcessor::UpdateStatsStatic()
 					if (m_bHdrLocalMeasureActive) {
 						m_strStatsHDR.append(L", measured");
 					}
-					m_strStatsHDR.append(std::format(L"\n Display Max Nits: {} nits", m_iHdrDisplayMaxNits));
+					m_strStatsHDR.append(std::format(L", display peak {} nits", m_iHdrDisplayMaxNits));
 				}
 				if (m_bVPUseRTXVideoHDR) {
 					m_strStatsHDR.append(L", RTX Video HDR*");
 				}
 				if (m_bHdrLocalToneMapping && m_DoviExtensionMetadata.L1.present) {
-					m_strStatsHDR += std::format(L", {} nits", m_DoviExtensionMetadata.L1.max_pq);
+					m_strStatsHDR += std::format(L", film {} nits", m_DoviExtensionMetadata.L1.max_pq);
 #ifndef NDEBUG
 					if (m_DoviExtensionMetadata.L1.present || m_DoviExtensionMetadata.L2.present) {
 						m_strStatsHDR.append(L"\n Dolby Vision metadata:");
@@ -5950,11 +5945,10 @@ void CDX11VideoProcessor::UpdateStatsStatic()
 #endif
 				} else if (m_lastHdr10.bValid) {
 					if (m_bHdrLocalToneMapping) {
-						m_strStatsHDR += std::format(L"\n HDR10 metadata  : Max Luminance: {}", m_lastHdr10.hdr10.MaxMasteringLuminance);
+						m_strStatsHDR += std::format(L", film {}", m_lastHdr10.hdr10.MaxMasteringLuminance);
 						if (m_lastHdr10.hdr10.MaxContentLightLevel) {
-							m_strStatsHDR += std::format(L", MaxCLL: {}", m_lastHdr10.hdr10.MaxContentLightLevel);
+							m_strStatsHDR += std::format(L" (MaxCLL {})", m_lastHdr10.hdr10.MaxContentLightLevel);
 						}
-						m_strStatsHDR += L" nits";
 					} else {
 						m_strStatsHDR += std::format(L", {} nits", m_lastHdr10.hdr10.MaxMasteringLuminance);
 					}

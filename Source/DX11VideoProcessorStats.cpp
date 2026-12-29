@@ -51,7 +51,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 	str.reserve(1600);
 	str.assign(m_strStatsHeader);
 	str.append(m_strStatsDispInfo);
-	str += std::format(L"\nGraph. Adapter: {}", m_strAdapterDescription);
+	str += std::format(L"\nGraphics card : {}", m_strAdapterDescription);
 
 	const auto Rule = [&](const std::wstring& title, const wchar_t* right) {
 		std::wstring line = L"-- " + title + L' ';
@@ -65,18 +65,20 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		str += line;
 	};
 
-	// The pipeline's lines. ms < 0: no time to show. A time is counted in the total
-	// unless it is the total.
+	// The pipeline's lines. ms < 0: no time to show. A time is counted in the total, or is the
+	// total, or is neither -- a frame made every few seconds, one made for a refresh -- and is then
+	// in brackets: every such line said "not in the total" until 3.8.
 	//
 	// The text gets the room left before the time column, broken between words, and
 	// what does not fit goes on the lines under it, under the text: a step that has a lot
-	// to say -- "(No Super Resolution when chroma by shaders)" -- once pushed its time out
+	// to say -- "(no Super Resolution: chroma by shaders)" -- once pushed its time out
 	// of the column and the box. Lines of its own the text brings ("\n ...", the HDR
 	// metadata) follow as they are.
 	int step = 0;
 	double total = 0;
 	bool bTimed = false;
-	const auto Line = [&](const std::wstring& label, const std::wstring& text, double ms, bool bCount) {
+	enum class Time { Counted, Total, Aside };
+	const auto Line = [&](const std::wstring& label, const std::wstring& text, double ms, const Time time) {
 		std::wstring line = label;
 		line.resize(std::max(line.size(), kLabel), L' ');
 		line += L": ";
@@ -109,8 +111,9 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		}
 		if (ms >= 0) {
 			line.append(kTimeEnd - kTime - line.size(), L' ');
-			line += std::format(L"{:6.1f}", ms);
-			if (bCount) {
+			line += time != Time::Aside ? std::format(L"{:6.1f}", ms)
+				: std::format(L"{:>6}", ms < 99.95 ? std::format(L"({:.1f})", ms) : std::format(L"({:.0f})", ms));
+			if (time == Time::Counted) {
 				total += ms;
 				bTimed = true;
 			}
@@ -123,10 +126,10 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		}
 	};
 	const auto Step = [&](const wchar_t* name, const std::wstring& text, double ms) {
-		Line(std::format(L"{} {}", ++step, name), text, ms, true);
+		Line(std::format(L"{} {}", ++step, name), text, ms, Time::Counted);
 	};
 	const auto SubStep = [&](const wchar_t* name, const std::wstring& text, double ms) {
-		Line(std::format(L"    {}", name), text, ms, true);
+		Line(std::format(L"    {}", name), text, ms, Time::Counted);
 	};
 	const auto Ms = [&](CGpuStageTimes::Stage stage) { return m_DlssStageTimes.MeanMs(stage); };
 	// Two stages shown as one figure; negative when neither ran lately.
@@ -184,14 +187,14 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 	if (m_D3D11VP.IsReady()) {
 		std::wstring text = std::format(L"D3D11 VP to {}", DXGIFormatToString(m_D3D11OutputFmt));
 		if (bSubsampled && !m_bChromaReplacedVP) {
-			// Re-sited: converted by the processor, from planes moved against where its driver
+			// Aligned: converted by the processor, from planes moved against where its driver
 			// puts them (VPChromaPlace.h).
 			// Asked for and not done: interlaced pictures have come, and this driver
 			// deinterlaces NV12 alone (ChromaToShaders); or the pass written for this
 			// source and method did not compile; or a format it does not take.
-			text += !m_bVPReplaceChroma ? (m_VPChromaBack.On() ? L", chroma re-sited" : L", converts chroma")
+			text += !m_bVPReplaceChroma ? (m_VPChromaBack.On() ? L", chroma aligned" : L", converts chroma")
 				: InterlacedForReal() ? L", converts chroma (interlaced pictures)"
-				: m_bChromaPassFailed ? L", converts chroma (its 4:4:4 pass did not compile)"
+				: m_bChromaPassFailed ? L", converts chroma (4:4:4 pass failed)"
 				: L", converts chroma (not replaced in this format)";
 		}
 		if (bVPResizesHere && bResized) {
@@ -221,7 +224,8 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 	// The motion measured on the pair is timed apart from the picture made from it
 	// (CFrameMaker::PairMotionMs), and its time is here. With the frame generation it is measured
 	// once a picture of the film, as the stage is, and counted in the total; for a cadence slip,
-	// once in a while, and not counted, as the interpolated frame is not.
+	// once in a while, and not counted, as the interpolated frame is not. Named only while the frame
+	// maker is wanted: a 24 fps film once kept a line for a frame it never needed.
 	{
 		std::wstring text;
 		double ms = -1;        // shown
@@ -231,7 +235,8 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 			ms = counted = Ms(CGpuStageTimes::Motion);
 		}
 		const bool bFG = FgEvery() > 0;
-		if ((bFG || CadenceSlips() == CADENCE_SLIPS_OnCutOrMade) && m_FrameMaker.Ready()) {
+		bool bAside = false;
+		if ((bFG || (CadenceSlips() == CADENCE_SLIPS_OnCutOrMade && CadenceActive())) && m_FrameMaker.Ready()) {
 			if (const std::wstring made = m_FrameMaker.MotionText(); !made.empty()) {
 				text += text.empty() ? L"" : L"; ";
 				text += made;
@@ -240,15 +245,15 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 						ms = counted = Sum(counted, pairMs);
 					} else if (ms < 0) {
 						ms = pairMs;
-						text += L", not in the total";
+						bAside = true;
 					} else {
-						text += std::format(L", {:.1f} ms not in the total", pairMs);
+						text += std::format(L" ({:.1f})", pairMs);
 					}
 				}
 			}
 		}
 		if (!text.empty()) {
-			Line(std::format(L"{} Motion", ++step), text, ms, false);
+			Line(std::format(L"{} Motion", ++step), text, ms, bAside ? Time::Aside : Time::Total);
 			if (counted >= 0) {
 				total += counted;
 				bTimed = true;
@@ -264,7 +269,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		}
 		if (!m_bDlssNRActive) {
 			if (!bAfterUpscale) {
-				Step(L"DLSS 5 NR", m_DlssNR.GetStatusLine(), -1);
+				Step(L"DLSS 5 NR", m_DlssNR.GetStatsLine(), -1);
 			}
 			return;
 		}
@@ -275,25 +280,23 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		const wchar_t* style = (m_DlssParams.iStyle >= 0 && m_DlssParams.iStyle < (int)std::size(styles))
 			? styles[m_DlssParams.iStyle] : L"?";
 		// Timed on the Direct3D 12 device it runs on, by timestamps on its own queue.
-		Step(L"DLSS 5 NR", std::format(L"{}/P{} i{:.2f} t{:.2f} s{:.2f} k{:.2f}{}{}",
-			style, m_DlssParams.iPreset, m_DlssParams.fIntensity, m_DlssParams.fLocalTone,
-			m_DlssParams.fLocalStructure, m_DlssParams.fSkinStructure,
-			m_DlssParams.bUseAutoMask ? L" auto" : L"", bAfterUpscale ? L", after upscaling" : L""),
+		// The rest of its tuning is on its page: six numbers behind six letters told nobody anything.
+		Step(L"DLSS 5 NR", std::format(L"{}, preset {}, intensity {:.2f}{}",
+			style, m_DlssParams.iPreset, m_DlssParams.fIntensity, bAfterUpscale ? L", after upscaling" : L""),
 			m_DlssNRTimes.Mean());
 		const bool bNRAuto = m_iDlssNRWorkingScale == DLSSNR_SCALE_AUTO;
 		if (m_DlssCompose.IsCreated()) {
 			// The reduction and the composition at a working size below the picture's.
-			SubStep(L"working", std::format(L"{}{} % ({}x{}), reduced and carried back", bNRAuto ? L"Auto: " : L"", NRWorkingScale(),
-				m_DlssCompose.WorkWidth(), m_DlssCompose.WorkHeight()),
+			SubStep(L"working", std::format(L"{} % ({}x{}){}", NRWorkingScale(),
+				m_DlssCompose.WorkWidth(), m_DlssCompose.WorkHeight(), bNRAuto ? L", Auto" : L""),
 				Sum(Ms(CGpuStageTimes::NRReduce), Ms(CGpuStageTimes::NRCompose)));
 		} else if (bNRAuto) {
-			SubStep(L"working", m_bDlssRenderAhead ? L"Auto: 100 %" : L"Auto: 100 % (render ahead is off)", -1);
+			SubStep(L"working", m_bDlssRenderAhead ? L"100 %, Auto" : L"100 %, Auto (Render ahead is off)", -1);
 		}
 		if (m_iDlssNRStabilizer > 0) {
-			SubStep(L"stabilizer", std::format(L"{}, {}{}", m_iDlssNRStabilizer,
-				!m_DlssStabilizer.IsCreated() ? std::wstring(L"not started")
-					: m_MotionStage.HasFlow() ? std::wstring(L"on the shared motion") : m_MotionStage.GetStatusLine(),
-				m_pDlssNRVectorsGiven ? L", vectors to DLSS" : L""),
+			SubStep(L"stabilizer", !m_DlssStabilizer.IsCreated() ? std::format(L"{} (not started)", m_iDlssNRStabilizer)
+				: !m_MotionStage.HasFlow() ? std::format(L"{} (no motion: {})", m_iDlssNRStabilizer, m_MotionStage.GetStatusLine())
+				: std::to_wstring(m_iDlssNRStabilizer),
 				Ms(CGpuStageTimes::NRStabilize));
 		}
 	};
@@ -307,17 +310,18 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 			return;
 		}
 		if (m_bDlaaAfterActive && m_bDlaaAfterRan && m_DlssSR.IsFeatureReady()) {
-			// Its mode and preset, the last word of DLSS SR's own line, and the size it runs at.
+			// Its preset, the last letter of DLSS SR's own line, and the size it runs at.
 			const std::wstring sr = m_DlssSR.GetStatsLine();
-			const size_t space = sr.rfind(L' ');
+			const size_t slash = sr.rfind(L'/');
 			const Tex2D_t* pOut = m_DlssSR.GetOutput();
-			Step(L"DLAA", std::format(L"DLSS SR {} at {}x{}", space == std::wstring::npos ? sr : sr.substr(space + 1),
+			Step(L"DLAA", std::format(L"preset {}, {}x{}", slash == std::wstring::npos ? sr : sr.substr(slash + 1),
 				pOut->desc.Width, pOut->desc.Height), Ms(CGpuStageTimes::SR));
 			if (!m_strDlssSRMotion.empty()) {
 				SubStep(L"motion", m_strDlssSRMotion, -1);
 			}
 		} else {
-			Step(L"DLAA", DlssSRSupportedHere() ? m_DlssSR.GetStatsLine() : std::wstring(L"not available on this adapter"), -1);
+			Step(L"DLAA", !DlssSRSupportedHere() ? std::wstring(L"not supported by this GPU")
+				: m_DlssSR.IsInitialised() ? std::wstring(L"starting") : m_DlssSR.GetStatsLine(), -1);
 		}
 	};
 	const auto DlssSteps = [&](bool bAfterUpscale) {
@@ -361,12 +365,12 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 					// work nobody did.
 					const bool bChromaKept = bSecondTurn ? m_VPScaleKey.bKeepChroma : m_bChromaReplacedVP;
 					if (bChromaKept && m_iVPSuperRes != SUPERRES_Disable) {
-						text.append(L" (No Super Resolution when chroma by shaders)");
+						text.append(L" (no Super Resolution: chroma by shaders)");
 					} else if (bSecondTurn ? m_bVPScaleSuperRes : m_bVPUseSuperRes) {
 						text.append(L" SuperResolution*");
 					} else if (m_iVPSuperRes != SUPERRES_Disable && !VPSuperResAllowed(bSecondTurn ? 10 : m_srcParams.CDepth)) {
 						// Upstream's refusal, which nothing else on the screen explains.
-						text.append(L" (No Super Resolution under ACM, the chain wider than 8 bits)");
+						text.append(L" (no Super Resolution: Windows colour management)");
 					}
 				}
 				// On its first turn the processor resizes in the call that converts, and
@@ -452,7 +456,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 			Add(L"tone mapping");
 		}
 		if (m_bHdrCurveStep) {
-			Add(m_bHdrCurveRan ? L"HDR curve" : L"HDR curve (copied: not HDR now)");
+			Add(m_bHdrCurveRan ? L"HDR curve" : L"HDR curve (not on this SDR picture)");
 		} else if (m_bHdrTuneStep) {
 			Add(L"HDR curve tune, measuring");
 		}
@@ -462,56 +466,58 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 				m_iSharpenLevel));
 		}
 		if (m_pPostScaleShaders.size()) {
-			Add(std::format(L"shaders[{}]", m_pPostScaleShaders.size()));
+			Add(std::format(L"{} shader{}", m_pPostScaleShaders.size(), m_pPostScaleShaders.size() > 1 ? L"s" : L""));
 		}
 		if (GrainIsAStep()) {
 			Add(std::format(L"grain {}", m_iCleanGrain));
 		}
 		if (m_bDitherUsed) {
-			Add(m_bDitherWithResize ? L"dither, put on by the scaling" : L"dither");
+			Add(L"dither");
 		}
 		if (!text.empty()) {
 			Step(L"Finish", text, Ms(CGpuStageTimes::Finish));
 		}
 	}
 
+	// Why the pictures made are not those of the generator first asked for, in brackets: each reason a
+	// few words the frame maker gives (VfgWhyNot, RifeWhyNot), VFG's and then OccFGv2's or RIFE's.
+	const auto WhyNot = [&]() {
+		std::wstring why = m_FrameMaker.VfgWhyNot();
+		const auto Add = [&why](const std::wstring& more) {
+			why += (why.empty() || more.empty() ? L"" : L", ") + more;
+		};
+		Add(m_FrameMaker.RifeWhyNot());
+		if (!m_FrameMaker.MakesVfg() && m_FrameMaker.SteppedOffOcc()) {
+			Add(L"OccFGv2 too slow");
+		}
+		return why.empty() ? why : L" (" + why + L")";
+	};
+
 	// The cadence slips: every picture copied out and measured for a scene change while a
 	// slip may come, and the interpolated frame made for one no scene change came in time
 	// for. That one is made every few seconds and not for every picture: its time is
-	// EchoFG's own, timed on the GPU and brought to the GPU's pace of the moment (the median
+	// its own, timed on the GPU and brought to the GPU's pace of the moment (the median
 	// of the last five), and is not in the total. The motion it stands on, where it was
 	// measured on the pair, is on the Motion step; what decides whether one is made is the
-	// two together (CFrameMaker::MadeMs).
+	// two together (CFrameMaker::MadeMs). Its size is the picture's, which the Scaling step has.
 	const int cadenceSlips = CadenceSlips();
 	if (cadenceSlips != CADENCE_SLIPS_Off && (m_PresentSchedule.SlipsPlaced() || Ms(CGpuStageTimes::Cadence) >= 0)) {
-		Step(L"Cadence", L"picture copied, scene change detector", Ms(CGpuStageTimes::Cadence));
+		Step(L"Cadence", L"scene change detector", Ms(CGpuStageTimes::Cadence));
 		if (cadenceSlips == CADENCE_SLIPS_OnCutOrMade) {
-			std::wstring text;
-			double ms = -1;
+			// VFG with its model, and the one asked for where that is too slow here; OccFGv2 until the
+			// model is loaded, and for good where it cannot be or the low one is too slow too; EchoFG
+			// where OccFGv2 is as well.
+			const bool bVfg = m_FrameMaker.MakesVfg();
+			std::wstring text = L"one frame per hiccup";
 			if (m_FrameMaker.Failed()) {
-				text = L"no interpolated frames here (feature level 11_1)";
-			} else if (!m_FrameMaker.TimedCount()) {
-				text = L"interpolated frame, not timed yet";
+				text = L"no frame per hiccup (needs Direct3D 11.1)";
+			} else if (bVfg) {
+				text += L", " + m_FrameMaker.VfgStatus();
 			} else {
-				text = std::format(L"interpolated frame {}x{}, not in the total", m_FrameMaker.Width(), m_FrameMaker.Height());
-				ms = m_FrameMaker.SynthMs();
+				text += WhyNot();
 			}
-			// Asked for VFG: its model, and the one asked for where that is too slow here (OccFGv2
-			// makes a hiccup VFG has no time for); OccFGv2 until the model is loaded, and for good
-			// where it cannot be or the low model is too slow too; EchoFG where OccFGv2 is as well.
-			const bool bVfg = m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg && m_FrameMaker.VfgReady();
-			if (bVfg) {
-				text = m_FrameMaker.VfgStatus() + L", " + text;
-			} else if (m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg) {
-				const std::wstring why = m_FrameMaker.VfgStatus();
-				text += std::format(L"; VFG {}", why.empty() ? std::wstring(L"not started") : why);
-			} else if (m_FrameMaker.SteppedOffVfg()) {
-				text += L"; VFG's low model is too slow here";
-			}
-			if (!bVfg && m_FrameMaker.SteppedOffOcc()) {
-				text += L"; OccFGv2 has no time here";
-			}
-			Line(bVfg ? std::wstring(L"    VFG") : std::format(L"    {}", m_FrameMaker.OwnName()), text, ms, false);
+			Line(bVfg ? std::wstring(L"    VFG") : std::format(L"    {}", m_FrameMaker.OwnName()), text,
+				m_FrameMaker.TimedCount() ? m_FrameMaker.SynthMs() : -1.0, Time::Aside);
 		}
 	}
 
@@ -519,61 +525,46 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 	// several refreshes, not in the total), the rate held, and what could not be made. EchoFG's
 	// is the picture alone: the motion measured on the pair for it is on the Motion step.
 	if (const int every = FgEvery(); every > 0) {
-		std::wstring who;
 		const bool bRife = m_FrameMaker.WantsRife();
-		if (m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg && m_FrameMaker.VfgReady()) {
-			who = L"NVIDIA VFG, " + m_FrameMaker.VfgStatus();
-		} else if (bRife && m_FrameMaker.RifeReady()) {
-			who = m_FrameMaker.RifeIsMotion() ? std::format(L"{} + RIFE", m_FrameMaker.OwnName()) : std::wstring(L"RIFE, else EchoFG");
-		} else {
-			who = m_FrameMaker.OwnName();
-			if (m_FrameMaker.SteppedOffOcc()) {
-				who += L" (OccFGv2 has no time here)";
-			} else if (bRife) {
-				const std::wstring why = m_FrameMaker.RifeStatus();
-				who += std::format(L" (RIFE {})", why.empty() ? std::wstring(L"not started") : why);
-			} else if (m_FrameMaker.Wanted() == CFrameMaker::Generator::Vfg) {
-				const std::wstring why = m_FrameMaker.VfgStatus();
-				who += std::format(L" (VFG {})", why.empty() ? std::wstring(L"not started") : why);
-			} else if (m_FrameMaker.SteppedOffVfg()) {
-				who += L" (VFG's low model is too slow here)";
-			}
-		}
+		const std::wstring who = m_FrameMaker.MakesVfg() ? L"NVIDIA VFG, " + m_FrameMaker.VfgStatus()
+			: (bRife && m_FrameMaker.RifeReady() ? (m_FrameMaker.RifeIsMotion() ? std::format(L"{} + RIFE", m_FrameMaker.OwnName()) : std::wstring(L"RIFE, else EchoFG"))
+				: std::wstring(m_FrameMaker.OwnName())) + WhyNot();
 		const double hz = m_dRefreshPeriodMs > 0 ? 1000.0 / m_dRefreshPeriodMs : 0.0;
 		const ScreenRate::State screen = ScreenRate::Now();
 		const int times = FrameGenTimes(m_iFrameGenTarget);
 		const double filmFps = 10000000.0 * (m_bDoubleFrames ? 2 : 1) / std::max(m_pFilter->m_FrameStats.GetAverageFrameDuration(), (REFERENCE_TIME)1);
 		const std::wstring rate = times ? (FgMadeAPicture(1000.0 / filmFps) < times * 0.98 - 1.0
-				? std::format(L"{}x is more than {:.0f} Hz: every refresh", times, hz)
+				? std::format(L"every refresh ({}x is more than {:.0f} Hz)", times, hz)
 				: std::format(L"{}x: {:.3f} fps on {:.0f} Hz", times, times * filmFps, hz))
 			: screen.target <= 0 ? std::wstring(L"every refresh")
-			: screen.bNone ? std::format(L"no {} Hz mode, every refresh", screen.target)
-			: every == 1 ? std::format(L"target {}", screen.target)
-			: std::format(L"target {}, {:.0f} Hz: {} refreshes each", screen.target, hz, every);
-		Line(L"  Frame gen", std::format(L"{}, {}", who, rate), m_FrameMaker.TimedCount() ? m_FrameMaker.SynthMs() : -1.0, false);
-		Line(L"    pictures", std::format(L"{} made, {} cuts, {} no time, {} skipped",
-			m_PresentSchedule.FramesMade(), m_PresentSchedule.FramesAtCut(), m_PresentSchedule.FramesNotMade(), m_PresentSchedule.FramesLate()),
-			-1, false);
-		// RIFE's model and what one of its pictures takes on its own queue, and of the pictures to
-		// make since it started, those it made in time, those it was asked for and had not done when
-		// their refresh came, and those it could not have made in time, which were not asked of it.
+			: screen.bNone ? std::format(L"every refresh (no {} Hz mode)", screen.target)
+			: every == 1 ? std::format(L"{} fps", screen.target)
+			: std::format(L"{} fps on {:.0f} Hz", screen.target, hz);
+		Line(L"  Frame gen", std::format(L"{}, {}", who, rate), m_FrameMaker.TimedCount() ? m_FrameMaker.SynthMs() : -1.0, Time::Aside);
+		// Not made: a scene change there, or no time -- found out as it was to be made, or its refresh
+		// gone by before it could be asked for.
+		Line(L"    pictures", std::format(L"{} made, {} at cuts, {} too late",
+			m_PresentSchedule.FramesMade(), m_PresentSchedule.FramesAtCut(), m_PresentSchedule.FramesNotMade() + m_PresentSchedule.FramesLate()),
+			-1, Time::Aside);
+		// What RIFE runs on and what one of its pictures takes on its own queue, and of the pictures to
+		// make since it started, those it made in time: OccFGv2 without its motion makes the others, or
+		// EchoFG.
 		if (bRife && m_FrameMaker.RifeReady()) {
-			const uint64_t frames = m_FrameMaker.RifeFrames(), asked = m_FrameMaker.RifeAsked(), taken = m_FrameMaker.RifeTaken();
-			Line(L"    RIFE", std::format(L"{}; {} of {} in time, {} late, {} no time: {}", m_FrameMaker.RifeStatus(),
-				taken, frames, asked > taken ? asked - taken : 0, frames > asked ? frames - asked : 0,
-				m_FrameMaker.RifeIsMotion() ? L"without it" : L"EchoFG's"), m_FrameMaker.RifeMs(), false);
+			Line(L"    RIFE", std::format(L"{}, {} of {} in time", m_FrameMaker.RifeEngine(), m_FrameMaker.RifeTaken(), m_FrameMaker.RifeFrames()),
+				m_FrameMaker.RifeMs(), Time::Aside);
 		}
 		// The player's own display mode, which the target took the place of.
 		if (screen.askedHz > 0) {
-			Line(L"    screen", std::format(L"{:.0f} Hz, the player asked for {} Hz", hz, screen.askedHz), -1, false);
+			Line(L"    screen", std::format(L"{:.0f} Hz, the player asked for {} Hz", hz, screen.askedHz), -1, Time::Aside);
 		}
 	} else if (const int asked = FgAsked(); asked > 0 && FgNothingBetween(asked)) {
 		// Asked for, and no refresh between two pictures: the screen at the film's own rate. Said,
 		// since nothing else on the screen does.
-		const double hz = 1000.0 / m_dRefreshPeriodMs;
 		const double filmMs = m_pFilter->m_FrameStats.GetAverageFrameDuration() / 10000.0 / (m_bDoubleFrames ? 2 : 1);
-		Line(L"  Frame gen", std::format(L"nothing to make: {:.3f} fps on {:.3f} Hz{}", 1000.0 / filmMs, hz,
-			asked == 1 ? std::wstring(L", every refresh has its picture") : std::format(L", {} refreshes each", asked)), -1.0, false);
+		Line(L"  Frame gen", std::format(L"nothing to make: {:.3f} fps on {:.3f} Hz", 1000.0 / filmMs, 1000.0 / m_dRefreshPeriodMs), -1.0, Time::Aside);
+	} else if (m_iFrameGen != FRAMEGEN_Off && (!m_bDlssRenderAhead || (m_iFrameGen == FRAMEGEN_Vfg && m_FrameMaker.VfgFailed()))) {
+		// Asked for, and none: NVIDIA VFG alone, which this PC does not run, or without render ahead.
+		Line(L"  Frame gen", std::format(L"off ({})", m_bDlssRenderAhead ? m_FrameMaker.VfgWhyNot() : std::wstring(L"Render ahead is off")), -1.0, Time::Aside);
 	}
 
 	// What the steps cost together, against the time a picture lasts: the first thing
@@ -590,11 +581,11 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 			// And what EchoFG analyses of a pair once for all its pictures (CFrameMaker::PreparePair).
 			const double madeMs = m_FrameMaker.SynthMs();
 			const double pairMs = m_FrameMaker.MakesVfg() ? 0.0 : std::max(m_FrameMaker.PairMs() - std::max(m_FrameMaker.PairMotionMs(), 0.0), 0.0);
-			Line(L"  Total", std::format(L"{:.1f} drawn{} + {:.1f} x {:.1f} made, for a frame of {:.1f} ms", total,
-				pairMs >= 0.05 ? std::format(L" + {:.1f} the pair", pairMs) : std::wstring(), made, madeMs, frameMs),
-				total + pairMs + made * madeMs, false);
+			Line(L"  Total", std::format(L"{:.1f} drawn{} + {:.1f} x {:.1f} made, of {:.1f} ms a picture", total,
+				pairMs >= 0.05 ? std::format(L" + {:.1f} pair", pairMs) : std::wstring(), made, madeMs, frameMs),
+				total + pairMs + made * madeMs, Time::Total);
 		} else {
-			Line(L"  Total", frameMs > 0 ? std::format(L"for a frame of {:.1f} ms", frameMs) : std::wstring(), total, false);
+			Line(L"  Total", frameMs > 0 ? std::format(L"of {:.1f} ms a picture", frameMs) : std::wstring(), total, Time::Total);
 		}
 	}
 
@@ -617,7 +608,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 				hdr.insert(at + wcslen(rtx), L", left out by the driver under 640x360");
 			}
 		}
-		Line(L"  HDR", hdr, -1, false);
+		Line(L"  HDR", hdr, -1, Time::Aside);
 	}
 	// The HDR curve as it is applied: the preset and the strength, the values they come to
 	// on this display, and the peak the HDR10 metadata now tells the display. Its time is in
@@ -637,7 +628,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		} else if (m_uHdrCurveSentCap) {
 			text += std::format(L"; metadata says {} nits", m_uHdrCurveSentCap);
 		}
-		Line(L"  HDR curve", text, -1, false);
+		Line(L"  HDR curve", text, -1, Time::Aside);
 	}
 	// Upstream's Measured method: the brightest of the last picture measured, and the peak
 	// the curve was given, smoothed over the window. Read back a picture or two late, never
@@ -647,19 +638,27 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		const float usedNits = m_bSdrMeasureActive
 			? std::clamp(m_fHdrSmoothedPeakNits, static_cast<float>(m_iSDRDisplayNits) + 1.0f, 10000.0f)
 			: std::min(m_fHdrSmoothedPeakNits, 10000.0f);
-		Line(L"  HDR measured", std::format(L"frame peak {:.0f}, used {:.0f} nits", m_fHdrMeasuredPeakNits, usedNits), -1, false);
+		Line(L"  HDR measured", std::format(L"frame peak {:.0f}, used {:.0f} nits", m_fHdrMeasuredPeakNits, usedNits), -1, Time::Aside);
 	}
 	// RTX Video is the driver's, applied as the NVIDIA app has it set, and Direct3D says
 	// nothing of either: what the app is set to, then what the driver really wrote --
 	// the brightest picture's peak, the peak over the window and the mean, beside the
 	// peak the display reports. A renderer that tone maps the driver's output to the
-	// display's peak changes the picture where the first goes past the last.
-	if (m_VendorId == PCIV_NVIDIA && (m_bVPRTXVideoHDR || m_iVPSuperRes != SUPERRES_Disable)) {
-		const auto& app = m_NvidiaApp.Get();
-		Line(L"  NVIDIA app", CNvidiaAppSettings::DescribeSwitches(app), -1, false);
-		if (m_bVPRTXVideoHDR) {
-			if (const std::wstring hdr = CNvidiaAppSettings::DescribeHdr(app); !hdr.empty()) {
-				Line(L"  RTX HDR set", hdr, -1, false);
+	// display's peak changes the picture where the first goes past the last. Only of what the
+	// driver is asked for on this picture: a prescaler resizing it and an SDR screen left both
+	// lines under a picture neither had touched.
+	{
+		const bool bSuperRes = m_iVPSuperRes != SUPERRES_Disable && m_D3D11VP.IsReady()
+			&& (m_bVPScaled ? m_bVPScaleSuperRes : bVPResizesHere && m_bVPUseSuperRes);
+		if (m_VendorId == PCIV_NVIDIA && (bSuperRes || m_bVPUseRTXVideoHDR)) {
+			const auto& app = m_NvidiaApp.Get();
+			if (const std::wstring set = CNvidiaAppSettings::DescribeSwitches(app, bSuperRes, m_bVPUseRTXVideoHDR); !set.empty()) {
+				Line(L"  NVIDIA app", set, -1, Time::Aside);
+			}
+			if (m_bVPUseRTXVideoHDR) {
+				if (const std::wstring hdr = CNvidiaAppSettings::DescribeHdr(app); !hdr.empty()) {
+					Line(L"  RTX HDR set", hdr, -1, Time::Aside);
+				}
 			}
 		}
 	}
@@ -671,7 +670,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		if (m_MaxDisplayLuminance >= 100) {
 			text += std::format(L"; display {} nits", m_MaxDisplayLuminance);
 		}
-		Line(L"  RTX HDR out", text, -1, false);
+		Line(L"  RTX HDR out", text, -1, Time::Aside);
 	}
 
 	// -- How the picture reaches the screen, in the order it happens.
@@ -681,24 +680,23 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 	// arriving on time the first thing worth knowing is whose clock it is.
 	if (m_pFilter->m_szClockName[0]) {
 		str += std::format(L"\nClock         : {}{}", m_pFilter->m_szClockName,
-			m_pFilter->m_bClockStalled ? L", stopped -- pictures paced by the stream" : L"");
+			m_pFilter->m_bClockStalled ? L" (stopped: the stream sets the pace)" : L"");
 	}
 
 	// The figures below change with every picture, so each keeps a width of its own:
 	// one that went from one digit to two moved everything after it on its line, and the
 	// line could not be read while the film played.
 
-	// How early a sample is asked for, how long a picture then takes from its sample to
-	// the GPU being done with it, and how many the GPU was still finishing when Present was
-	// called. Those still reach their refresh unless On screen counts them shown late: it
-	// read "not in time", which was taken for pictures late on the screen.
+	// How early a sample is asked for, and how long a picture then takes from its sample to
+	// the GPU being done with it. The pictures the GPU was still finishing when Present was
+	// called are no longer counted here: they reach their refresh all the same unless On screen
+	// counts them late, and the pacing trace has the moment for each.
 	if (m_bScheduled || m_bDlssNRActive || m_bDlssSRActive || m_bDlaaAfterActive || m_MpvLuma.IsLoaded()) {
 		if (!m_bDlssRenderAhead) {
 			str.append(L"\nRender ahead  : off");
 		} else if (m_RenderAhead.MeanLatencyMs() >= 0) {
-			str += std::format(L"\nRender ahead  : {:3.0f} ms early, ready in {:5.1f} (max {:5.1f}), {} after Present",
-				m_RenderAhead.GetAhead() / 10000.0, m_RenderAhead.MeanLatencyMs(), m_RenderAhead.MaxLatencyMs(),
-				m_RenderAhead.LateCount());
+			str += std::format(L"\nRender ahead  : {:3.0f} ms early, ready in {:5.1f} (max {:5.1f})",
+				m_RenderAhead.GetAhead() / 10000.0, m_RenderAhead.MeanLatencyMs(), m_RenderAhead.MaxLatencyMs());
 		}
 	}
 
@@ -730,7 +728,7 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		} else {
 			str += L"\nOn screen     :      ? ms";
 		}
-		str += std::format(L", scheduled: repeated {}, dropped {}, shown late {}",
+		str += std::format(L", repeated {}, dropped {}, late {}",
 			m_PresentSchedule.RepeatedCount(), m_PresentSchedule.DroppedCount(), m_PresentSchedule.LateCount());
 		// The cadence slips placed, on a line of their own: on the line above they took it
 		// out of the box. Each is a refresh more, and the line says how each ended: on a
@@ -739,7 +737,8 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		// late to be shown. "Elsewhere" read as a place on the screen, and "7 not (6
 		// interpolated)" as a picture lost, the one left to be worked out.
 		const int cadenceSlips = CadenceSlips();
-		// Nothing owed -- 24 fps at 60Hz, 25 at 50Hz, a film at the screen's own rate -- is no line.
+		// Nothing owed -- 24 fps at 60Hz, 25 at 50Hz, a film at the screen's own rate -- is said too,
+		// once the film's rate is known: with no line at all, one looked for what had hidden them.
 		if (FgEvery() > 0) {
 			// The frame generation's own (CPresentSchedule::ChooseFrames): each taken by the pictures
 			// made, none seen.
@@ -751,6 +750,9 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 				&& !m_PresentSchedule.SlipsOnCut() && !m_PresentSchedule.SlipsForced()) {
 			// Nothing owed often enough to be watched for (CPresentSchedule::kSlipsOften), nothing
 			// copied.
+			if (m_pFilter->m_FrameStats.GetFrames() > 2 * CPresentSchedule::kSlipsSure) {
+				str += L"\nHiccups       : none at this frame rate";
+			}
 		} else if (cadenceSlips != CADENCE_SLIPS_Off) {
 			// Short enough for three-digit counts, two hours of film, within the box.
 			const unsigned forced = m_PresentSchedule.SlipsForced();
@@ -805,13 +807,13 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		const double delayMs = m_rtVideoDelay / 10000.0;
 		const double offsetMs = (m_bScheduled && m_PresentSchedule.ShownKnown()) ? m_PresentSchedule.ShownOffsetMs()
 			: m_bOnScreenKnown ? m_rtOnScreenOffset / 10000.0 : m_RenderStats.syncoffset / 10000.0;
-		str += std::format(L"\nVideo delay   : {:+.0f} ms asked for, the picture {:+6.1f} ms from its own time", delayMs, delayMs + offsetMs);
+		str += std::format(L"\nVideo delay   : {:+.0f} ms, the picture {:+6.1f} ms from its own time", delayMs, delayMs + offsetMs);
 	}
 
-	// The samples that came in, and the two kinds left out undrawn: by the renderer for
-	// coming too late, and the second field of a deinterlaced one.
-	str += std::format(L"\nFrames        : {:5} received, skipped {} late + {} fields, failed {}",
-		m_pFilter->m_FrameStats.GetFrames(), m_pFilter->m_DrawStats.m_dropped, m_RenderStats.dropped2, m_RenderStats.failed);
+	// The samples that came in, and those left out undrawn: by the renderer for coming too late, and
+	// the second fields of a deinterlaced film's. Since the film last started, as every count above.
+	str += std::format(L"\nFrames        : {:5} received, {} skipped, {} failed",
+		m_pFilter->m_FrameStats.GetFrames(), m_pFilter->m_DrawStats.m_dropped + m_RenderStats.dropped2, m_RenderStats.failed);
 	// A picture whose turn was taken away after it had been given one. Without the
 	// way out in WaitForRenderTime this is where the picture stopped for good, so
 	// the count is worth showing: it says the freeze was really there and was really

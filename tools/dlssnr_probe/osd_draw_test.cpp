@@ -84,10 +84,10 @@ static HRESULT DrawTwoCallsALine(CD3D11Font& font, ID3D11RenderTargetView* targe
 // The statistics of a film played with the processor resizing and DLSS off, as the bench
 // read them from the filter (osd_first.txt), with OSD Plus's lines.
 static const wchar_t kStats[] =
-	L"MPC VR 0.11.1.2788, Direct3D 11, Windows 11 24H2\n"
+	L"MPCVR-Plus 3.8.1 (0.11.1.2788), Direct3D 11, Windows 11 24H2\n"
 	L"Display: Panasonic-TV 3840x2160 60.000 Hz Primary windowed\n"
 	L"  Color: RGB 12-bit HDR10: On\n"
-	L"Graph. Adapter: NVIDIA GeForce RTX 4060 (10DE:2882)\n"
+	L"Graphics card : NVIDIA GeForce RTX 4060 (10DE:2882)\n"
 	L"-- Source ----------------------------------------------------------------------\n"
 	L"Input format  : P010 1920x800\n"
 	L"  Range: 16-235, Matrix: BT.709*\n"
@@ -96,29 +96,29 @@ static const wchar_t kStats[] =
 	L"Frame rate    :  23.977p in,  24.009 drawn\n"
 	L"Codec         : AV01\n"
 	L"Video bitrate : avg 2.39 Mb/s, current 1.96 Mb/s\n"
-	L"File avg      : 3.02 Mb/s (all streams + container)\n"
+	L"File avg      : 3.02 Mb/s (whole file)\n"
 	L"-- Audio -----------------------------------------------------------------------\n"
 	L"Audio input   : Opus, 48000 Hz, 6 ch, 32-bit, 221 kb/s\n"
 	L"Audio decoded : Float PCM, 48000 Hz, 6 ch, 32-bit, 9216 kb/s\n"
 	L"Audio render  : Float PCM, 48000 Hz, 6 ch, 32-bit, 9216 kb/s\n"
 	L"-- Hardware --------------------------------------------------------------------\n"
 	L"CPU           : 3.8% total, 1.8% player\n"
-	L"GPU           : 22.6% busiest engine, decode 0.0%\n"
+	L"GPU           : 22.6%, decode 0.0%\n"
 	L"VRAM / DRAM   : 462 MiB / 1251 MiB (player only)\n"
 	L"-- Pipeline, in R16G16B16A16_FLOAT -------------------------------------- GPU ms\n"
 	L"1 Processor   : D3D11 VP to R10G10B10A2_UNORM, converts chroma, resizes      9.7\n"
 	L"2 Scaling     : 1920x800 -> 3840x1600 D3D11 SuperResolution*\n"
 	L"3 Finish      : Adaptive-Sharpen 4, dither                                   0.9\n"
-	L"  Total       : for a frame of 41.7 ms                                      10.5\n"
+	L"  Total       : of 41.7 ms a picture                                        10.5\n"
 	L"-- Timing ----------------------------------------------------------------------\n"
 	L"Clock         : Audio renderer\n"
-	L"Render ahead  :  40 ms early, ready in  12.9 (max  13.7), 2 after Present\n"
+	L"Render ahead  :  40 ms early, ready in  12.9 (max  13.7)\n"
 	L"CPU (ms)      : copy   0.3, draw   0.3, wait  26.3, Present   0.1\n"
 	L"Swap chain    : Flip discard, R10G10B10A2_UNORM, 3 buffers\n"
 	L"Frame sync    : a refresh chosen for each picture\n"
 	L"Sync offset   :   +5.2 ms\n"
-	L"On screen     :   -4.1 ms, scheduled: repeated 0, dropped 0, shown late 0\n"
-	L"Frames        :   452 received, skipped 0 late + 0 fields, failed 0";
+	L"On screen     :   -4.1 ms, repeated 0, dropped 0, late 0\n"
+	L"Frames        :   452 received, 0 skipped, 0 failed";
 
 // What the statistics do not hold today and could: characters outside ASCII in a value
 // and in a label, a colon past the 24th column, an empty line, a value past the 400

@@ -667,8 +667,20 @@ std::wstring CDlssSR::GetStatusLine() const
 
 std::wstring CDlssSR::GetStatsLine() const
 {
-	if (m_State != State::Ready || !m_hFeature) {
-		return GetStatusLine();
+	switch (m_State) {
+	case State::Off:                 return L"off";
+	case State::DllNotFound:         return std::wstring(kSnippetName) + L" not detected";
+	case State::CoreNotFound:        return L"not supported by this driver";
+	case State::NoContextState:      return L"needs Direct3D 11.1";
+	case State::NotAvailable:        return m_Detail.find(L"needs driver") != std::wstring::npos ? L"needs a newer driver" : L"not supported by this GPU";
+	case State::InitFailed:
+	case State::TexturesFailed:
+	case State::FeatureCreateFailed: return m_LastResult ? std::format(L"failed to start (0x{:08X})", (unsigned)m_LastResult) : std::wstring(L"failed to start");
+	case State::EvaluateFailed:      return L"stopped after an error";
+	case State::Ready:               break;
+	}
+	if (!m_hFeature) {
+		return L"nothing to enlarge";   // the session is there, and no picture has wanted it
 	}
 	const wchar_t* mode = L"?";
 	switch (m_mode) {
