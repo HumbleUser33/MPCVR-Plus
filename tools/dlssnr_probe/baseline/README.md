@@ -1,11 +1,10 @@
 # The reference numbers
 
-`run_all_report.txt` here is what the whole battery measured on 29 December 2026, on an
+`run_all_report.txt` here is what the whole battery measured on 30 December 2026, on an
 RTX 4060 (driver 621.40) with the Windows desktop in HDR, Windows' hardware-accelerated GPU
 scheduling on and NVIDIA's *Prefer maximum performance* set in the driver's global settings,
-all fifty-one steps green. The filter is the code of `5b3637e3`, as the report's commit line says, and
-so are the tools but for three steps, run again with those of `5c309c36` (below); both were built by
-MSVC 14.44. `run_all.cmd` masks
+all fifty-one steps green. The filter and the tools are the code of `521559bc`, as the
+report's commit line says, both built by MSVC 14.44, and every step is of the one run. `run_all.cmd` masks
 the working folder and the user's profile in it (`<repo>`, `%USERPROFILE%`). It is the thing a
 merge from upstream is compared against, at step 8 of
 [MERGING-UPSTREAM.md](../../../MERGING-UPSTREAM.md):
@@ -39,6 +38,21 @@ down. The tables move with:
 So the baseline is a local artefact of a known-good state, not a universal truth. When a
 merge lands and the numbers are explained, replace this file with the new report — that is
 step 10.
+
+## 30 December 2026: OccFGv3
+
+Against the report of 29 December (`5b3637e3`), 4656 rows compared, 21 moved, none gone and 1 new, no failure in either;
+fifty-one steps, on the same machine, driver and saved settings. The code since is `e785bf20` and `521559bc`: OccFGv3 in the list and in
+OccFGv2's place where VFG does not run, and what trained it.
+
+- **What is new** is in "the picture made for a cadence slip": OccFGv3 through the frame maker, its own picture and EchoFG's once stepped
+  down, at 1080p and 2160p, and against the picture truly there. The step down from VFG goes through it now. The page's
+  rules (*what the Settings page greys*) have its rows too.
+- The 21 rows that moved are none of them the code's: 13 of the logo step, its logos through x264 alone, by 0.8 dB at most, as from one run to the
+  next; 2 of "HDR settings changed while playing", pictures a second counted over a moment; 6 of times, VFG's, 6.5 ms a picture for 6.4, and the
+  pipeline's from upload to done.
+- **What this report does not hold** is the shots OccFGv3 was made for: they are not in the repository, and [FG_BENCH.md](../FG_BENCH.md) gives
+  the figures and the command.
 
 ## 29 December 2026: cards without VFG, slow cards, and the statistics in fewer words
 
