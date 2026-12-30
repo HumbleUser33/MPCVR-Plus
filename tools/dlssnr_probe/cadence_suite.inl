@@ -1626,7 +1626,7 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 					: maker.LastMotion() == CFrameMaker::Motion::EchoStorm ? "EchoStorm on the pair" : "no motion";
 				Out("  the frame maker on its own, %s: PSNR against the picture truly there %.2f dB\n", how, PsnrBgra(truth, own, W, H, true, margin));
 
-				// OccFGv2 asked for, stepped down where the GPU has no time for it (CFrameMaker::StepDownOcc):
+				// OccFGv2 asked for, stepped down where the GPU has no time for it (CFrameMaker::StepDownOwn):
 				// EchoFG's picture then, and its own again once asked for again. Each expected from a
 				// synthesis that has made as many pictures, which the grain's seed counts: two so far, by EchoFG.
 				std::vector<uint8_t> occ, light, back, occWant, lightWant, backWant;
@@ -1635,27 +1635,29 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 				};
 				const uint32_t echoCells = maker.SynthCells();
 				maker.SetGenerator(CFrameMaker::Generator::OccFGv2, maker.VfgMode());
-				bool bSteps = maker.MakesOcc() && make(occ) && maker.StepDownOcc() && maker.SteppedOffOcc() && !maker.StepDownOcc() && make(light);
+				using Own = CFrameMaker::Own;
+				bool bSteps = maker.Maker() == Own::OccFGv2 && make(occ) && maker.StepDownOwn() && maker.SteppedOffOwn() && !maker.StepDownOwn() && make(light);
 				maker.SetGenerator(CFrameMaker::Generator::OccFGv2, maker.VfgMode());
-				bSteps = bSteps && maker.MakesOcc() && make(back);
+				bSteps = bSteps && maker.Maker() == Own::OccFGv2 && make(back);
 				maker.SetGenerator(CFrameMaker::Generator::EchoFG, maker.VfgMode());
-				bSteps = bSteps && !maker.MakesOcc() && !maker.SteppedOffOcc();
-				// VFG asked for, OccFGv2 standing in: each too slow in its turn, one after the other;
-				// OccFGv2 left first, on the hiccups VFG had no time for, is not taken up again; and
+				bSteps = bSteps && maker.Maker() == Own::EchoFG && !maker.SteppedOffOwn();
+				// VFG asked for, OccFGv3 standing in: each too slow in its turn, one after the other;
+				// OccFGv3 left first, on the hiccups VFG had no time for, is not taken up again; and
 				// all of it again once asked for again.
 				using Gen = CFrameMaker::Generator;
 				const unsigned mode = maker.VfgMode();
 				bool bLadder = true;
 				for (const bool bOccFirst : { false, true }) {
-					maker.SetGenerator(Gen::Vfg, CVfgGenerator::Medium, true);
-					bLadder = bLadder && maker.Wanted() == Gen::Vfg && maker.VfgMode() == CVfgGenerator::Medium && maker.MakesOcc();
+					maker.SetGenerator(Gen::Vfg, CVfgGenerator::Medium, Own::OccFGv3);
+					bLadder = bLadder && maker.Wanted() == Gen::Vfg && maker.VfgMode() == CVfgGenerator::Medium && maker.Maker() == Own::OccFGv3;
 					bLadder = bLadder && maker.StepDown() && maker.Wanted() == Gen::Vfg && maker.VfgMode() == CVfgGenerator::Low;
-					bLadder = bLadder && (!bOccFirst || maker.StepDownOcc());
-					bLadder = bLadder && maker.StepDown() && maker.Wanted() == Gen::OccFGv2 && maker.SteppedOffVfg() && maker.MakesOcc() == !bOccFirst;
-					bLadder = bLadder && !maker.StepDown() && maker.StepDownOcc() == !bOccFirst && !maker.MakesOcc() && maker.SteppedOffOcc();
+					bLadder = bLadder && (!bOccFirst || maker.StepDownOwn());
+					bLadder = bLadder && maker.StepDown() && maker.Wanted() == Gen::OccFGv3 && maker.SteppedOffVfg()
+						&& maker.Maker() == (bOccFirst ? Own::EchoFG : Own::OccFGv3);
+					bLadder = bLadder && !maker.StepDown() && maker.StepDownOwn() == !bOccFirst && maker.Maker() == Own::EchoFG && maker.SteppedOffOwn();
 				}
 				maker.SetGenerator(Gen::EchoFG, mode);
-				Check(bLadder, "too slow, VFG gives way to its low model, to OccFGv2, then to EchoFG");
+				Check(bLadder, "too slow, VFG gives way to its low model, to OccFGv3, then to EchoFG");
 				CEchoSynth11 want[2];
 				want[0].SetAnalysisScale(echoCells);
 				want[1].SetJudged(true);
@@ -1672,6 +1674,28 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 				Check(bSteps && occ == occWant && light == lightWant && back == backWant && occ != light,
 					std::format("OccFGv2 stepped down makes EchoFG's picture, and its own again once asked for, at {}x{}", W, H).c_str());
 
+				// OccFGv3 asked for: the picture its own class makes of the same pair and the same vectors, another
+				// than OccFGv2's; EchoFG's once stepped down, and its own again once asked for again.
+				std::vector<uint8_t> third, thirdWant, thirdLight, thirdBack;
+				maker.SetGenerator(Gen::OccFGv3, mode);
+				bool bThird = maker.Maker() == Own::OccFGv3 && maker.WantsBackward() && make(third) && maker.StepDownOwn()
+					&& maker.Maker() == Own::EchoFG && maker.SteppedOffOwn() && make(thirdLight);
+				maker.SetGenerator(Gen::OccFGv3, mode);
+				bThird = bThird && maker.Maker() == Own::OccFGv3 && make(thirdBack);
+				maker.SetGenerator(Gen::EchoFG, mode);
+				{
+					COccSynth3 synth;
+					bThird = bThird && synth.Init(dev) && synth.Ensure(dev, ctx, W, H)
+						&& synth.Make(ctx, texA.pShaderResource, texC.pShaderResource, flow.MotionView(), nullptr, outUav, t, 0, 203.0f, 1.0f, 0, 0, 0)
+						&& ReadTexture(dev, ctx, texOut.pTexture, 4, thirdWant);
+				}
+				Check(bThird && third == thirdWant && third != occ && third != thirdLight && thirdBack.size() == third.size(),
+					std::format("OccFGv3 through the frame maker makes its own picture, and EchoFG's once stepped down, at {}x{}", W, H).c_str());
+				if (bThird) {
+					Out("  the picture truly there, PSNR: EchoFG %.2f dB, OccFGv2 %.2f, OccFGv3 %.2f\n", PsnrBgra(truth, light, W, H, true, margin),
+						PsnrBgra(truth, occ, W, H, true, margin), PsnrBgra(truth, third, W, H, true, margin));
+				}
+
 				// OccFGv2 + RIFE: RIFE's motion given to the picture it was asked for, and to that one alone;
 				// asked for as pictures instead, a session of another kind. Where RIFE's folder is there
 				// (MPCVR_RIFE_DIR, or RIFE beside the harness).
@@ -1685,7 +1709,7 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 					};
 					std::vector<uint8_t> without, with, after;
 					maker.SetGenerator(Gen::OccRife, mode);
-					bool bRife = maker.MakesOcc() && settle() && maker.RifeIsMotion() && make(without) && maker.RifePair(ctx) && maker.RifeAsk(t, 0);
+					bool bRife = maker.Maker() == Own::OccFGv2 && settle() && maker.RifeIsMotion() && make(without) && maker.RifePair(ctx) && maker.RifeAsk(t, 0);
 					ctx->Flush();
 					for (int i = 0; i < 2000 && bRife && !maker.RifeDone(0); i++) {
 						Sleep(1);
@@ -1716,7 +1740,7 @@ static int RunCadenceMade(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wch
 							PsnrBgra(truth, with, W, H, true, margin), PsnrBgra(truth, without, W, H, true, margin), moved, seeds, maker.RifeMs());
 					}
 					maker.SetGenerator(Gen::Rife, mode);
-					bRife = !maker.RifeIsMotion() && !maker.MakesOcc() && settle() && maker.RifePair(ctx) && maker.RifeAsk(t, 0);
+					bRife = !maker.RifeIsMotion() && maker.Maker() == Own::EchoFG && settle() && maker.RifePair(ctx) && maker.RifeAsk(t, 0);
 					ctx->Flush();
 					for (int i = 0; i < 2000 && bRife && !maker.RifeDone(0); i++) {
 						Sleep(1);

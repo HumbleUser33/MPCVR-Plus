@@ -16,7 +16,8 @@
 //            [--fgsave N [--fgsavefrom M] [--fgsavefields]] [--fgpairlog] [--fgfilm folder] [--fgfeatures file]
 //
 // --fgfilm takes the film from another folder than upscale_refs\\fg_truth: seg1, seg2.. of f001.png,
-// f002.png.. in it, as --tfgmotion does. --fgfeatures writes what EchoFG's judge is told at points of the
+// f002.png.. in it, as --tfgmotion does; or from one .rgb file of raw pictures at the bench's size, all of it
+// or the stretches --fgstretches first:count,.. names. --fgfeatures writes what EchoFG's judge is told at points of the
 // pictures made, for echo_judge\judge.cpp.
 // --fggrain gives the sources and the generators the film with a film grain on every picture (1
 // as --tfgmotion's film grain, 2 its heavy one), the truth staying the clean picture; --fgfiltercells
@@ -37,7 +38,7 @@
 // - echo: EchoFG, the filter's CEchoSynth11, on the source's vectors, the pair's passes kept
 //   from a picture of the pair to the next as the filter keeps them; echofresh, every pass
 //   every picture, as before; occ2: OccFGv2, the same with the filter's own passes round it
-//   (CEchoSynth11::SetJudged);
+//   (CEchoSynth11::SetJudged); occ3: OccFGv3 (COccSynth3), on the source's vectors both ways round;
 // - occ: OccFG (Source/FrameGen/occ/OccSynth11.cpp), on the source's vectors and its motion the
 //   other way round where the source has one; a row for each rule the lists make (--fgoccmodes,
 //   COccSynth11's flags, 7 unless given; and tau, kappa, ramp and cap); with kNext (64) or kPrev
@@ -69,6 +70,7 @@
 #include <d3d12.h>
 #include "DLSS/NgxRuntime.h"
 #include "FrameGen/occ/OccSynth11.h"
+#include "FrameGen/occ/OccSynth3.h"
 #include "FrameGen/rife/RifeGenerator.h"
 #pragma comment(lib, "d3d12.lib")
 
@@ -378,8 +380,31 @@ private:
 	CRifeGenerator m_rife;
 	int m_rW = 0, m_rH = 0;
 	uint64_t m_rPair = 0;
+	Tex2D_t m_given;
 	ID3D11ShaderResourceView* Learned(ID3D11Device* dev, ID3D11DeviceContext* ctx, const FgPair& p, float t, double& ms, std::string& error)
 	{
+		// FG_LEARNED, a folder: the motion of a network being tried, pair_001.bin and on, in the place of RIFE's (its
+		// width and height, then its texture as cs_rife_unpack.hlsl's MOTION makes it, half floats)
+		static const std::wstring given = [] { wchar_t s[MAX_PATH] = {}; GetEnvironmentVariableW(L"FG_LEARNED", s, MAX_PATH); return std::wstring(s); }();
+		if (!given.empty()) {
+			FILE* f = _wfopen(std::format(L"{}\\pair_{:03}.bin", given, p.pairId).c_str(), L"rb");
+			int size[2] = {};
+			if (!f || fread(size, 4, 2, f) != 2) {
+				error = "no motion given for the pair";
+				if (f) fclose(f);
+				return nullptr;
+			}
+			std::vector<uint8_t> v((size_t)size[0] * size[1] * 8);
+			const bool bRead = fread(v.data(), 1, v.size(), f) == v.size();
+			fclose(f);
+			if (!bRead || FAILED(m_given.CheckCreate(dev, DXGI_FORMAT_R16G16B16A16_FLOAT, size[0], size[1], Tex2D_DefaultShader))) {
+				error = "the motion given cannot be used";
+				return nullptr;
+			}
+			ctx->UpdateSubresource(m_given.pTexture, 0, nullptr, v.data(), size[0] * 8, 0);
+			ms = 0;
+			return m_given.pShaderResource;
+		}
 		CComPtr<ID3D11Resource> pBefore, pNow;
 		p.beforeView->GetResource(&pBefore);
 		p.nowView->GetResource(&pNow);
@@ -437,6 +462,173 @@ private:
 	int m_checked = 0, m_differing = 0, m_after = 0, m_afterDiffering = 0;
 	double m_firstMs = 0, m_laterMs = 0;   // GPU times, the first picture of a pair's and the others'
 	int m_firstTimed = 0, m_laterTimed = 0;
+};
+
+// --fgpasses: the GPU time of each pass of OccFGv3's, a timestamp before and after each; the first picture of
+// each pair made again for it.
+static bool g_fgPasses = false;
+struct FgPassTimes {
+	struct Span { int pass; CComPtr<ID3D11Query> from, to; };
+	std::vector<Span> spans;
+	size_t used = 0;
+	CComPtr<ID3D11Query> disjoint;
+	double ms[COccSynth3::PassCount] = {};
+	int pictures = 0;
+	void Mark(ID3D11DeviceContext* ctx, int pass, bool bEnd)
+	{
+		if (!bEnd) {
+			if (used == spans.size()) {
+				CComPtr<ID3D11Device> dev;
+				ctx->GetDevice(&dev);
+				Span span = { pass };
+				const D3D11_QUERY_DESC d = { D3D11_QUERY_TIMESTAMP, 0 };
+				dev->CreateQuery(&d, &span.from);
+				dev->CreateQuery(&d, &span.to);
+				spans.push_back(span);
+			}
+			spans[used].pass = pass;
+			ctx->End(spans[used].from);
+		} else {
+			ctx->End(spans[used++].to);
+		}
+	}
+	void Read(ID3D11DeviceContext* ctx)
+	{
+		D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj = {};
+		while (ctx->GetData(disjoint, &dj, sizeof(dj), 0) == S_FALSE) Sleep(0);
+		for (size_t i = 0; i < used; i++) {
+			UINT64 a = 0, b = 0;
+			while (ctx->GetData(spans[i].to, &b, sizeof(b), 0) == S_FALSE) Sleep(0);
+			while (ctx->GetData(spans[i].from, &a, sizeof(a), 0) == S_FALSE) Sleep(0);
+			if (!dj.Disjoint && dj.Frequency) ms[spans[i].pass] += (double)(b - a) * 1000.0 / (double)dj.Frequency;
+		}
+		pictures += dj.Disjoint ? 0 : 1;
+		used = 0;
+	}
+} static g_fgPassTimes;
+
+// OccFGv3, the filter's COccSynth3, on the source's raw vectors both ways round. As CFgEcho, the first picture of
+// a pair is timed with the pair's work, the others without, and a twin makes each from nothing.
+class CFgOcc3 : public IFgGenerator
+{
+public:
+	explicit CFgOcc3(float grain) : m_grain(grain) {}
+	const char* Name() const override { return "OccFGv3"; }
+	std::string Note() const override
+	{
+		if (!m_checked) {
+			return {};
+		}
+		std::string note = std::format("OccFGv3: as made from nothing, {} of {} pictures the same to the byte\n  OccFGv3: the GPU a picture, {:.2f} ms the first of a pair, {:.2f} ms each after it",
+			m_checked - m_differing, m_checked, m_firstMs / std::max(1, m_first), m_laterMs / std::max(1, m_later));
+		if (g_fgPassTimes.pictures) {
+			static const char* const kPass[COccSynth3::Layers] = { "half", "quarter", "small", "fields", "coarse", "coarse mean", "grain floor", "blocks", "try 32", "settle 32", "take 32",
+				"try 16", "settle 16", "take 16", "carry", "own", "way", "tries", "gather", "score", "weigh", "smooth", "draw" };
+			double all = 0;
+			note += "\n  passes, microseconds:";
+			for (int i = 0; i < COccSynth3::PassCount; i++) {
+				const double us = g_fgPassTimes.ms[i] * 1000.0 / g_fgPassTimes.pictures;
+				all += us;
+				note += i < COccSynth3::Layers ? std::format(" {} {:.0f},", kPass[i], us) : std::format(" layer {} {:.0f},", i - COccSynth3::Layers, us);
+			}
+			note += std::format(" together {:.0f}", all);
+		}
+		return note;
+	}
+	bool Make(ID3D11Device* dev, ID3D11DeviceContext* ctx, const FgPair& p, float t, int index, int, std::vector<uint8_t>& out, double& ms, std::string& error) override
+	{
+		if (m_W != p.W || m_H != p.H) {
+			m_uav.Release();
+			const DXGI_FORMAT format = p.bHdr ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
+			for (COccSynth3* s : { &m_synth, &m_twin }) {
+				if (!s->Init(dev) || !s->Ensure(dev, ctx, p.W, p.H)) {
+					error = "OccFGv3: " + std::string(CW2A(s->Status().c_str()));
+					return false;
+				}
+			}
+			if (FAILED(m_out.Create(dev, format, p.W, p.H, Tex2D_DefaultShaderRTargetUAV)) || FAILED(dev->CreateUnorderedAccessView(m_out.pTexture, nullptr, &m_uav))) {
+				error = "OccFGv3: no texture to draw into";
+				return false;
+			}
+			m_W = p.W;
+			m_H = p.H;
+		}
+		if (p.pairId != m_pairId) {
+			m_beforeId = !p.bReset && p.before == m_nowBytes ? m_nowId : ++m_named;
+			m_nowBytes = p.now;
+			m_pairId = p.pairId;
+			m_nowId = ++m_named;
+		}
+		const uint32_t encoding = p.bHdr ? 2 : 0;
+		auto make = [&](COccSynth3& s, uint64_t key, uint64_t before, uint64_t now) {
+			return s.Make(ctx, p.beforeView, p.nowView, p.vectors, p.backward, m_uav, t, encoding, 203.0f, m_grain, key, before, now);
+		};
+		bool ok = true;
+		int calls = 0;
+		ms = GpuMs(dev, ctx, 1, [&] {
+			if (index == 1) {
+				m_synth.Forget();
+			}
+			ok = make(m_synth, p.pairId, m_beforeId, m_nowId);
+			calls++;
+		});
+		if (ms >= 0) {
+			(index > 1 ? m_laterMs : m_firstMs) += ms;
+			(index > 1 ? m_later : m_first)++;
+		}
+		if (g_fgPasses && ok && index == 1) {
+			if (!g_fgPassTimes.disjoint) {
+				const D3D11_QUERY_DESC d = { D3D11_QUERY_TIMESTAMP_DISJOINT, 0 };
+				dev->CreateQuery(&d, &g_fgPassTimes.disjoint);
+			}
+			COccSynth3::s_passHook = [](ID3D11DeviceContext* x, int pass, bool bEnd) { g_fgPassTimes.Mark(x, pass, bEnd); };
+			ctx->Begin(g_fgPassTimes.disjoint);
+			m_synth.Forget();
+			ok = make(m_synth, p.pairId, m_beforeId, ++m_named);   // this picture worked as a new one, the one before kept
+			m_nowId = m_named;
+			calls++;
+			ctx->End(g_fgPassTimes.disjoint);
+			ctx->Flush();
+			COccSynth3::s_passHook = nullptr;
+			g_fgPassTimes.Read(ctx);
+		}
+		std::vector<uint8_t> rgba, fresh;
+		if (!ok || !ReadTexture(dev, ctx, m_out.pTexture, 4, rgba)) {
+			error = "OccFGv3 made nothing";
+			return false;
+		}
+		bool twin = true;
+		for (int c = 0; c < calls; c++) {   // the grain's seed counts the pictures
+			twin = make(m_twin, 0, 0, 0) && twin;
+		}
+		if (twin && ReadTexture(dev, ctx, m_out.pTexture, 4, fresh)) {
+			m_checked++;
+			m_differing += fresh != rgba ? 1 : 0;
+		}
+		if (p.bHdr) {
+			out.swap(rgba);
+			return true;
+		}
+		out.resize(rgba.size());
+		for (size_t i = 0; i < rgba.size(); i += 4) {
+			out[i] = rgba[i + 2];
+			out[i + 1] = rgba[i + 1];
+			out[i + 2] = rgba[i];
+			out[i + 3] = 255;
+		}
+		return true;
+	}
+
+private:
+	float m_grain;
+	COccSynth3 m_synth, m_twin;
+	Tex2D_t m_out;
+	CComPtr<ID3D11UnorderedAccessView> m_uav;
+	int m_W = 0, m_H = 0;
+	uint64_t m_named = 0, m_beforeId = 0, m_nowId = 0, m_pairId = 0;
+	const std::vector<uint8_t>* m_nowBytes = nullptr;
+	int m_checked = 0, m_differing = 0, m_first = 0, m_later = 0;
+	double m_firstMs = 0, m_laterMs = 0;
 };
 
 // OccFG on the source's vectors, and on its motion the other way round where it has one (the
@@ -2484,10 +2676,77 @@ struct FgSegment {
 	const std::vector<std::vector<uint8_t>>& Given() const { return given.empty() ? pics : given; }
 };
 
+// The film as one file of raw pictures, three bytes a pixel, at the size asked for: the stretches named by
+// --fgstretches, first:count each, or all of it. (ffmpeg writes one in seconds, where PNG files take minutes.)
+void MarkFgCuts(FgSegment& seg);
+bool LoadFgRaw(int W, int H, std::vector<FgSegment>& out, std::string& error)
+{
+	FILE* f = _wfopen(g_fgFilm.c_str(), L"rb");
+	if (!f) {
+		error = "the film cannot be read";
+		return false;
+	}
+	const size_t bytes = 3 * (size_t)W * H;
+	_fseeki64(f, 0, SEEK_END);
+	const int all = (int)(_ftelli64(f) / bytes);
+	std::vector<std::pair<int, int>> wanted;
+	for (const wchar_t* s = g_fgStretches.c_str(); *s;) {
+		wchar_t* end = nullptr;
+		const int first = (int)wcstol(s, &end, 10), count = *end == L':' ? (int)wcstol(end + 1, &end, 10) : 1;
+		wanted.push_back({ first, count });
+		s = *end == L',' ? end + 1 : L"";
+	}
+	if (wanted.empty()) {
+		wanted.push_back({ 0, all });
+	}
+	std::vector<uint8_t> rgb(bytes);
+	for (const auto& [first, count] : wanted) {
+		FgSegment seg;
+		for (int k = first; k < std::min(first + count, all); k++) {
+			_fseeki64(f, (long long)bytes * k, SEEK_SET);
+			if (fread(rgb.data(), 1, bytes, f) != bytes) {
+				break;
+			}
+			std::vector<uint8_t> bgra(4 * (size_t)W * H);
+			for (size_t i = 0; i < (size_t)W * H; i++) {
+				bgra[4 * i] = rgb[3 * i + 2];
+				bgra[4 * i + 1] = rgb[3 * i + 1];
+				bgra[4 * i + 2] = rgb[3 * i];
+				bgra[4 * i + 3] = 255;
+			}
+			seg.pics.push_back(std::move(bgra));
+		}
+		if (seg.pics.size() > 1) {
+			MarkFgCuts(seg);
+			out.push_back(std::move(seg));
+		}
+	}
+	fclose(f);
+	if (out.empty()) {
+		error = "no stretch of the film could be read";
+	}
+	return !out.empty();
+}
+
+void MarkFgCuts(FgSegment& seg)
+{
+	seg.cutAfter.assign(seg.pics.size(), false);
+	for (size_t k = 0; k + 1 < seg.pics.size(); k++) {
+		double d = 0;
+		for (size_t p = 0; p < seg.pics[k].size(); p += 16) {
+			d += std::abs((int)seg.pics[k][p + 1] - (int)seg.pics[k + 1][p + 1]);
+		}
+		seg.cutAfter[k] = d / (seg.pics[k].size() / 16) > 20.0;
+	}
+}
+
 // The film's stretches; with a grain, each picture given a film grain of its own as --tfgmotion's
 // film does (the same seeds), the clean one kept as the truth.
 bool LoadFgSegments(IWICImagingFactory* factory, int W, int H, std::vector<FgSegment>& out, std::string& error, const FgGrain& grain = {})
 {
+	if (g_fgFilm.ends_with(L".rgb")) {
+		return LoadFgRaw(W, H, out, error);
+	}
 	for (int i = 1; i <= 16; i++) {
 		const std::wstring dir = std::format(L"{}\\seg{}", g_fgFilm, i);
 		if (GetFileAttributesW((dir + L"\\f001.png").c_str()) == INVALID_FILE_ATTRIBUTES) {
@@ -2509,14 +2768,7 @@ bool LoadFgSegments(IWICImagingFactory* factory, int W, int H, std::vector<FgSeg
 				seg.given.push_back(ToBgra(rgba));
 			}
 		}
-		seg.cutAfter.assign(seg.pics.size(), false);
-		for (size_t k = 0; k + 1 < seg.pics.size(); k++) {
-			double d = 0;
-			for (size_t p = 0; p < seg.pics[k].size(); p += 16) {
-				d += std::abs((int)seg.pics[k][p + 1] - (int)seg.pics[k + 1][p + 1]);
-			}
-			seg.cutAfter[k] = d / (seg.pics[k].size() / 16) > 20.0;
-		}
+		MarkFgCuts(seg);
 		out.push_back(std::move(seg));
 	}
 	if (out.empty()) {
@@ -2816,6 +3068,9 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 	}
 	if (wants(L"occ2")) {
 		generators.push_back(std::make_unique<CFgEcho>(opt.bFilterCells, opt.cells, false, opt.echoGrain, true));
+	}
+	if (wants(L"occ3")) {
+		generators.push_back(std::make_unique<CFgOcc3>(opt.echoGrain));
 	}
 	if (!gens.empty() && wants(L"occrife")) {
 		generators.push_back(std::make_unique<CFgEcho>(opt.bFilterCells, opt.cells, false, opt.echoGrain, true, true));

@@ -1034,6 +1034,65 @@ that frame: 29 facts for 25, 514 weights for 450, learned on the same 24 stretch
 Along the picture's edges at 4K it is 0.2 dB behind OccFGv2 alone. Of its time, 10.8 ms are RIFE's, on a queue of its own
 as the picture is drawn, and 3.8 the synthesis, which is all there is to do when the refresh comes.
 
+### OccFGv3 (`--tfggen --fggens occ2,occ3`, 29 and 30 December 2026)
+
+**What was wrong.** On a flight over a city, façades came out torn: seams along the edges of patches a hundred to two hundred
+pixels wide, moving from one picture to the next. Optical Flow takes a façade of windows all alike one storey off there, in those
+patches, both ways round, and its cost says nothing of it; at the film's own rate as at half of it. EchoFG and OccFGv2 stand on
+those vectors: 28.91 and 30.26 dB on the shot (48 pairs, 1080p, one picture in two hidden), where VFG makes 38.34 and RIFE 37.60.
+OccFGv2's own repair, a neighbour's vector where it fits better, finds nothing: under the wrong storey the two pictures agree
+nearly as well, and within a patch every neighbour is as wrong.
+
+**The contest** (`Shaders/d3d11/cs_occ3_motion.hlsl`). Each block of 32 pixels of the picture made tries fourteen motions: the middle
+one of Optical Flow's vectors there, those of blocks 32, 64 and 128 pixels away, and none at all. Each is first moved to where the two
+pictures agree best near it, on 16 points strewn over the block and round it: on a façade seen from the side the motion found 128 pixels away
+is off by two pixels, and loses to the wrong storey for that. Then the blocks settle with their four neighbours on motions that go together (min-sum,
+twelve rounds), and blocks of 16 do it again among theirs (two rounds). It is held once a pair, half way between the two, and its motions
+carried to the moment of each picture made: as good as held again at a quarter and three quarters, and each picture after the first a third cheaper. Nothing but this, the two pictures averaged along the motions
+found, makes 37.93 dB on the façades. Twelve rounds and not six: 0.12 dB there, 0.38 in what covers and uncovers; two for the small
+blocks do as well as six.
+
+**The network** (`cs_occ3_net.hlsl`, `occ_flow/network.py`, 136 thousand weights). On an ordinary shot one motion a block is not
+enough: at the edge of a person there are two, and each point of the picture has to be given one of them, and the frame that shows it. For each cell of 8
+pixels 26 motions are weighed -- the contest's there and round it, Optical Flow's both ways round, there, where they say the cell came
+from and beside it, none at all -- by one small rule, the same for all of them, told how far apart the two pictures are under each, whether what is there in
+either picture moves that way itself, and what a network of convolutions sees round the cell. The two that count go on to one point in
+four, which weighs those of the four cells round it, their mean, and standing still. A motion that takes a point out of one of the pictures is
+neither held against it nor for it, and the points beside have their say in the verdict: 0.07 dB on the façades and 0.04 on the shot for that
+alone, without learning anything again.
+
+PSNR of the whole picture, and of what covers and uncovers; Optical Flow raw:
+
+| | EchoFG | OccFGv2 | OccFGv3 | VFG, medium | RIFE at full size |
+|---|---|---|---|---|---|
+| the façades, 1080p | 28.91 / 23.35 | 30.26 / 24.96 | **38.49 / 35.87** | 38.34 / 35.91 | 37.60 / 32.19 |
+| the tracking shot, 1080p | 36.55 / 30.86 | 37.78 / 32.70 | **37.89 / 32.86** | 37.70 / 32.83 | 37.81 / 33.88 |
+| the bench's film, 1080p | 38.37 / 31.96 | 38.64 / 32.33 | **38.63 / 32.31** | 38.85 / 32.64 | 38.84 / 32.81 |
+| the façades, 4K, two stretches | 33.49 / 28.87 | 34.89 / 30.95 | **40.88 / 40.87** | 40.42 / 40.38 | |
+| the tracking shot, 4K, two stretches | 36.14 / 33.29 | 38.39 / 36.23 | **38.56 / 36.47** | 38.30 / 36.22 | |
+| the tracking shot in HDR (10-bit codes) | 39.95 / 34.40 | 41.17 / 36.23 | **41.27 / 36.43** | 41.23 / 36.71 | |
+| the tracking shot, one picture in four, at 1/4, 2/4, 3/4 | 33.01, 31.33, 32.55 | 33.91, 32.30, 33.51 | **33.92, 32.33, 33.68** | 33.86, 32.35, 33.59 | |
+
+(4K: the same shots enlarged by a Lanczos filter.)
+
+GPU a picture, RTX 4060, on the tracking shot: 3.5 ms at 1080p, 4.1 at 4K, against 2.8 and 5.3 for OccFGv2 in the same runs, 4.5 and 6.2 for VFG;
+with three to make between two, 3.9 for the first and 2.2 for each after it, OccFGv2 3.8 and 2.6. On EchoStorm's vectors, 37.81 / 32.67 on the shot, OccFGv2 37.54 / 32.49. `--fgpasses`
+says what each pass takes; at 1080p: the contest 0.84 ms (trying 0.41, settling 0.37), the network 1.17 (its convolutions 0.92), the points 0.42 and their smoothing 0.20, the drawing 0.20, the pictures reduced and the vectors 0.2.
+
+**What it learned from** (`occ_flow/windows.py`, `scenes.py`, `train.py`). 10,500 moments of 175 films, five pictures in a row of 768 x 768
+pixels, half of them where it moves most and a quarter against an edge of the film, with the vectors the filter would have; and 1,600 scenes made up of
+façades, bricks, blinds, railings, pieces of film and titles, each moving by a known amount. The three films above are not among them. Nearly half of
+the films' moments are left out: the picture hidden is not where its time says, a film that holds a picture twice or a camera that starts, and
+teaches that a motion is not what it is. An extract counts by what the contest alone leaves to do: with every one counted alike the few hopeless ones drowned the
+rest, and ordinary film came out worse than before learning.
+
+**What did not help.** A network of seven times the size; a stage of convolutions at 4 pixels (0.02 dB or less); two hidden
+layers in each rule; counting what covers and uncovers four times as much, or large errors by their square; asking each picture its own motion over a larger
+window, with the colours for guide; Optical Flow on pictures eight times smaller, or every motion of a grid tried on them, offered to the contest: what
+they find that is wrong costs more than what they find. Told the truth, the best of the motions already weighed would make 41.9 / 37.7 on the
+tracking shot: they are there, and it is the choice between them, where nothing can be matched, that is left to gain. RIFE makes it better, by
+forty times the work.
+
 ## 3. What each needs, and what may be shipped
 
 | Generator | API | Its runtime | Ships with the filter? |

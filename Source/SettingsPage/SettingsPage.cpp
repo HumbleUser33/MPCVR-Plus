@@ -672,8 +672,9 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 	{ IDC_FRAMEGEN,
 		L"Smoother motion: makes pictures between the film's own.\n"
 		"\n"
-		"Auto: NVIDIA VFG where it runs, else OccFGv2.\n"
+		"Auto: NVIDIA VFG where it runs, else OccFGv3.\n"
 		"NVIDIA VFG: RTX 40 and later. Quality 4/5. 1080p 4.6 ms, 4K 6.2 ms.\n"
+		"OccFGv3: any card, buildings and patterns too. Quality 4.5/5. 1080p 3.5 ms, 4K 4.1 ms.\n"
 		"OccFGv2: any card, few trails. Quality 4/5. 1080p 2.9 ms, 4K 5.0 ms.\n"
 		"OccFGv2 + RIFE: the best. Quality 5/5. 1080p 14.6 ms, 4K 17.4 ms. Faster with TensorRT.\n"
 		"EchoFG: any card, the lightest. Quality 3/5. 1080p 0.5 ms, 4K 2.3 ms.\n"
@@ -721,7 +722,7 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"Auto (Camera, strict), recommended: does not take grain for motion.\n"
 		"Camera, Raw: as for DLSS SR." },
 	{ IDC_MOTION_MADE,
-		L"Motion the pictures of EchoFG and OccFGv2 are made on. NVIDIA VFG measures its own.\n"
+		L"Motion the pictures of EchoFG, OccFGv2 and OccFGv3 are made on. NVIDIA VFG measures its own.\n"
 		"Auto (Raw), recommended: NVIDIA Optical Flow, or EchoStorm where it does not run. 0.9 ms.\n"
 		"Camera + raw, Edge Aegis: better edges under heavy grain. 3.1 ms.\n"
 		"EchoStorm: EchoFG's own estimate. With Edge Aegis, cleaner edges for 1.5 ms more.\n"
@@ -758,7 +759,7 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"Also for 29.97 and 59.94 fps, 120 and 144Hz screens, and 23.976 fps on 24Hz." },
 	{ IDC_CADENCE_MADE,
 		L"When no scene change comes in time, hides the hiccup with a frame made between the two "
-		"pictures: by NVIDIA VFG where it runs, else OccFGv2, else EchoFG, whichever the card has time "
+		"pictures: by NVIDIA VFG where it runs, else OccFGv3, else EchoFG, whichever the card has time "
 		"for." },
 	{ IDC_SWAPCHAIN_RENEW,
 		L"Works round a Windows bug: after a while at 23.976Hz, often half an hour, the film stutters "
@@ -1015,8 +1016,9 @@ void CVRSettingsPPage::FillCombos()
 
 	// The frame generation: who makes the pictures, and the rates it may be held to.
 	Combo_AddData(Item(IDC_FRAMEGEN), L"Off",                     FRAMEGEN_Off);
-	Combo_AddData(Item(IDC_FRAMEGEN), L"Auto (VFG, else OccFGv2)", FRAMEGEN_Auto);
+	Combo_AddData(Item(IDC_FRAMEGEN), L"Auto (VFG, else OccFGv3)", FRAMEGEN_Auto);
 	Combo_AddData(Item(IDC_FRAMEGEN), L"NVIDIA VFG",              FRAMEGEN_Vfg);
+	Combo_AddData(Item(IDC_FRAMEGEN), L"OccFGv3",                 FRAMEGEN_OccFGv3);
 	Combo_AddData(Item(IDC_FRAMEGEN), L"OccFGv2",                 FRAMEGEN_OccFGv2);
 	Combo_AddData(Item(IDC_FRAMEGEN), L"OccFGv2 + RIFE",          FRAMEGEN_OccRife);
 	Combo_AddData(Item(IDC_FRAMEGEN), L"EchoFG",                  FRAMEGEN_EchoFG);

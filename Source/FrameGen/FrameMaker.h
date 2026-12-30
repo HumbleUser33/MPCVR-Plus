@@ -33,6 +33,7 @@
 #include "FrameGen/EdgeAegis.h"
 #include "FrameGen/echo/EchoFlow.h"
 #include "FrameGen/echo/EchoSynth11.h"
+#include "FrameGen/occ/OccSynth3.h"
 #include "FrameGen/vfg/VfgGenerator.h"
 #include "FrameGen/rife/RifeGenerator.h"
 
@@ -63,8 +64,12 @@
 //
 // OccFGv2 is EchoFG with passes of the filter's own round its synthesis (CEchoSynth11::SetJudged):
 // the same object, the same motion and the same times, which are then its own. What is said of
-// EchoFG here holds for it. Asked for, or standing in for VFG (SetGenerator's bOccFGv2), it steps
-// down to EchoFG where the GPU has no time for those passes (StepDownOcc).
+// EchoFG here holds for it. Asked for, it steps down to EchoFG where the GPU has no time for those
+// passes (StepDownOwn).
+//
+// OccFGv3 is a synthesis of its own (COccSynth3) in the same place, on the same raw motion, both ways round,
+// and timed the same way. Asked for, or standing in for VFG (SetGenerator), it steps down to EchoFG too: OccFGv2
+// takes as long.
 
 class CFrameMaker
 {
@@ -74,7 +79,9 @@ public:
 	// StageMerged: the stage's two fields made one here, and Edge Aegis on it.
 	enum class Motion { None, Stage, OpticalFlow, EchoStorm, Vfg, StageMerged };
 	// OccRife: OccFGv2 with RIFE's motion among those it weighs.
-	enum class Generator { EchoFG, Vfg, Rife, OccFGv2, OccRife };
+	enum class Generator { EchoFG, Vfg, Rife, OccFGv2, OccRife, OccFGv3 };
+	// Who makes the pictures that are neither VFG's nor RIFE's.
+	enum class Own { EchoFG, OccFGv2, OccFGv3 };
 	// What EchoFG's pictures stand on (Settings_t::iMotionMade): Optical Flow as it comes, where
 	// it runs, EchoStorm's estimate where not; Optical Flow cleaned as DLSS SR has it; EchoStorm's
 	// estimate always; or Merged, Optical Flow cleaned with the camera model and given its raw vector
@@ -90,7 +97,7 @@ public:
 	// motion, was told the same.
 	void SetMotion(Source source, const CMotionStage::FlowSettings& pairFlow, UINT echoScale = 0);
 	Source MotionSource() const { return m_source; }
-	uint32_t SynthCells() const { return m_Synth.AnalysisScale(); }   // EchoFG's, pixels
+	uint32_t SynthCells() const { return m_own == Own::OccFGv3 ? 8 : m_Synth.AnalysisScale(); }   // EchoFG's, pixels
 	// Edge Aegis (CEdgeAegis) on EchoStorm's vectors, where EchoStorm is the source asked for: the
 	// pair measured backward as well, and the forward vectors refined and filled against it; with
 	// bHalf, at half resolution on pictures more than 2560 wide, there and on Source::Merged's
@@ -104,26 +111,29 @@ public:
 
 	// Which makes the pictures, and with VFG which of its models (CVfgGenerator::Mode): VFG is
 	// loaded at the next Prepare, and EchoFG makes them until it is ready, and for good where it
-	// cannot be (VfgStatus says why). bOccFGv2: OccFGv2 makes them in EchoFG's place. Asked again,
-	// it takes back the model asked for after a step down, and OccFGv2.
-	void SetGenerator(Generator generator, unsigned vfgMode, bool bOccFGv2 = false);
+	// cannot be (VfgStatus says why). standIn: who makes them in EchoFG's place then. Asked again,
+	// it takes back the model asked for after a step down, and that one.
+	void SetGenerator(Generator generator, unsigned vfgMode, Own standIn = Own::EchoFG);
 	Generator Wanted() const { return m_wanted; }
 	// The lines VFG measures its motion on, 0 for its own: its model is loaded again for others,
 	// as another model is.
 	void SetVfgFlow(UINT lines);
 	// One step cheaper, when the GPU has no room for what is made: VFG's model one lower, high
-	// to medium to low, then OccFGv2 where that was asked for in its place, else EchoFG. False when
+	// to medium to low, then who was asked for in its place. False when
 	// nothing is cheaper. Not while a picture made is yet to be composed: EchoFG's turn lets go of
 	// VFG's.
 	bool StepDown();
-	// OccFGv2 to EchoFG, which takes half the time and less, until the pictures' size changes
+	// OccFGv3 or OccFGv2 to EchoFG, which takes half the time and less, until the pictures' size changes
 	// (Take). False where EchoFG it is already.
-	bool StepDownOcc();
-	// Who makes the pictures that are neither VFG's nor RIFE's: OccFGv2, or EchoFG.
-	bool MakesOcc() const { return m_bOcc; }
-	const wchar_t* OwnName() const { return m_bOcc ? L"OccFGv2" : L"EchoFG"; }
-	// EchoFG makes them because the GPU had no time for OccFGv2.
-	bool SteppedOffOcc() const { return m_bOccWanted && !m_bOcc; }
+	bool StepDownOwn();
+	Own Maker() const { return m_own; }
+	// The raw motion the other way round is of use to it, as well as the one it is given.
+	bool WantsBackward() const { return m_own != Own::EchoFG; }
+	static const wchar_t* NameOf(Own own) { return own == Own::OccFGv3 ? L"OccFGv3" : own == Own::OccFGv2 ? L"OccFGv2" : L"EchoFG"; }
+	const wchar_t* OwnName() const { return NameOf(m_own); }
+	// EchoFG makes them because the GPU had no time for the one asked for, OwnWanted.
+	bool SteppedOffOwn() const { return m_ownWanted != Own::EchoFG && m_own == Own::EchoFG; }
+	Own OwnWanted() const { return m_ownWanted; }
 	// What EchoFG takes forgotten, a timing the GPU has not said yet with it: a picture is made and
 	// timed again before one is wanted. The first kCold made from there on do not count.
 	void TimeEchoAgain();
@@ -206,8 +216,8 @@ public:
 	UINT Height() const { return (UINT)m_rect.Height(); }
 	// The size EchoFG wants its vectors at: a vector a cell, which is all it makes of a field at
 	// the pictures' size. Edge Aegis checks them a pixel at a time and wants that size (Merged).
-	UINT MotionWidth() const { return m_source == Source::Merged || !m_Synth.CellsWide() ? Width() : m_Synth.CellsWide(); }
-	UINT MotionHeight() const { return m_source == Source::Merged || !m_Synth.CellsHigh() ? Height() : m_Synth.CellsHigh(); }
+	UINT MotionWidth() const { const UINT w = CellsWide(); return m_source == Source::Merged || !w ? Width() : w; }
+	UINT MotionHeight() const { const UINT h = CellsHigh(); return m_source == Source::Merged || !h ? Height() : h; }
 
 	// What making takes, made while the film plays: creating it takes longer than the refresh
 	// a made picture is for. False when this device cannot (feature level 11_0, memory), and
@@ -291,7 +301,9 @@ public:
 private:
 	bool EnsurePairMotion(ID3D11DeviceContext* pContext);
 	bool EnsureSynth();
-	void SetOcc(bool bOcc);
+	void SetOwn(Own own);
+	UINT CellsWide() const { return m_own == Own::OccFGv3 ? m_Third.CellsWide() : m_Synth.CellsWide(); }
+	UINT CellsHigh() const { return m_own == Own::OccFGv3 ? m_Third.CellsHigh() : m_Synth.CellsHigh(); }
 	bool MeasurePair(ID3D11DeviceContext* pContext, UINT encoding);
 	// The motion the pair's pictures stand on, measured or made one here where it has to be, and
 	// EchoFG's name for the pair with it (pairKey).
@@ -316,8 +328,8 @@ private:
 	unsigned m_vfgAsked = CVfgGenerator::Medium;   // the model the settings ask for
 	unsigned m_vfgMode = CVfgGenerator::Medium;    // the one loaded, lower after a step down
 	bool m_bSteppedOffVfg = false;
-	bool m_bOccWanted = false;           // OccFGv2 in EchoFG's place, and whether it is now (StepDownOcc)
-	bool m_bOcc = false;
+	Own m_ownWanted = Own::EchoFG;       // who was asked for in EchoFG's place, and who it is now (StepDownOwn)
+	Own m_own = Own::EchoFG;
 	UINT m_vfgFlow = 0;
 	CVfgGenerator m_Vfg;
 	std::thread m_vfgThread;
@@ -355,7 +367,10 @@ private:
 	Tex2D_t m_made[kMaxMade];
 	CComPtr<ID3D11UnorderedAccessView> m_madeUav[kMaxMade];
 	CComPtr<ID3D11Device> m_pDevice;
-	CEchoSynth11 m_Synth;
+	CEchoSynth11 m_Synth;        // EchoFG's and OccFGv2's
+	COccSynth3 m_Third;          // OccFGv3's
+	bool Synthesize(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pMotion, ID3D11ShaderResourceView* pBackward,
+		ID3D11UnorderedAccessView* pOut, float t, UINT encoding, uint64_t key, ID3D11ShaderResourceView* pLearned = nullptr);
 	CMotionStage m_PairFlow;     // Optical Flow on the pair, where the renderer's stage did not measure it
 	CEchoFlow m_EchoFlow;        // and where Optical Flow does not run, or EchoStorm is asked for
 	CEchoFlow m_EchoBack;        // with Edge Aegis, EchoStorm on the pair the other way round
@@ -363,6 +378,7 @@ private:
 	bool m_bEdgeAegis = false;   // asked for
 	bool m_bEdgeAegisHalf = true;
 	bool m_bPairAegis = false;   // and run on the pair measured here
+	bool m_bPairBack = false;    // Optical Flow's raw vectors the other way, of that pair (m_PairFlow's slot 2)
 	uint64_t m_mergedPair = 0;   // the pair the stage's two fields were made one for (Source::Merged)
 	// EchoFG's name for the pair and the motion its pictures stand on (CEchoSynth11::Make's
 	// pairKey): a new one at another pair, whenever a motion is measured or made one here (any:

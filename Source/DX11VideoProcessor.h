@@ -809,7 +809,7 @@ private:
 	void CadenceJudgeOwn();
 	void CadenceShort(bool bVfg);
 	void CadenceVfgDown(const std::wstring& why);
-	bool OccDown(const std::wstring& why);
+	bool OwnDown(const std::wstring& why);
 	// The last four hiccups a generator was wanted for, a bit each: set, it had no time. In a row was
 	// not enough to ask: one that missed every other one was never left.
 	struct Shorts {

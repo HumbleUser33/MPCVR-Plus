@@ -271,7 +271,7 @@ bool CDX11VideoProcessor::CadenceMake(const float t, const int index, const bool
 			motionName = m_madeMotionName;
 		}
 		// Camera + raw: the raw vectors as well, the frame maker making the two one. And the raw
-		// ones the other way, for Edge Aegis to check that against, and for OccFGv2 to begin the
+		// ones the other way, for Edge Aegis to check that against, and for OccFGv3 and OccFGv2 to begin the
 		// picture before's own from: without them it begins from these turned round.
 		CMotionStage::Output raw = o;
 		raw.kind = CMotionStage::Kind::Raw;
@@ -279,7 +279,7 @@ bool CDX11VideoProcessor::CadenceMake(const float t, const int index, const bool
 			pRaw = m_MotionStage.VectorsView(kMotionMadeRaw);
 		}
 		raw.kind = CMotionStage::Kind::RawBack;
-		if ((bMerged || m_FrameMaker.MakesOcc()) && pMotion && m_MotionStage.GetFlow().Bidirectional() && m_MotionStage.Vectors(m_pDeviceContext, kMotionMadeBack, raw)) {
+		if ((bMerged || m_FrameMaker.WantsBackward()) && pMotion && m_MotionStage.GetFlow().Bidirectional() && m_MotionStage.Vectors(m_pDeviceContext, kMotionMadeBack, raw)) {
 			pBack = m_MotionStage.VectorsView(kMotionMadeBack);
 		}
 	}
@@ -347,7 +347,7 @@ void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 	// (FgPresentFrames) holds until the setting, the film or the device changes.
 	if (!m_bMadeGeneratorSet) {
 		m_FrameMaker.SetGenerator(FgGenerator(), (unsigned)std::clamp(m_iFrameGenVfgQuality, 0, FRAMEGEN_VFG_COUNT - 1),
-			m_iFrameGen != FRAMEGEN_EchoFG && m_iFrameGen != FRAMEGEN_Rife);   // what VFG has no time for, OccFGv2's
+			m_iFrameGen == FRAMEGEN_EchoFG || m_iFrameGen == FRAMEGEN_Rife ? CFrameMaker::Own::EchoFG : CFrameMaker::Own::OccFGv3);   // what VFG has no time for
 		m_bMadeGeneratorSet = true;
 		m_fgWarm = m_fgPlanned = m_fgShort = m_fgShortLate = 0;
 	}
@@ -594,14 +594,15 @@ void CDX11VideoProcessor::FilmStarts()
 }
 
 // Auto and NVIDIA VFG ask for VFG, and so does the hiccups' interpolated frame with the frame
-// generation off (CadenceJudgeVfg, CadencePresentMade). OccFGv2 makes the pictures while its model
+// generation off (CadenceJudgeVfg, CadencePresentMade). OccFGv3 makes the pictures while its model
 // loads, where it does not run -- there NVIDIA VFG makes none, FgAsked -- and once its low model has
-// no time; EchoFG once OccFGv2 has none either. OccFGv2 where it is asked for, down to EchoFG the
-// same; EchoFG alone where it is; OccFGv2 + RIFE, OccFGv2 with RIFE's motion. RIFE where it is asked for, EchoFG making what it has no time for,
-// in the little that is left then, and the hiccups.
+// no time; EchoFG once OccFGv3 has none either. OccFGv3 and OccFGv2 where they are asked for, down to
+// EchoFG the same; EchoFG alone where it is; OccFGv2 + RIFE, OccFGv2 with RIFE's motion. RIFE where it
+// is asked for, EchoFG making what it has no time for, in the little that is left then, and the hiccups.
 CFrameMaker::Generator CDX11VideoProcessor::FgGenerator() const
 {
 	return m_iFrameGen == FRAMEGEN_EchoFG ? CFrameMaker::Generator::EchoFG
+		: m_iFrameGen == FRAMEGEN_OccFGv3 ? CFrameMaker::Generator::OccFGv3
 		: m_iFrameGen == FRAMEGEN_OccFGv2 ? CFrameMaker::Generator::OccFGv2
 		: m_iFrameGen == FRAMEGEN_OccRife ? CFrameMaker::Generator::OccRife
 		: m_iFrameGen == FRAMEGEN_Rife ? CFrameMaker::Generator::Rife : CFrameMaker::Generator::Vfg;
@@ -801,11 +802,11 @@ void CDX11VideoProcessor::FgJudge()
 		}
 	}
 	if (!m_FrameMaker.MakesVfg()) {
-		// OccFGv2 by the count alone: its time is that of a GPU its driver leaves at the clock the film
+		// OccFGv3 or OccFGv2 by the count alone: their time is that of a GPU its driver leaves at the clock the film
 		// needs, and says little of what it would do faster.
 		if (m_fgPlanned >= 240) {
 			if (m_fgShort * 8 > m_fgPlanned && !m_FrameMaker.MakesRife()) {
-				if (!OccDown(std::format(L"frame generation: {} of {} pictures with no time", m_fgShort, m_fgPlanned))
+				if (!OwnDown(std::format(L"frame generation: {} of {} pictures with no time", m_fgShort, m_fgPlanned))
 						&& (m_fgShort - m_fgShortLate) * 8 > m_fgPlanned) {
 					m_FrameMaker.TimeEchoAgain();   // one time out of the ordinary would keep it from ever making another
 				}
@@ -1058,7 +1059,7 @@ void CDX11VideoProcessor::CadenceJudgeVfg()
 	}
 }
 
-// OccFGv2's, once it has been timed: where drawing a picture and making the one before it take longer
+// OccFGv3's or OccFGv2's, once it has been timed: where drawing a picture and making the one before it take longer
 // than a hiccup leaves (CPresentSchedule::MadeRoomMs), every one would be refused, and seen. By the
 // very times the schedule goes by, two seconds of pictures in a row: longer than the longest of the
 // last 32 is kept (CRenderAhead), so that one picture held up does not decide it. EchoFG then, in half
@@ -1067,7 +1068,7 @@ void CDX11VideoProcessor::CadenceJudgeVfg()
 void CDX11VideoProcessor::CadenceJudgeOwn()
 {
 	if (FgEvery() > 0 || CadenceSlips() != CADENCE_SLIPS_OnCutOrMade || m_FrameMaker.MakesVfg() || m_FrameMaker.VfgLoading()
-			|| !m_FrameMaker.MakesOcc() || !m_FrameMaker.OwnTimesKnown() || m_RenderAhead.MaxLatencyMs() < 0) {
+			|| m_FrameMaker.Maker() == CFrameMaker::Own::EchoFG || !m_FrameMaker.OwnTimesKnown() || m_RenderAhead.MaxLatencyMs() < 0) {
 		m_cadenceNoRoom = 0;
 		return;
 	}
@@ -1077,34 +1078,35 @@ void CDX11VideoProcessor::CadenceJudgeOwn()
 	m_cadenceNoRoom = roomMs > 0 && needMs > roomMs ? m_cadenceNoRoom + 1 : 0;
 	if (m_cadenceNoRoom >= 2 * CPresentSchedule::kSlipsSure) {
 		m_cadenceNoRoom = 0;
-		OccDown(std::format(L"cadence slips: {:.1f} ms to draw a picture and make the one before it, {:.1f} to do it in", needMs, roomMs));
+		OwnDown(std::format(L"cadence slips: {:.1f} ms to draw a picture and make the one before it, {:.1f} to do it in", needMs, roomMs));
 	}
 }
 
-// A hiccup VFG had no time for, or OccFGv2, whether it makes them or stands in for VFG on that one:
-// two of the last four, VFG's model one step cheaper, or EchoFG in OccFGv2's place.
+// A hiccup VFG had no time for, or OccFGv3 or OccFGv2, whether it makes them or stands in for VFG on that
+// one: two of the last four, VFG's model one step cheaper, or EchoFG in their place.
 void CDX11VideoProcessor::CadenceShort(const bool bVfg)
 {
 	if ((bVfg ? m_cadenceShort : m_cadenceOwnShort).Short()) {
 		if (bVfg) {
 			CadenceVfgDown(L"had no time for two hiccups of the last four");
 		} else {
-			OccDown(L"cadence slips: no time for two hiccups of the last four");
+			OwnDown(L"cadence slips: no time for two hiccups of the last four");
 		}
 	}
 }
 
-// OccFGv2 to EchoFG. False where EchoFG makes the pictures already.
-bool CDX11VideoProcessor::OccDown(const std::wstring& why)
+// OccFGv3 or OccFGv2 to EchoFG. False where EchoFG makes the pictures already.
+bool CDX11VideoProcessor::OwnDown(const std::wstring& why)
 {
 	m_cadenceOwnShort = {};
 	m_cadenceOver[0] = {};   // EchoFG's is another
 	const double ms = m_FrameMaker.HiccupMs(false);
-	if (!m_FrameMaker.StepDownOcc()) {
+	const std::wstring who = m_FrameMaker.OwnName();
+	if (!m_FrameMaker.StepDownOwn()) {
 		return false;
 	}
 	if (m_PacingTrace.Enabled()) {
-		m_PacingTrace.Note(std::format(L"{}, OccFGv2 taking {:.1f} ms each: EchoFG from here", why, ms));
+		m_PacingTrace.Note(std::format(L"{}, {} taking {:.1f} ms each: EchoFG from here", why, who, ms));
 	}
 	UpdateStatsPresent();
 	return true;

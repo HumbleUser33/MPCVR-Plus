@@ -260,6 +260,45 @@ REM EchoFG, EchoStorm's frame synthesis: an entry point for each pass (Source\Fr
 REM The same judge with the motion RIFE finds among those it weighs
 %fxc_cs5% /Fo "%workdir%\cs_echo_judge_judge_learned.cso" "d3d11\cs_echo_judge.hlsl" /E Judge /DLEARNED
 %fxc_cs5% /Fo "%workdir%\cs_echo_judge_weigh_learned.cso" "d3d11\cs_echo_judge.hlsl" /E Weigh /DLEARNED
+REM OccFGv3: its passes, then its network's layers, their weights written in them (tools/dlssnr_probe/occ_flow)
+%fxc_cs5% /Fo "%workdir%\cs_occ3_half.cso" "d3d11\cs_occ3_net.hlsl" /E main /DHALF
+%fxc_cs5% /Fo "%workdir%\cs_occ3_quarter.cso" "d3d11\cs_occ3_net.hlsl" /E main /DQUARTER
+%fxc_cs5% /Fo "%workdir%\cs_occ3_small.cso" "d3d11\cs_occ3_net.hlsl" /E main /DSMALL
+%fxc_cs5% /Fo "%workdir%\cs_occ3_fields.cso" "d3d11\cs_occ3_net.hlsl" /E main /DFIELDS
+%fxc_cs5% /Fo "%workdir%\cs_occ3_coarse.cso" "d3d11\cs_occ3_net.hlsl" /E main /DCOARSE
+%fxc_cs5% /Fo "%workdir%\cs_occ3_coarsemean.cso" "d3d11\cs_occ3_net.hlsl" /E main /DCOARSEMEAN
+%fxc_cs5% /Fo "%workdir%\cs_occ3_floor.cso" "d3d11\cs_occ3_net.hlsl" /E main /DFLOOR
+%fxc_cs5% /Fo "%workdir%\cs_occ3_blocks.cso" "d3d11\cs_occ3_motion.hlsl" /E Blocks
+%fxc_cs5% /Fo "%workdir%\cs_occ3_try32.cso" "d3d11\cs_occ3_motion.hlsl" /E Try
+%fxc_cs5% /Fo "%workdir%\cs_occ3_settle32.cso" "d3d11\cs_occ3_motion.hlsl" /E Settle
+%fxc_cs5% /Fo "%workdir%\cs_occ3_take32.cso" "d3d11\cs_occ3_motion.hlsl" /E Take
+%fxc_cs5% /Fo "%workdir%\cs_occ3_try16.cso" "d3d11\cs_occ3_motion.hlsl" /E Try /DSMALL
+%fxc_cs5% /Fo "%workdir%\cs_occ3_settle16.cso" "d3d11\cs_occ3_motion.hlsl" /E Settle /DSMALL
+%fxc_cs5% /Fo "%workdir%\cs_occ3_take16.cso" "d3d11\cs_occ3_motion.hlsl" /E Take /DSMALL
+%fxc_cs5% /Fo "%workdir%\cs_occ3_carry.cso" "d3d11\cs_occ3_net.hlsl" /E main /DCARRY
+%fxc_cs5% /Fo "%workdir%\cs_occ3_own.cso" "d3d11\cs_occ3_net.hlsl" /E main /DOWN
+%fxc_cs5% /Fo "%workdir%\cs_occ3_way.cso" "d3d11\cs_occ3_net.hlsl" /E main /DWAY
+%fxc_cs5% /Fo "%workdir%\cs_occ3_tries.cso" "d3d11\cs_occ3_net.hlsl" /E main /DTRIES
+%fxc_cs5% /Fo "%workdir%\cs_occ3_gather.cso" "d3d11\cs_occ3_net.hlsl" /E main /DGATHER
+%fxc_cs5% /Fo "%workdir%\cs_occ3_score.cso" "d3d11\cs_occ3_net.hlsl" /E main /DSCORE
+%fxc_cs5% /Fo "%workdir%\cs_occ3_weigh.cso" "d3d11\cs_occ3_net.hlsl" /E main /DWEIGH
+%fxc_cs5% /Fo "%workdir%\cs_occ3_smooth.cso" "d3d11\cs_occ3_net.hlsl" /E main /DSMOOTH
+%fxc_cs5% /Fo "%workdir%\cs_occ3_draw.cso" "d3d11\cs_occ3_net.hlsl" /E main /DDRAW
+%fxc_cs5% /Fo "%workdir%\cs_occ3_net_sketch0.cso" "d3d11\occ3_net\sketch0.hlsl" /E main
+%fxc_cs5% /Fo "%workdir%\cs_occ3_net_sketch1.cso" "d3d11\occ3_net\sketch1.hlsl" /E main
+%fxc_cs5% /Fo "%workdir%\cs_occ3_net_look.cso" "d3d11\occ3_net\look.hlsl" /E main
+%fxc_cs5% /Fo "%workdir%\cs_occ3_net_down16.cso" "d3d11\occ3_net\down16.hlsl" /E main
+%fxc_cs5% /Fo "%workdir%\cs_occ3_net_mid16.cso" "d3d11\occ3_net\mid16.hlsl" /E main
+%fxc_cs5% /Fo "%workdir%\cs_occ3_net_down32.cso" "d3d11\occ3_net\down32.hlsl" /E main
+%fxc_cs5% /Fo "%workdir%\cs_occ3_net_deep0.cso" "d3d11\occ3_net\deep0.hlsl" /E main
+%fxc_cs5% /Fo "%workdir%\cs_occ3_net_deep1.cso" "d3d11\occ3_net\deep1.hlsl" /E main
+%fxc_cs5% /Fo "%workdir%\cs_occ3_net_up16.cso" "d3d11\occ3_net\up16.hlsl" /E main
+%fxc_cs5% /Fo "%workdir%\cs_occ3_net_join16.cso" "d3d11\occ3_net\join16.hlsl" /E main
+%fxc_cs5% /Fo "%workdir%\cs_occ3_net_up8.cso" "d3d11\occ3_net\up8.hlsl" /E main
+%fxc_cs5% /Fo "%workdir%\cs_occ3_net_join8.cso" "d3d11\occ3_net\join8.hlsl" /E main
+%fxc_cs5% /Fo "%workdir%\cs_occ3_net_last8.cso" "d3d11\occ3_net\last8.hlsl" /E main
+%fxc_cs5% /Fo "%workdir%\cs_occ3_net_correct.cso" "d3d11\occ3_net\correct.hlsl" /E main
+%fxc_cs5% /Fo "%workdir%\cs_occ3_net_context.cso" "d3d11\occ3_net\context.hlsl" /E main
 REM Edge Aegis, Veyra's FlowRefine and FlowFill on EchoFG's vectors (Source\FrameGen\EdgeAegis.cpp).
 %fxc_cs5% /Fo "%workdir%\cs_motion_edge_refine.cso" "d3d11\cs_motion_edge.hlsl" /E Refine
 %fxc_cs5% /Fo "%workdir%\cs_motion_edge_fill.cso" "d3d11\cs_motion_edge.hlsl" /E Fill

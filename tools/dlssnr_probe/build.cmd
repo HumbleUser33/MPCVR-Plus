@@ -118,6 +118,44 @@ fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_judge_features.cso echo_judge\features.hls
 fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_judge_featuresL.cso echo_judge\features.hlsl /E Features /DLEARNED >NUL || EXIT /B 1
 fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_judge_JudgeL.cso "%SH%\cs_echo_judge.hlsl" /E Judge /DLEARNED >NUL || EXIT /B 1
 fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_judge_WeighL.cso "%SH%\cs_echo_judge.hlsl" /E Weigh /DLEARNED >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_half.cso "%SH%\cs_occ3_net.hlsl" /E main /DHALF >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_quarter.cso "%SH%\cs_occ3_net.hlsl" /E main /DQUARTER >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_small.cso "%SH%\cs_occ3_net.hlsl" /E main /DSMALL >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_fields.cso "%SH%\cs_occ3_net.hlsl" /E main /DFIELDS >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_coarse.cso "%SH%\cs_occ3_net.hlsl" /E main /DCOARSE >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_coarsemean.cso "%SH%\cs_occ3_net.hlsl" /E main /DCOARSEMEAN >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_floor.cso "%SH%\cs_occ3_net.hlsl" /E main /DFLOOR >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_blocks.cso "%SH%\cs_occ3_motion.hlsl" /E Blocks >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_try32.cso "%SH%\cs_occ3_motion.hlsl" /E Try >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_settle32.cso "%SH%\cs_occ3_motion.hlsl" /E Settle >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_take32.cso "%SH%\cs_occ3_motion.hlsl" /E Take >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_try16.cso "%SH%\cs_occ3_motion.hlsl" /E Try /DSMALL >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_settle16.cso "%SH%\cs_occ3_motion.hlsl" /E Settle /DSMALL >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_take16.cso "%SH%\cs_occ3_motion.hlsl" /E Take /DSMALL >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_carry.cso "%SH%\cs_occ3_net.hlsl" /E main /DCARRY >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_own.cso "%SH%\cs_occ3_net.hlsl" /E main /DOWN >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_way.cso "%SH%\cs_occ3_net.hlsl" /E main /DWAY >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_tries.cso "%SH%\cs_occ3_net.hlsl" /E main /DTRIES >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_gather.cso "%SH%\cs_occ3_net.hlsl" /E main /DGATHER >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_score.cso "%SH%\cs_occ3_net.hlsl" /E main /DSCORE >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_weigh.cso "%SH%\cs_occ3_net.hlsl" /E main /DWEIGH >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_smooth.cso "%SH%\cs_occ3_net.hlsl" /E main /DSMOOTH >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_draw.cso "%SH%\cs_occ3_net.hlsl" /E main /DDRAW >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_net_sketch0.cso "%SH%\occ3_net\sketch0.hlsl" /E main >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_net_sketch1.cso "%SH%\occ3_net\sketch1.hlsl" /E main >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_net_look.cso "%SH%\occ3_net\look.hlsl" /E main >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_net_down16.cso "%SH%\occ3_net\down16.hlsl" /E main >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_net_mid16.cso "%SH%\occ3_net\mid16.hlsl" /E main >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_net_down32.cso "%SH%\occ3_net\down32.hlsl" /E main >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_net_deep0.cso "%SH%\occ3_net\deep0.hlsl" /E main >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_net_deep1.cso "%SH%\occ3_net\deep1.hlsl" /E main >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_net_up16.cso "%SH%\occ3_net\up16.hlsl" /E main >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_net_join16.cso "%SH%\occ3_net\join16.hlsl" /E main >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_net_up8.cso "%SH%\occ3_net\up8.hlsl" /E main >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_net_join8.cso "%SH%\occ3_net\join8.hlsl" /E main >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_net_last8.cso "%SH%\occ3_net\last8.hlsl" /E main >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_net_correct.cso "%SH%\occ3_net\correct.hlsl" /E main >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_net_context.cso "%SH%\occ3_net\context.hlsl" /E main >NUL || EXIT /B 1
 fxc /nologo /O2 /T cs_5_0 /Fo cs_rife_motion.cso "%SH%\..\d3d12\cs_rife_unpack.hlsl" /DMOTION >NUL || EXIT /B 1
 FOR %%e IN (Luma Refine Fill Down VecDown Up Merge) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_motion_edge_%%e.cso "%SH%\cs_motion_edge.hlsl" /E %%e >NUL || EXIT /B 1
 fxc /nologo /O2 /T cs_5_0 /Fo cs_occ_synth.cso "%SH%\cs_occ_synth.hlsl" /E OccSynth >NUL || EXIT /B 1
@@ -160,7 +198,7 @@ cl /nologo /EHsc /std:c++20 /O2 /MT /DNOMINMAX /DWINVER=0x0601 /D_WIN32_WINNT=0x
    "%SRC%\FrameGen\echo\EchoSynth11.cpp" "%SRC%\FrameGen\FrameMaker.cpp" "%SRC%\FrameGen\ScreenRate.cpp" "%SRC%\FrameGen\vfg\VfgGenerator.cpp" ^
    "%SRC%\FrameGen\rife\RifeGenerator.cpp" ^
    "%SRC%\FrameGen\EdgeAegis.cpp" ^
-   "%SRC%\FrameGen\occ\OccSynth11.cpp" ^
+   "%SRC%\FrameGen\occ\OccSynth11.cpp" "%SRC%\FrameGen\occ\OccSynth3.cpp" ^
    "%MH%\hook.c" "%MH%\buffer.c" "%MH%\trampoline.c" "%MH%\hde\hde64.c" ^
    detector_shaders.res /Fe:dlssnr_harness.exe || EXIT /B 1
 

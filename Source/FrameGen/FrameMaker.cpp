@@ -67,12 +67,13 @@ HRESULT ReadTiming(ID3D11DeviceContext* pContext, CComPtr<ID3D11Query> (&q)[3], 
 
 } // namespace
 
-void CFrameMaker::SetGenerator(const Generator generator, const unsigned vfgMode, const bool bOccFGv2)
+void CFrameMaker::SetGenerator(const Generator generator, const unsigned vfgMode, const Own standIn)
 {
 	const unsigned mode = std::min(vfgMode, (unsigned)CVfgGenerator::High);
-	m_bOccWanted = generator == Generator::OccFGv2 || generator == Generator::OccRife || bOccFGv2;
-	if (m_bOcc != m_bOccWanted) {
-		SetOcc(m_bOccWanted);   // asked for, asked for again after a step down, or no more
+	m_ownWanted = generator == Generator::OccFGv3 ? Own::OccFGv3
+		: generator == Generator::OccFGv2 || generator == Generator::OccRife ? Own::OccFGv2 : standIn;
+	if (m_own != m_ownWanted) {
+		SetOwn(m_ownWanted);   // asked for, asked for again after a step down, or no more
 	}
 	if (generator == m_wanted && mode == m_vfgAsked && mode == m_vfgMode) {
 		return;
@@ -207,8 +208,8 @@ bool CFrameMaker::StepDown()
 		m_vfgMode--;
 		return true;
 	}
-	// OccFGv2 as it stands: stepped down already on the hiccups VFG left it, it stays EchoFG.
-	m_wanted = m_bOccWanted ? Generator::OccFGv2 : Generator::EchoFG;
+	// Its stand-in as it stands: stepped down already on the hiccups VFG left it, it stays EchoFG.
+	m_wanted = m_ownWanted == Own::OccFGv3 ? Generator::OccFGv3 : m_ownWanted == Own::OccFGv2 ? Generator::OccFGv2 : Generator::EchoFG;
 	m_vfgMode = m_vfgAsked;
 	m_bSteppedOffVfg = true;
 	StopVfg();
@@ -217,20 +218,21 @@ bool CFrameMaker::StepDown()
 	return true;
 }
 
-bool CFrameMaker::StepDownOcc()
+bool CFrameMaker::StepDownOwn()
 {
-	if (!m_bOcc || !m_bReady) {
+	if (m_own == Own::EchoFG || !m_bReady) {
 		return false;
 	}
-	SetOcc(false);
+	SetOwn(Own::EchoFG);
 	return true;
 }
 
-// What a picture takes is timed again, and the pair's motion measured again: OccFGv2's cells are
-// not EchoFG's, nor the vectors measured for them.
-void CFrameMaker::SetOcc(const bool bOcc)
+// What a picture takes is timed again, and the pair's motion measured again: the cells of one are
+// not another's, nor the vectors measured for them.
+void CFrameMaker::SetOwn(const Own own)
 {
-	m_bOcc = bOcc;
+	m_own = own;
+	m_bMotionSet = true;   // Optical Flow asked for the way back, or no more (EnsurePairMotion)
 	TimeEchoAgain();
 	m_measuredPair = 0;
 	m_mergedPair = 0;
@@ -478,7 +480,7 @@ bool CFrameMaker::TakeRife(ID3D11DeviceContext* pContext, const int k, const int
 
 bool CFrameMaker::GiveRife(ID3D11DeviceContext* pContext, const int k, const float t)
 {
-	if (!RifeIsMotion() || !m_bOcc || !RifeDone(k)) {
+	if (!RifeIsMotion() || m_own != Own::OccFGv2 || !RifeDone(k)) {
 		return false;
 	}
 	Tex2D_t* const p = m_pRife->Output(pContext, m_rifeJob[k], k);
@@ -503,9 +505,10 @@ void CFrameMaker::Release(const bool bWait, const bool bAskVfgAgain)
 	StopRife(bWait);
 	ReapRife(bWait);
 	m_bRifeFailed = m_bRifeTooSlow = false;
-	m_bOcc = m_bOccWanted;
+	m_own = m_ownWanted;
 	Reset();
 	m_Synth.Release();
+	m_Third.Release();
 	m_PairFlow.Release();
 	m_EchoFlow.Release();
 	m_EchoBack.Release();
@@ -571,9 +574,7 @@ bool CFrameMaker::Take(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, ID3
 		StopVfg();
 		StopRife(false);
 		m_bRifeFailed = m_bRifeTooSlow = false;
-		if (SteppedOffOcc()) {
-			m_bOcc = true;   // tried again at this size: what it takes is not known
-		}
+		m_own = m_ownWanted;   // tried again at this size after a step down: what it takes is not known
 		m_rect = rect;
 		m_format = bb.Format;
 		Reset();
@@ -661,7 +662,7 @@ bool CFrameMaker::Prepare(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, 
 std::wstring CFrameMaker::Status() const
 {
 	std::wstring motion = m_PairFlow.HasFlow() ? m_PairFlow.GetStatusLine() : m_EchoFlow.Status();
-	return std::format(L"{} / {}", motion, m_Synth.Status());
+	return std::format(L"{} / {}", motion, m_own == Own::OccFGv3 ? m_Third.Status() : m_Synth.Status());
 }
 
 // EchoFG's cells for the motion it is given. Optical Flow's is a vector for 8 x 8 pixels of a
@@ -674,19 +675,39 @@ std::wstring CFrameMaker::Status() const
 bool CFrameMaker::EnsureSynth()
 {
 	m_bMotionSet = false;
-	m_Synth.SetJudged(m_bOcc);
+	if (m_own == Own::OccFGv3) {
+		CComPtr<ID3D11DeviceContext> pContext;
+		m_pDevice->GetImmediateContext(&pContext);
+		if (m_Third.Init(m_pDevice) && m_Third.Ensure(m_pDevice, pContext, Width(), Height())) {
+			return true;
+		}
+		DLog(L"CFrameMaker::EnsureSynth() : EchoFG in OccFGv3's place: {}", m_Third.Status());
+		m_own = Own::EchoFG;
+	}
+	m_Third.Release();
+	m_Synth.SetJudged(m_own == Own::OccFGv2);
 	m_Synth.SetAnalysisScale(Width() > 2560 || (m_source != Source::EchoStorm && m_PairFlow.HasFlow()) ? 4 : 2);
 	if (m_Synth.Ensure(m_pDevice, Width(), Height())) {
 		return true;
 	}
-	if (!m_bOcc) {
+	if (m_own == Own::EchoFG) {
 		return false;
 	}
 	// OccFGv2 wants shaders and textures of its own: without them EchoFG's picture, and not none.
 	DLog(L"CFrameMaker::EnsureSynth() : EchoFG in OccFGv2's place: {}", m_Synth.Status());
-	m_bOcc = false;
+	m_own = Own::EchoFG;
 	m_Synth.SetJudged(false);
 	return m_Synth.Ensure(m_pDevice, Width(), Height());
+}
+
+// The picture at t from the pair, or the pair's own work alone (no pOut), by whoever makes them.
+bool CFrameMaker::Synthesize(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pMotion, ID3D11ShaderResourceView* pBackward,
+	ID3D11UnorderedAccessView* pOut, const float t, const UINT encoding, const uint64_t key, ID3D11ShaderResourceView* pLearned)
+{
+	const float grain = encoding == 0 ? kGrain : 0.0f;
+	return m_own == Own::OccFGv3
+		? m_Third.Make(pContext, Before(), Last(), pMotion, pBackward, pOut, t, encoding, kWhiteNits, grain, key, m_pair - 1, m_pair)
+		: m_Synth.Make(pContext, Before(), Last(), pMotion, pOut, t, encoding, kWhiteNits, kSoften, grain, key, m_pair - 1, m_pair, pBackward, pLearned);
 }
 
 // What measuring on the pair needs for the source asked: Optical Flow made for its settings
@@ -702,7 +723,8 @@ bool CFrameMaker::EnsurePairMotion(ID3D11DeviceContext* pContext)
 		// them: taken raw, nobody reads either, and the engine is not asked for them.
 		CMotionStage::FlowSettings flow = m_pairFlow;
 		if (m_source == Source::OpticalFlow) {
-			flow.bidirectional = flow.cost = false;
+			flow.cost = false;
+			flow.bidirectional = m_own == Own::OccFGv3;   // which reads both ways round
 		}
 		// Nothing when it matches, nor again at a size it could not make.
 		m_PairFlow.Create(m_pDevice, pContext, w, h, m_pInputLayout, m_pVertexShader, m_pSamplerPoint, m_pSamplerLinear, flow);
@@ -720,7 +742,7 @@ bool CFrameMaker::MeasurePair(ID3D11DeviceContext* pContext, const UINT encoding
 	if (!EnsurePairMotion(pContext)) {
 		return false;
 	}
-	m_bPairAegis = false;
+	m_bPairAegis = m_bPairBack = false;
 	if (m_source != Source::EchoStorm && m_PairFlow.HasFlow()) {
 		// From nothing: the picture before, then this one, and the vectors between them, raw
 		// or cleaned as asked; merged, both, made one and through Edge Aegis.
@@ -738,6 +760,11 @@ bool CFrameMaker::MeasurePair(ID3D11DeviceContext* pContext, const UINT encoding
 		o.bShared = false;
 		if (m_PairFlow.Vectors(pContext, 0, o) && m_PairFlow.HaveMotion()) {
 			m_pairMotion = Motion::OpticalFlow;
+			if (m_own == Own::OccFGv3 && !bMerged && m_PairFlow.GetFlow().Bidirectional()) {
+				CMotionStage::Output back = o;
+				back.kind = CMotionStage::Kind::RawBack;
+				m_bPairBack = m_PairFlow.Vectors(pContext, 2, back) != nullptr;
+			}
 			if (bMerged && m_Aegis.Init(m_pDevice) && m_Aegis.Ensure(m_pDevice, Width(), Height())) {
 				CMotionStage::Output raw = o;
 				raw.kind = CMotionStage::Kind::Raw;
@@ -819,8 +846,7 @@ bool CFrameMaker::Make(ID3D11DeviceContext* pContext, const float t, const int i
 	if (bTime) {
 		pContext->End(m_pTimingPair);
 	}
-	const bool bMade = pair.pMotion && m_Synth.Make(pContext, Before(), Last(), pair.pMotion, m_madeUav[index], t,
-		encoding, kWhiteNits, kSoften, encoding == 0 ? kGrain : 0.0f, pair.key, m_pair - 1, m_pair, pair.pBackward, pRifeMotion);
+	const bool bMade = pair.pMotion && Synthesize(pContext, pair.pMotion, pair.pBackward, m_madeUav[index], t, encoding, pair.key, pRifeMotion);
 	if (bTime) {
 		pContext->End(m_pTiming[2]);
 		pContext->End(m_pTiming[0]);
@@ -850,8 +876,7 @@ bool CFrameMaker::PreparePair(ID3D11DeviceContext* pContext, ID3D11ShaderResourc
 	if (bTime) {
 		pContext->End(m_pPairTimingMid);
 	}
-	const bool bDone = pair.pMotion && pair.key && m_Synth.Make(pContext, Before(), Last(), pair.pMotion, nullptr, 0.5f,
-		encoding, kWhiteNits, kSoften, encoding == 0 ? kGrain : 0.0f, pair.key, m_pair - 1, m_pair, pair.pBackward);
+	const bool bDone = pair.pMotion && pair.key && Synthesize(pContext, pair.pMotion, pair.pBackward, nullptr, 0.5f, encoding, pair.key);
 	if (bTime) {
 		pContext->End(m_pPairTiming[2]);
 		pContext->End(m_pPairTiming[0]);
@@ -899,7 +924,8 @@ CFrameMaker::PairWork CFrameMaker::PairFor(ID3D11DeviceContext* pContext, ID3D11
 		m_synthGiven = given;
 	}
 	const bool bOfStage = m_motion == Motion::Stage || m_motion == Motion::StageMerged;
-	return { motion, (m_motion == Motion::Stage && !motionName) ? 0 : m_synthName, bMeasured, bOfStage ? pBackward : nullptr };
+	return { motion, (m_motion == Motion::Stage && !motionName) ? 0 : m_synthName, bMeasured,
+		bOfStage ? pBackward : m_motion == Motion::OpticalFlow && m_bPairBack ? m_PairFlow.VectorsView(2) : nullptr };
 }
 
 // What a made picture costs the GPU now: the last nine times one was made, timed on the GPU,

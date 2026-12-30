@@ -52,6 +52,8 @@ namespace temporal {
 
 // The folder of the film: --fgfilm, or fg_truth's.
 static std::wstring g_fgFilm = L"upscale_refs\\fg_truth";
+// --fgstretches first:count,..: which pictures of it, where the film is one file of raw pictures (--fggen's)
+static std::wstring g_fgStretches;
 // --fgocc2: OccFGv2 makes the pictures in --tfgmotion, and not EchoFG.
 static bool g_fgOcc2 = false;
 

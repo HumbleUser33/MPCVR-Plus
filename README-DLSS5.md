@@ -14,7 +14,7 @@ stutter. The rest waits until you turn it on.
 | **DLSS 5 NR** | NVIDIA neural reconstruction (NGX feature 18) with a temporal stabilizer made for video, on the picture reduced where the card cannot carry it whole |
 | **DLSS SR** | DLSS Super Resolution 4.5 for enlarging, and DLAA at native size or after downscaling (experimental) |
 | **HDR** | Veyra's curve on the light of every picture sent in HDR, with its presets and a tune to the film playing; the measured peak started over at a scene change; RTX Video HDR on films smaller than the driver takes |
-| **Frame generation** | a picture for every refresh, or two, three or four times the film's on a screen left at its rate, made by NVIDIA VFG, OccFGv2, EchoFG, or RIFE from a zip of its own, alone or for OccFGv2 to weigh its motion, optionally on NVIDIA's TensorRT for RTX; the motion measured once by Optical Flow for every step that takes it |
+| **Frame generation** | a picture for every refresh, or two, three or four times the film's on a screen left at its rate, made by NVIDIA VFG, OccFGv3, OccFGv2, EchoFG, or RIFE from a zip of its own, alone or for OccFGv2 to weigh its motion, optionally on NVIDIA's TensorRT for RTX; the motion measured once by Optical Flow for every step that takes it |
 | **Presentation** | render ahead, a refresh chosen for every picture, so none of it drifts off the audio clock; the cadence hiccup hidden at a scene change or under a made picture; two of Windows' faults worked around; a video delay |
 | **Statistics** | each step and what it costs, and with rampageX's OSD Plus the codec, the audio path and the machine's load |
 | **Settings** | one page, ten tabs, in the order the picture travels through them; ten presets on keys, three of them shipped; a registry key of their own |
@@ -3062,9 +3062,9 @@ Two boxes of the Presentation tab's *Frame pacing workarounds* say where they go
   within 12.5 ms of its time in a 3:2 cadence, against 8.3 ms where they fall, and within 17 ms at
   29.97 and 59.94; at a film's own rate the step was already kept to three quarters of a refresh,
   and the repeat or the picture left out that the drift owes waits for a cut within it.
-- and **Otherwise, an interpolated frame (VFG, else OccFGv2)** (*on a cut, else made*): the same, and
+- and **Otherwise, an interpolated frame (VFG, else OccFGv3)** (*on a cut, else made*): the same, and
   a slip that no cut came in time for shows a picture made between the two, on the refresh it adds:
-  NVIDIA VFG's where it runs and has the time, OccFGv2's otherwise, and EchoFG's where the GPU has
+  NVIDIA VFG's where it runs and has the time, OccFGv3's otherwise, and EchoFG's where the GPU has
   no time for that either (below). A picture left out at a film's own rate stays one. Until December
   2026 it was *Otherwise, show an interpolated frame (EchoFG)*, and EchoFG's alone.
 
@@ -3275,28 +3275,28 @@ window; no slip went on a 3.
 
 **NVIDIA VFG's, since December 2026.** The box asks for VFG where it runs -- the 64-bit filter, its
 runtime installed and a GPU it takes (*Frame generation*) -- with the Frame generation tab's *VFG
-model*, which is live for it; without VFG, and while its model loads, the frame is OccFGv2's, or
-EchoFG's where the GPU has no time for OccFGv2 (since 3.6; EchoFG's until then). Whether
+model*, which is live for it; without VFG, and while its model loads, the frame is OccFGv3's, or
+EchoFG's where the GPU has no time for OccFGv3 (since 3.9; OccFGv2's from 3.6, EchoFG's until then). Whether
 the model has the time is decided by measurement before the first hiccup, never on one: what it took
 as it was loaded (`CVfgGenerator::WarmUp`), where that is past a refresh and a half -- the film
 playing stretches it --, then two frames made on the pair at hand and not shown. The model is kept
 if its time, a low one of its last nine, and 1 ms more fit in a refresh: the frame takes a repeat's
-place. Otherwise the model below is loaded, high to medium to low, and OccFGv2 only after low
+place. Otherwise the model below is loaded, high to medium to low, and OccFGv3 only after low
 (`CadenceJudgeVfg`). At each hiccup the renderer waits for the GPU up to the last moment the quicker
-of VFG and OccFGv2 allows, then has VFG make the frame if its time still fits before its refresh,
-else OccFGv2 on its own time, else the slip is a plain one. Two hiccups of the last four VFG has no time
-for step its model down too, and two of the last four OccFGv2 has none for leave them to EchoFG, until the
+of VFG and OccFGv3 allows, then has VFG make the frame if its time still fits before its refresh,
+else OccFGv3 on its own time, else the slip is a plain one. Two hiccups of the last four VFG has no time
+for step its model down too, and two of the last four OccFGv3 has none for leave them to EchoFG, until the
 picture's size, the setting or the film changes: two in a row until 3.8.1, which a GPU that missed
 every other one never came to. And where drawing a picture and making the one before it plainly take
 longer than a hiccup leaves -- 56 ms at 23.976 fps on 60Hz, two seconds of pictures in a row -- EchoFG,
-in half the time, comes without waiting for one to be lost (`CadenceJudgeOwn`). OccFGv2, or EchoFG in its
+in half the time, comes without waiting for one to be lost (`CadenceJudgeOwn`). OccFGv3, or EchoFG in its
 place, is timed three times on frames not shown, its median the time, then up to nine over the seconds after
 (`CadenceTimeUnseen`), and once more after a hiccup refused on it: the first frame either makes is made cold, and
 EchoFG's first, alone, once took 71.1 ms of GPU at 1280x720 where the films after it in the same
 process took 0.8 to 2.2 -- every hiccup of that film was refused, and no frame was made again to
 learn better. The *Cadence* step of the
 statistics says `VFG` and the model, with the one asked for where that was too slow (`medium (high
-too slow)`), or `OccFGv2` or `EchoFG` and why, and the pacing trace notes each step down and
+too slow)`), or `OccFGv3` or `EchoFG` and why, and the pacing trace notes each step down and
 each hiccup made in VFG's place. On the RTX 4060 the low and medium models fit a 60Hz refresh at 1080p and at 4K, the high one
 at neither, 31.6 ms a frame at 1080p (*VFG model*, below).
 
@@ -3436,10 +3436,10 @@ the screen's rate*, below): the cadence slips of the Presentation tab have nothi
 its pictures one in two against the ones truly between (`tools/dlssnr_probe/FG_BENCH.md`, RTX
 4060): NVIDIA's Video Frame Generation (VFG) made the best, 38.85 dB at 1080p and 39.14 at 4K, half
 a decibel above DLSS FG (38.44), and EchoFG, the frame generation branch's port of EchoStorm, the
-cheapest, 38.33 for 0.9 ms of GPU at 1080p. OccFGv2 stands between the two since December 2026
-(below). VFG runs on CUDA, and the filter hands it its own textures on the GPU: `--tfgport` has it
+cheapest, 38.33 for 0.9 ms of GPU at 1080p. OccFGv2, then OccFGv3, stand between the two since December
+2026 (below). VFG runs on CUDA, and the filter hands it its own textures on the GPU: `--tfgport` has it
 make the bench's picture to the bit, its model load in 216 ms and a picture take 4.29 ms of GPU at
-1080p and 5.46 at 4K. Its model loads on a thread of its own, OccFGv2 making the pictures meanwhile.
+1080p and 5.46 at 4K. Its model loads on a thread of its own, OccFGv3 making the pictures meanwhile.
 
 **VFG's model** is the tab's *VFG model*, one of the three its SDK has: on the film at 1080p the low
 one made 38.44 dB for 1.1 ms of GPU a picture, the medium 38.85 for 4.4 ms, the high 38.93 for
@@ -3475,11 +3475,40 @@ On a tracking shot at 25 pictures a second, one in two hidden, the picture comes
 (36.55 with EchoFG, 37.78 dB) and what covers and uncovers 1.8 (30.86, 32.70), where VFG's medium model makes
 37.70 and 32.83; on the bench's own film 0.3 and 0.4. It costs 2.9 ms for the first picture of a pair at 1080p
 on that shot, where EchoFG takes 0.5 and VFG 4.6, and 5.0 at 2160p where EchoFG takes 2.3 and VFG 6.2 (`FG_BENCH.md`,
-*OccFGv2*). It stands on the same motion as EchoFG, whichever source *For EchoFG, OccFGv2* asks for. *Auto* has it
-wherever VFG does not run, and it takes over from VFG where the GPU has no time for VFG's low model, for the
-hiccups' pictures as well; EchoFG takes over from it the same way. The pictures RIFE has not made in time
-stay EchoFG's: they are made in what little is left before their refresh. OccFG, in the list of builds that never went out, decided by fixed rules what this has a
+*OccFGv2*). It stands on the same motion as EchoFG, whichever source *For EchoFG, OccFG* asks for. *Auto* had it
+wherever VFG does not run until OccFGv3 (3.9); it stays in the list, and is what RIFE's motion is given to. EchoFG
+takes over from it where the GPU has no time for it. The pictures RIFE has not made in time stay EchoFG's: they are
+made in what little is left before their refresh. OccFG, in the list of builds that never went out, decided by fixed rules what this has a
 network decide, and lost 0.2 to 0.9 dB to EchoFG on the bench (`FG_BENCH.md`).
+
+**OccFGv3** (December 2026) finds motions of its own. OccFGv2 puts the vectors it is given right wherever a
+neighbour's fits better, and there are pictures where none near does: a flight over a city. Before a façade of
+windows all alike, Optical Flow takes the wrong storey, over patches of a hundred pixels and more, both ways round,
+as sure of itself as elsewhere; nothing after it could tell, and the patches' edges tore the façades. So every block of
+32 pixels tries, with its own, the motions found up to 128 pixels away, each put right to the pixel first, a façade seen from
+the side not moving as one; and the blocks settle with their neighbours, a round after the other, on motions that go
+together: a storey off agrees with nothing round it. Blocks of 16 pixels then do the same. A small network (136 thousand
+weights) weighs 26 motions for each cell of 8 pixels, and at one point in four those of the cells round it: how well the
+two frames agree under each, which of the two shows the point, whether the point moves that way itself, whether it stands
+still, as a channel's logo does over what moves. The points beside have their say in the picture drawn, or a contour
+judged point by point is ragged. It was trained on 10,500 moments of 175 films, the frame truly between at hand, and on scenes
+made up of façades, railings and titles that each move by a known amount (`tools/dlssnr_probe/occ_flow`).
+
+One picture in two hidden, PSNR of the whole picture and of what covers and uncovers, RTX 4060 (`FG_BENCH.md`, *OccFGv3*):
+
+| | the façades, 1080p | the tracking shot, 1080p | the bench's film, 1080p | the façades, 4K | GPU a picture, 1080p, 4K |
+|---|---|---|---|---|---|
+| EchoFG | 28.91, 23.35 | 36.55, 30.86 | 38.37, 31.96 | 33.49, 28.87 | 0.5, 2.3 ms |
+| OccFGv2 | 30.26, 24.96 | 37.78, 32.70 | 38.64, 32.33 | 34.89, 30.95 | 2.9, 5.0 ms |
+| **OccFGv3** | **38.49, 35.87** | **37.89, 32.86** | **38.63, 32.31** | **40.88, 40.87** | 3.5, 4.1 ms |
+| NVIDIA VFG, medium | 38.34, 35.91 | 37.70, 32.83 | 38.85, 32.64 | 40.42, 40.38 | 4.6, 6.2 ms |
+
+Its network works on the frames at half of 1080p whatever their size, and only the drawing is done at theirs: 4K costs it
+little more. *Auto* has it wherever VFG does not run, and it takes over from VFG where the GPU has no time for VFG's low model,
+for the hiccups' pictures as well; EchoFG takes over from it the same way. It is made for Optical Flow's raw vectors, *Auto*'s
+in *For EchoFG, OccFG*, and takes the others that list has. The motions are looked for once a pair, half way between the two frames,
+and carried to the moment of each picture made: with three to make between two at 1080p the first took 3.9 ms and each after it 2.2, where OccFGv2 took
+3.8 and 2.6.
 
 **What EchoFG costs.** Part of its work is the pair's and not a picture's: the match errors, the
 vectors carried onto the picture before, and the floor its grain matching measures. It is done once,
@@ -3543,7 +3572,7 @@ an RTX 30 it once loaded the whole runtime, was refused with an error of no mean
 CUDA's memory for the film. The statistics now say `no VFG compatible GPU` where the GPU is not one,
 runtime or not, `VFG runtime not detected` where only that is missing, or `VFG failed to load` and the
 error's number, the pacing trace having the call that failed; and the settings page's *Installed
-libraries* say `GPU not compatible`. OccFGv2 makes the pictures then, or nothing under *NVIDIA VFG*, whose
+libraries* say `GPU not compatible`. OccFGv3 makes the pictures then, or nothing under *NVIDIA VFG*, whose
 *Frame gen* line reads `off` and why.
 
 NVIDIA publishes it for Python: the `nvidia-vfx` package of `pypi.nvidia.com`, a zip whose
@@ -3588,7 +3617,7 @@ for GPUs well above the 4060.
 - **Its session** is made on a thread of its own as the film starts, EchoFG making the pictures
   meanwhile. Across a cut nothing is made, as with the others. The hiccups' interpolated frame stays
   VFG's or EchoFG's.
-- **EchoFG keeps its own motion** under it, as *Motion vectors: For EchoFG, OccFGv2* sets it, for the
+- **EchoFG keeps its own motion** under it, as *Motion vectors: For EchoFG, OccFG* sets it, for the
   pictures it makes in RIFE's place, and the cut test its global motion: without them it found 24 to
   26 cuts in 40 s of the film, where EchoFG alone finds 12.
 - **The statistics** say *RIFE, else EchoFG* on the *Frame gen* line, and on a line *RIFE* under it
@@ -3642,7 +3671,7 @@ not let what it costs be published: the statistics give it on the PC. The tools 
 once a picture for everything that wants it (*Optical Flow, once*), at the film's size and scaled
 to the screen: the bench found the motion measured before the enlargement as good as measured
 after, and the cleaning DLSS SR is given cost a picture made 0.9 dB. Where Optical Flow does not
-run, EchoFG measures the pair itself with EchoStorm's estimate. *For EchoFG, OccFGv2*, in the same tab's
+run, EchoFG measures the pair itself with EchoStorm's estimate. *For EchoFG, OccFG*, in the same tab's
 *Motion vectors*, can ask for the camera model's vectors with the raw ones given back (*Camera +
 raw, Edge Aegis*) or for EchoStorm's instead; nothing measured better than Auto over the whole
 picture (the table under *Optical Flow, once*).
@@ -3655,7 +3684,7 @@ Flow was measured for it alone there, 2.3 ms a picture on the whole of one at 10
 no time left to be made before its refresh shows the drawn picture nearer it too.
 
 **A generator that cannot keep up** is left for the next one down, VFG's model below the one asked
-for, to the low one, then OccFGv2, then EchoFG: when an interval's pictures take longer than
+for, to the low one, then OccFGv3, then EchoFG: when an interval's pictures take longer than
 nine tenths of it -- the high model above, known as soon as it is loaded -- or when one picture in
 eight had no time over some five seconds at 60Hz. One whose refresh had gone by before it could be
 asked for counts too (since 3.6): a GPU kept busy enough loses them all there, none was ever made short,
@@ -3663,7 +3692,7 @@ and nothing was left for a cheaper one. In MPC-HC at 4K, the GPU given 115 copie
 each of the film's (`MPCVR_GPU_STALL=1,115`), VFG's medium model gives way to the low one, to OccFGv2 and
 to EchoFG in 22 seconds; with the clock of the RTX 4060 held to 550 MHz, in 14. EchoFG has no time either under those copies, and the film then loses one picture in five that
 it does not lose with the frame generation off. The statistics name the model that was too slow.
-OccFGv2 is left for EchoFG by the count alone: where one picture in eight has no time, until the
+OccFGv3 and OccFGv2 are left for EchoFG by the count alone: where one picture in eight has no time, until the
 picture's size or the setting changes. One in twenty was enough for VFG until then, and the first
 picture of an interval had too little of it at 60Hz (below): VFG's medium model with its motion on
 800 lines, under FSRCNNX 16 AR and RTX Video HDR full screen at 4K, was given up after 8 s for the
@@ -3886,7 +3915,7 @@ film's picture, and a list for each step that takes the vectors, its best measur
   vectors with the trust only they carry, which it was measured with;
 - *For DLAA*, the Picture cleaner's and DLSS SR's where it enlarges nothing: *Auto (Camera,
   strict)*, *Camera* or *Raw* (*The DLAA Picture cleaner*);
-- *For EchoFG, OccFGv2*, the frame generation's and the hiccups' made pictures: *Auto (Raw)*, Optical Flow
+- *For EchoFG, OccFG*, the frame generation's and the hiccups' made pictures: *Auto (Raw)*, Optical Flow
   as it comes or EchoStorm where it does not run; *Camera + raw, Edge Aegis*; *EchoStorm*;
   *EchoStorm, Edge Aegis*.
 
@@ -3909,7 +3938,7 @@ vectors' on every scene of `--tstab`. EchoFG on cleaned vectors (`--tfgmotion`):
 film at 1080p either way, where the raw vectors give 38.33, 34.44 and 34.45 with one picture in
 four played, 37.11 at 4K either way; on the bench's scenes, whose motion is known, its vectors
 are off by 0.194 pixel against 0.183 at 1080p and by 0.227 against 0.244 at 4K; its pair
-measured costs 1.50 ms of GPU at 1080p against 1.32. So *For EchoFG, OccFGv2* offers neither alone, only
+measured costs 1.50 ms of GPU at 1080p against 1.32. So *For EchoFG, OccFG* offers neither alone, only
 the camera field with the raw vectors given back (*Camera + raw, Edge Aegis*). *Cleaned*, the
 global motion as a translation, was in the lists until then: the camera model is as good or
 better for every step it was measured for.
@@ -3971,7 +4000,7 @@ nothing better, which is the rule Auto keeps.
 matching the two pictures again with the vectors of its neighbours, checked against the vectors
 measured the other way round, and a pixel whose vector still matches badly or does not come back
 takes the vector of the nearest pixel of most alike colour that holds. Veyra runs it on Optical
-Flow's vectors; here *For EchoFG, OccFGv2* offers it on EchoStorm's, *EchoStorm, Edge Aegis* (a box of its
+Flow's vectors; here *For EchoFG, OccFG* offers it on EchoStorm's, *EchoStorm, Edge Aegis* (a box of its
 own under the list until December 2026), and on Optical Flow's in *Camera + raw, Edge Aegis*,
 below, for the frame generation's pictures and the hiccups' interpolated frames alike. On
 EchoStorm's the frame maker measures the pair both ways, from nothing each time, and runs the two
@@ -4005,7 +4034,7 @@ took 6.0 ms at 1080p for 1.4 in SDR.
 
 ### Camera + raw, Edge Aegis
 
-*Camera + raw, Edge Aegis*, in *For EchoFG, OccFGv2* (December 2026), gives EchoFG the camera
+*Camera + raw, Edge Aegis*, in *For EchoFG, OccFG* (December 2026), gives EchoFG the camera
 model's field (*The camera model*) with Optical Flow's raw vector taken back a pixel at a time
 where it matches the picture before better, and runs Edge Aegis on that, checked against Optical
 Flow's vectors the other way round. The camera field keeps a background in one piece under grain;
@@ -4240,14 +4269,14 @@ See *Frame generation*. Direct3D 11 and render ahead.
 
 | Setting | Default | What it does |
 |---|---|---|
-| Pictures made by | Off | *Auto*: NVIDIA VFG where its runtime is installed and the GPU takes it, OccFGv2 elsewhere. *NVIDIA VFG*: the same, but nothing where it cannot run. *OccFGv2*: on any card, less of a trail behind what moves than EchoFG, for five times its cost at 1080p and twice at 4K. *EchoFG*: on any card, the lightest. Too slow for the GPU, VFG gives way to OccFGv2, and OccFGv2 to EchoFG. *RIFE*: the RIFE network, for GPUs well above an RTX 4060, from its own zip, 64-bit only; each picture it has not made by its refresh is EchoFG's (*RIFE*, under *Frame generation*). *OccFGv2 + RIFE*: OccFGv2 with the motion RIFE's network finds at half size, the best pictures measured here, 15 ms each at 1080p on an RTX 4060; needs the same zip. With any of them on, the Presentation tab's two hiccup boxes are greyed: the hiccups are interpolated. Registry `FrameGen` |
-| VFG model | Medium | *Low*, *Medium*, *High*: NVIDIA VFG's model, with *Auto* or *NVIDIA VFG*, and with the frame generation off for the hiccups' interpolated frame (*Otherwise, an interpolated frame (VFG, else OccFGv2)*); 64-bit only. On the film at 1080p, RTX 4060: 38.44 dB for 1.1 ms of GPU a picture, 38.85 for 4.4 ms, 38.93 for 31.6 ms. When the GPU has no time for it, the renderer takes the one below, then OccFGv2, then EchoFG, and the statistics say so. Registry `FrameGenVfgQuality` |
+| Pictures made by | Off | *Auto*: NVIDIA VFG where its runtime is installed and the GPU takes it, OccFGv3 elsewhere. *NVIDIA VFG*: the same, but nothing where it cannot run. *OccFGv3*: on any card, motions of its own, which hold on façades and other repeated patterns where Optical Flow's do not, and a small network to weigh them (*OccFGv3*, under *Frame generation*). *OccFGv2*: on any card, less of a trail behind what moves than EchoFG, for five times its cost at 1080p and twice at 4K. *EchoFG*: on any card, the lightest. Too slow for the GPU, VFG gives way to OccFGv3, and OccFGv3 or OccFGv2 to EchoFG. *RIFE*: the RIFE network, for GPUs well above an RTX 4060, from its own zip, 64-bit only; each picture it has not made by its refresh is EchoFG's (*RIFE*, under *Frame generation*). *OccFGv2 + RIFE*: OccFGv2 with the motion RIFE's network finds at half size, the best pictures measured here, 15 ms each at 1080p on an RTX 4060; needs the same zip. With any of them on, the Presentation tab's two hiccup boxes are greyed: the hiccups are interpolated. Registry `FrameGen` |
+| VFG model | Medium | *Low*, *Medium*, *High*: NVIDIA VFG's model, with *Auto* or *NVIDIA VFG*, and with the frame generation off for the hiccups' interpolated frame (*Otherwise, an interpolated frame (VFG, else OccFGv3)*); 64-bit only. On the film at 1080p, RTX 4060: 38.44 dB for 1.1 ms of GPU a picture, 38.85 for 4.4 ms, 38.93 for 31.6 ms. When the GPU has no time for it, the renderer takes the one below, then OccFGv3, then EchoFG, and the statistics say so. Registry `FrameGenVfgQuality` |
 | Target | Screen's own | *2x*, *3x* and *4x the film*: one, two or three pictures made between two of the film's, the screen left alone. 24 to 240 fps: the screen is put in that rate as the film starts and back three seconds after it is closed, and every refresh has its picture; a display mode the player asks for meanwhile is given that rate instead. A screen without it: its slowest multiple, or left as it is. *Screen's own* leaves it alone, every refresh with its picture. Registry `FrameGenTarget`, 0 for the screen's own, 2 to 4 for the film's so many times over, 24 to 240 for a rate |
 | Motion vectors resolution | Auto | 1/4, 1/3, 1/2, 2/3, Full or Auto: the fraction of the film's picture Optical Flow measures the motion on, once a picture, for DLSS 5 NR, DLSS SR, the DLAA Picture cleaner and EchoFG; that NVIDIA VFG's low and medium models measure their own on; and that EchoStorm takes on the pair EchoFG is given, at the pictures' size, half or a quarter, whichever has at least those lines (*EchoStorm's size*). Auto is as fine as the finest of those that run asks for (*Optical Flow, once*), VFG's 540 lines, and EchoStorm's own rule. Called *Optical Flow resolution* until December 2026. Was DLSS 5 NR's own, on its working picture; the saved value is kept and means the film's picture now. Applies on the next picture. Registry `DlssNRFlowDivider` |
 | Motion vectors: For DLSS SR | Auto (Camera) | The vectors DLSS Super Resolution takes as it enlarges. *Auto (Camera)*: each block drawn to the global motion found on blurred frames as a camera moves, unless it moves on its own (*The camera model*). *Raw*: Optical Flow as it comes, which made DLSS SR shimmer more (*DLSS Super Resolution*). Both leave the picture on a cut. Greyed without DLSS SR. Registry `MotionForDlssSR`, 0 *Auto*, 1 *Raw* |
 | Motion vectors: For DLSS 5 NR | Auto (Camera) | The vectors DLSS 5 NR's network takes, *Auto (Camera)* or *Raw*: with the first it shimmers less (*Temporal stabilizer*, the vectors to the network). Its stabilizer always takes the raw ones. Greyed without DLSS 5 NR. Registry `MotionForDlssNR`, 0 *Auto*, 1 *Raw* |
 | Motion vectors: For DLAA | Auto (Camera, strict) | The vectors the Picture cleaner takes, and DLSS SR where it enlarges nothing (its DLAA box). *Auto (Camera, strict)*: the camera model's, a block keeping a motion of its own only where it matches the two frames at least twice as well as the global motion (*Its vectors*). *Camera*, *Raw*: as for DLSS SR. Greyed without either. Registry `MotionForDlaa`, 0 *Auto*, 1 *Raw*, 2 *Camera* |
-| Motion vectors: For EchoFG, OccFGv2 | Auto (Raw) | What the frame generation's and the hiccups' made pictures stand on; NVIDIA VFG measures its own. *Auto (Raw)*: Optical Flow raw where it runs, EchoStorm elsewhere. *Camera + raw, Edge Aegis*: better edges under heavy grain (its own section). *EchoStorm*, *EchoStorm, Edge Aegis*: EchoFG's own estimate on the pair, with Edge Aegis or without (*Edge Aegis*). Registry `MotionForMade`, 0 *Auto*, 5 *Camera + raw, Edge Aegis*, 3 *EchoStorm*, and 3 with `MotionEdgeAegis` 1 for *EchoStorm, Edge Aegis*, as older builds read it; 1, 2 and 4, entries no longer offered, are read as *Auto* |
+| Motion vectors: For EchoFG, OccFG | Auto (Raw) | What the frame generation's and the hiccups' made pictures stand on; NVIDIA VFG measures its own. *Auto (Raw)*: Optical Flow raw where it runs, EchoStorm elsewhere. *Camera + raw, Edge Aegis*: better edges under heavy grain (its own section). *EchoStorm*, *EchoStorm, Edge Aegis*: EchoFG's own estimate on the pair, with Edge Aegis or without (*Edge Aegis*). Registry `MotionForMade`, 0 *Auto*, 5 *Camera + raw, Edge Aegis*, 3 *EchoStorm*, and 3 with `MotionEdgeAegis` 1 for *EchoStorm, Edge Aegis*, as older builds read it; 1, 2 and 4, entries no longer offered, are read as *Auto* |
 | Motion vectors: Edge Aegis at half resolution on 4K sources | on | Edge Aegis on a picture more than 2560 wide at half its size, the vectors brought back, with either entry that has it: the same picture under *Camera + raw, Edge Aegis* for two thirds of the time, a better one on EchoStorm's for a third (*Edge Aegis*). Registry `MotionEdgeAegisHalf` |
 
 ### Presentation
@@ -4262,7 +4291,7 @@ See *Frame generation*. Direct3D 11 and render ahead.
 | Render ahead: a refresh chosen for each picture | on | See *Render ahead* and *A refresh chosen for every picture*. Gives every picture a refresh chosen in advance, and starts each early enough for it. Needs Direct3D 11, and the flip model for the first of the two. Registry `DlssRenderAhead` |
 | *Frame pacing workarounds*, greyed with render ahead off: | | |
 | Hide the cadence hiccup at a scene change | off | See *Cadence slips: on a scene cut, or a picture made between two*. The refresh a film at 23.976, 29.97 or 59.94 fps owes a screen at 60Hz every few seconds -- two pictures in a row held three refreshes at 23.976 -- waits for the next scene change, where it is not seen. It runs only where such hiccups come often: 23.976, 29.97 and 59.94 fps at 60Hz (and 120 or 144Hz), 23.976 fps on a 24Hz mode and 24 fps on 23.976Hz; elsewhere nothing is copied or measured and the statistics' *Hiccups* line says `none at this frame rate`. Called *Hide the 60Hz hiccup on scene changes* until December 2026. Registry `CadenceSlips` 1 |
-| Otherwise, an interpolated frame (VFG, else OccFGv2) | off | When no scene change comes in time, the refresh added shows a frame made between the two pictures: NVIDIA VFG's where it runs, with the Frame generation tab's *VFG model*, stepped down before the first hiccup where it has no time for a refresh, high to medium to low; OccFGv2's otherwise, and for a hiccup VFG has no time for, then EchoFG's where OccFGv2 has none either, on the motion *For EchoFG, OccFGv2* gives it. See *NVIDIA VFG's, since December 2026*. Needs the box above, and Direct3D feature level 11_1. Called *Otherwise, show an interpolated frame (EchoFG)* until December 2026. Registry `CadenceSlips` 2 |
+| Otherwise, an interpolated frame (VFG, else OccFGv3) | off | When no scene change comes in time, the refresh added shows a frame made between the two pictures: NVIDIA VFG's where it runs, with the Frame generation tab's *VFG model*, stepped down before the first hiccup where it has no time for a refresh, high to medium to low; OccFGv3's otherwise, and for a hiccup VFG has no time for, then EchoFG's where OccFGv3 has none either, on the motion *For EchoFG, OccFG* gives it. See *NVIDIA VFG's, since December 2026*. Needs the box above, and Direct3D feature level 11_1. Called *Otherwise, show an interpolated frame (EchoFG)* until December 2026. Registry `CadenceSlips` 2 |
 | Windows 23Hz stutter: rebuild the swap chain | on | See *A swap chain that starts skipping flips*. A bug of Windows' graphics kernel, which after a while at 23.976Hz holds every picture to 1/23 s: the swap chain is rebuilt when pictures ready in time are shown late. Unticked, the stutter stays as Windows leaves it. Registry `SwapChainRenew` |
 | Show statistics | off | The statistics over the picture; Ctrl+J in MPC-HC |
 | Size | Fixed size | Whether the statistics keep their size or grow with the window. Out of the presets since December 2026, as the rest of this tab |
@@ -4418,8 +4447,8 @@ steps work in.
 | Scaling | From what size to what size, and what does it, with all it costs: the processor's second turn after DLSS 5 NR or the Picture cleaner, DLSS SR, or an mpv prescaler, each with the resize shader that finishes the job; under DLSS SR a *motion* line only when it was given no vectors, and why. `SuperResolution*` when the driver's Super Resolution runs, and `(No Super Resolution when chroma by shaders)` when it was asked for on a 4:4:4 picture. When the processor resized in its own step, a time here is only the resize shader copying the picture to its place -- a film with black bars, or one in a window -- and the line says `placed by the shaders`: 0.5 ms for a 2.39:1 film on a 4K screen, which is not Super Resolution's (that is in the processor's time). With *DLSS SR* ticked and not enlarging, a sub-line says why |
 | DLAA | *Apply DLAA Picture cleaner*: DLSS's DLAA, its preset and the size it runs at; its vectors are on the *Motion* step. Where it runs: before the *Scaling* step at the film's size, or after it at the size the picture is shown at; before DLSS 5 NR on the same side, or after it with *Run it after DLSS 5 NR*. Asked for and not running, it says why |
 | Finish | What runs at the size the picture is shown at: a correction, the tone mapping, the sharpening and its level, the player's shaders, the grain, the dither |
-| Cadence | With *Hide the cadence hiccup at a scene change*: the picture copied out of the back buffer and measured for a scene change, every picture while a hiccup may come. Under it, *VFG*, *OccFGv2* or *EchoFG* makes `one frame per hiccup` (*Otherwise, an interpolated frame (VFG, else OccFGv2)*): VFG with its model, the others with the reason it is not VFG's, or OccFGv2's, where there is one: `no VFG compatible GPU`, `VFG runtime not detected`, `VFG too slow`, `OccFGv2 too slow`. VFG's time is a low one of its last nine, the others' the median of their last nine on the GPU, each brought to the GPU's clock of the moment; in brackets, since it is made every few seconds and not for every picture. A driver leaves a GPU that is a third busy at a fraction of its clock, so that the same frame may read 5 ms and 20 from one moment to the next. OccFGv2's also follows the picture, having motions to choose between only where those around a pixel disagree: over 44 s of one film at 3840x1600, 2.0 ms on its quietest scene and 3.4 on its busiest, and the same again when it was played again. The motion it stands on, where it is measured on the pair, is on the *Motion* step; the two together decide whether one is made |
-| Frame gen | With *Frame generation*: who makes the pictures -- VFG and its model, with the one left as too slow for this GPU; OccFGv2 or EchoFG, with why it is not the one before; *RIFE, else EchoFG*, or *OccFGv2 + RIFE*, and under it a line *RIFE*: what it runs on, and of the pictures to make how many it made in time --, the rate held, *every refresh* without a target or on a screen that has no mode for it, and in brackets what one picture made costs the GPU; their motion is on the *Motion* step, and EchoFG's time here is the picture alone. Under it, how many were made, and how many shown as the drawn picture nearer them, at a cut (`at cuts`) or for want of time (`too late`); and *screen*, the display mode the player asked for and was given the target's rate instead of. Where the film is on the screen against its time is *On screen*'s. On a screen no faster than the film, *nothing to make* and the two rates; `off` and why, where *NVIDIA VFG* is chosen and does not run |
+| Cadence | With *Hide the cadence hiccup at a scene change*: the picture copied out of the back buffer and measured for a scene change, every picture while a hiccup may come. Under it, *VFG*, *OccFGv3*, *OccFGv2* or *EchoFG* makes `one frame per hiccup` (*Otherwise, an interpolated frame (VFG, else OccFGv3)*): VFG with its model, the others with the reason it is not VFG's, or OccFGv3's, where there is one: `no VFG compatible GPU`, `VFG runtime not detected`, `VFG too slow`, `OccFGv3 too slow`. VFG's time is a low one of its last nine, the others' the median of their last nine on the GPU, each brought to the GPU's clock of the moment; in brackets, since it is made every few seconds and not for every picture. A driver leaves a GPU that is a third busy at a fraction of its clock, so that the same frame may read 5 ms and 20 from one moment to the next. OccFGv2's also follows the picture, having motions to choose between only where those around a pixel disagree: over 44 s of one film at 3840x1600, 2.0 ms on its quietest scene and 3.4 on its busiest, and the same again when it was played again. The motion it stands on, where it is measured on the pair, is on the *Motion* step; the two together decide whether one is made |
+| Frame gen | With *Frame generation*: who makes the pictures -- VFG and its model, with the one left as too slow for this GPU; OccFGv3, OccFGv2 or EchoFG, with why it is not the one before; *RIFE, else EchoFG*, or *OccFGv2 + RIFE*, and under it a line *RIFE*: what it runs on, and of the pictures to make how many it made in time --, the rate held, *every refresh* without a target or on a screen that has no mode for it, and in brackets what one picture made costs the GPU; their motion is on the *Motion* step, and EchoFG's time here is the picture alone. Under it, how many were made, and how many shown as the drawn picture nearer them, at a cut (`at cuts`) or for want of time (`too late`); and *screen*, the display mode the player asked for and was given the target's rate instead of. Where the film is on the screen against its time is *On screen*'s. On a screen no faster than the film, *nothing to make* and the two rates; `off` and why, where *NVIDIA VFG* is chosen and does not run |
 
 Each time is the mean of the last 32 pictures, measured on the GPU with timestamps read back
 later, never waited for, and only while the statistics are shown. A step whose text does not
@@ -4832,7 +4861,7 @@ one, or a picture made for one (written on a line of its own, at its own time be
 and whether the slips' detector called it a cut; its cut columns hold that detector's measures
 when DLSS Super Resolution's own does not run. `pacing_report.py` counts the slips of a 3:2
 cadence and how each was taken. `MPCVR_CADENCE_NOCUT=1` traces what the detector says and takes
-no slip on it, so that every slip is forced and, with *Otherwise, an interpolated frame (VFG, else OccFGv2)*,
+no slip on it, so that every slip is forced and, with *Otherwise, an interpolated frame (VFG, else OccFGv3)*,
 covered by one;
 `MPCVR_CADENCE_DUMP=<folder>` keeps the first six made pictures (see *Cadence slips*).
 
@@ -4995,12 +5024,16 @@ playback_test.exe --toggle --file <mkv> --seek 1740   a real film, split and dec
 playback_test.exe --file <film> --cadence N   the cadence slips: 0 where they fall, 1 on a cut, 2 else made
 playback_test.exe --file <film> --peakcuts 0|1   the measured peak starts over at a cut or not (pacing_report.py --peak)
 playback_test.exe --nrscale 70 --nrscaleto 100   DLSS 5 NR's working size, and another taken while it plays; 0 is Auto
-playback_test.exe --file <film> --framegen N --fgtarget N   the frame generation (0 off .. 3 EchoFG, 5 RIFE, 6 OccFGv2, 7 OccFGv2 + RIFE), the screen put at N Hz for it (2 to 4: so many times the film)
+playback_test.exe --file <film> --framegen N --fgtarget N   the frame generation (0 off .. 3 EchoFG, 5 RIFE, 6 OccFGv2, 7 OccFGv2 + RIFE, 8 OccFGv3), the screen put at N Hz for it (2 to 4: so many times the film)
 playback_test.exe --file <film> --framegen 2 --vfgquality N   NVIDIA VFG's model, 0 low .. 2 high (--hz N: the screen at N Hz for the run)
 playback_test.exe --file <film> --framegen 3 --fgtarget 60 --playerhz N   N Hz asked for as a player does, the graph built: the mode the renderer gave, put back after
 playback_test.exe --file <film> --motionsr N --motionnr N --motiondlaa N --motionmade N --flowdivider N   the motion vectors of each list, Optical Flow's resolution (--edgeaegishalf 0|1, --nrstab N: the stabilizer)
 dlssnr_harness.exe --tfgmotion --fgocc2   the sources of motion with OccFGv2 making the pictures, and not EchoFG
 dlssnr_harness.exe --tfgmotion --fgvariants   Optical Flow run otherwise and the combined vectors, on the scenes and EchoFG on the film
+dlssnr_harness.exe --tfggen --fggens occ2,occ3 --fgpasses   OccFGv3 against OccFGv2, and what each of its passes costs; --fgfilm <file> and
+                                  --fgstretches first:count,..: raw 1920x1080 RGB frames in place of the bench's film
+python tools\dlssnr_probe\occ_flow\to_hlsl.py [trained.pt]   OccFGv3's network written as the filter's shaders; windows.py, scenes.py and train.py
+                                  beside it gather what it learns from and train it
 dlssnr_harness.exe --tfggen --fggens echo,riferender   RIFE as the filter runs it, against EchoFG (--fgsize 2160, --fgstep 4): its
                                   runtime beside the harness (MPCVR_RIFE_DIR), its model in models\rife; on TensorRT
                                   for RTX where MPCVR_RIFE_TRT_DIR names its folder (MPCVR_RIFE_ENGINE=dml|trt forces one)

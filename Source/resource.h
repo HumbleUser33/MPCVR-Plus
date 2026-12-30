@@ -15,6 +15,7 @@
 //               Shaders/mpv/mpv_shaders.py: do not number these by hand
 //   2100-2149   frame generation: the motion, the generators
 //   2150-2169   the deblocking network's layers
+//   2170-2219   OccFGv3's passes and its network's layers
 //   1200-1399   our controls                     (upstream stops at 1065)
 //   4020-4099   our controls, once 1200-1399 was full (the frame generation branch's
 //               1371-1380 among it)
@@ -308,6 +309,47 @@
 #define IDF_CS_11_ECHO_JUDGE_WEIGH        2141
 #define IDF_CS_11_ECHO_JUDGE_DRAW         2142
 #define IDF_CS_11_ECHO_JUDGE_GRAIN        2143
+// OccFGv3's passes (Source/FrameGen/occ/OccSynth3.cpp), loaded by their place in its list, then its network's
+// layers, in the order Occ3Layers.h has them
+#define IDF_CS_11_OCC3_FIRST            2170
+#define IDF_CS_11_OCC3_HALF             2170
+#define IDF_CS_11_OCC3_QUARTER          2171
+#define IDF_CS_11_OCC3_SMALL            2172
+#define IDF_CS_11_OCC3_FIELDS           2173
+#define IDF_CS_11_OCC3_COARSE           2174
+#define IDF_CS_11_OCC3_COARSEMEAN       2175
+#define IDF_CS_11_OCC3_FLOOR            2176
+#define IDF_CS_11_OCC3_BLOCKS           2177
+#define IDF_CS_11_OCC3_TRY32            2178
+#define IDF_CS_11_OCC3_SETTLE32         2179
+#define IDF_CS_11_OCC3_TAKE32           2180
+#define IDF_CS_11_OCC3_TRY16            2181
+#define IDF_CS_11_OCC3_SETTLE16         2182
+#define IDF_CS_11_OCC3_TAKE16           2183
+#define IDF_CS_11_OCC3_CARRY            2184
+#define IDF_CS_11_OCC3_OWN              2185
+#define IDF_CS_11_OCC3_WAY              2186
+#define IDF_CS_11_OCC3_TRIES            2187
+#define IDF_CS_11_OCC3_GATHER           2188
+#define IDF_CS_11_OCC3_SCORE            2189
+#define IDF_CS_11_OCC3_WEIGH            2190
+#define IDF_CS_11_OCC3_SMOOTH           2191
+#define IDF_CS_11_OCC3_DRAW             2192
+#define IDF_CS_11_OCC3_NET_SKETCH0      2193
+#define IDF_CS_11_OCC3_NET_SKETCH1      2194
+#define IDF_CS_11_OCC3_NET_LOOK         2195
+#define IDF_CS_11_OCC3_NET_DOWN16       2196
+#define IDF_CS_11_OCC3_NET_MID16        2197
+#define IDF_CS_11_OCC3_NET_DOWN32       2198
+#define IDF_CS_11_OCC3_NET_DEEP0        2199
+#define IDF_CS_11_OCC3_NET_DEEP1        2200
+#define IDF_CS_11_OCC3_NET_UP16         2201
+#define IDF_CS_11_OCC3_NET_JOIN16       2202
+#define IDF_CS_11_OCC3_NET_UP8          2203
+#define IDF_CS_11_OCC3_NET_JOIN8        2204
+#define IDF_CS_11_OCC3_NET_LAST8        2205
+#define IDF_CS_11_OCC3_NET_CORRECT      2206
+#define IDF_CS_11_OCC3_NET_CONTEXT      2207
 #define IDC_EDIT1                       1001
 #define IDC_EDIT2                       1002
 #define IDC_EDIT_DISPLAYMAX             1003

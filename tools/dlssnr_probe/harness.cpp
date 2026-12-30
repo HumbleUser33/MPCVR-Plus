@@ -1029,6 +1029,7 @@ static int RunOracle(ID3D11Device* dev, ID3D11DeviceContext* ctx, CDlssNR& dlss,
 #include "fgmotion_suite.inl"
 #include "stab_sharp_suite.inl"
 #include "fggen_suite.inl"
+#include "fgdump_suite.inl"
 #include "motionshare_suite.inl"
 #include "fgport_suite.inl"
 #include "dlaa_suite.inl"
@@ -1210,6 +1211,21 @@ int wmain(int argc, wchar_t** argv)
 	const bool temporalFgMotion = hasArg(L"--tfgmotion");       // every source of motion for frame generation, against the truth; --fgvariants: Optical Flow run otherwise; --fgfilmonly, --fgscenesonly: half of it; --fgea: Edge Aegis on the 4K film; --fgechoscale: EchoStorm's analysis scales on the film; --fgcamera: the camera model's vectors on the film, clean then grained (--fggrainonly: grained only); --fgcombine: the proved or camera field given the raw vectors, through Edge Aegis with and without a backward field
 	temporal::g_fgOcc2 = hasArg(L"--fgocc2");                   // --tfgmotion's pictures made by OccFGv2, not EchoFG
 	const bool temporalFgGen = hasArg(L"--tfggen");             // every frame generator on a film, against the truth
+	std::wstring fgDumpIn, fgDumpOut;                           // --fgdump <pairs.r8> <out.flow>: Optical Flow's vectors for many pairs, to learn from
+	int fgDumpW = 960, fgDumpH = 540, fgDumpGrid = 4, fgDumpPerf = 1;
+	for (int i = 1; i + 2 < argc; i++) {
+		if (!wcscmp(argv[i], L"--fgdump")) {
+			fgDumpIn = argv[i + 1];
+			fgDumpOut = argv[i + 2];
+		} else if (!wcscmp(argv[i], L"--fgdumpsize")) {
+			swscanf_s(argv[i + 1], L"%dx%d", &fgDumpW, &fgDumpH);
+		} else if (!wcscmp(argv[i], L"--fgdumpgrid")) {
+			fgDumpGrid = _wtoi(argv[i + 1]);
+		} else if (!wcscmp(argv[i], L"--fgdumpperf")) {
+			fgDumpPerf = _wtoi(argv[i + 1]);
+		}
+	}
+	const bool temporalFgDump = !fgDumpOut.empty();
 	const bool temporalMotionShare = hasArg(L"--tmotionshare"); // the motion measured once for everyone, against each one's own
 	const bool temporalFgPort = hasArg(L"--tfgport");           // the filter's NVIDIA VFG against the bench's
 	const bool temporalDlaa = hasArg(L"--tdlaa");               // the DLAA as a picture cleaner on grained film, with each kind of vectors; --tdlaapart a|b
@@ -1220,6 +1236,7 @@ int wmain(int argc, wchar_t** argv)
 	int fgMotionAt = 0;                             // --fgmotionat 1080: with --fgsize 2160, the motion at 1080p, scaled up
 	temporal::FgGenOptions fgOptions;               // --fggrain 1|2, --fgfiltercells, --fgechograin 1, and OccFG's rules:
 	std::wstring occModes = L"7", occTau, occKappa, occRamp, occCap;   // --fgoccmodes, --fgocctau, --fgocckappa, --fgoccramp, --fgocccap: lists, a row for each of their combinations
+	temporal::g_fgPasses = hasArg(L"--fgpasses");
 	fgOptions.bFilterCells = hasArg(L"--fgfiltercells");
 	fgOptions.bCellVectors = hasArg(L"--fgcellvectors");
 	fgOptions.bPairLog = hasArg(L"--fgpairlog");
@@ -1284,6 +1301,8 @@ int wmain(int argc, wchar_t** argv)
 			fgVfgMode = std::clamp(_wtoi(argv[i + 1]), 0, 2);
 		} else if (!wcscmp(argv[i], L"--fgfilm")) {
 			temporal::g_fgFilm = argv[i + 1];
+		} else if (!wcscmp(argv[i], L"--fgstretches")) {
+			temporal::g_fgStretches = argv[i + 1];
 		} else if (!wcscmp(argv[i], L"--fgfeatures")) {
 			fgOptions.features = argv[i + 1];
 		} else if (!wcscmp(argv[i], L"--fgsave")) {
@@ -1352,7 +1371,7 @@ int wmain(int argc, wchar_t** argv)
 		temporalStabBench, temporalStabSharp, temporalUpscale, temporalUpscaleCost, temporalChroma, temporalSharpen, temporalClean, temporalMpvPort,
 		temporalDownPort, temporalDownscale, temporalDither, temporalGrain, temporalToneMap, temporalHdrCurve, temporalHdrTune, temporalSR, temporalSRQuality, temporalSRStill, temporalSRPort,
 		temporalPipeline, temporalNRScale, temporalSRClip, temporalSRCut, temporalCutScan, temporalAutoMask, temporalLogo,
-		temporalCadence, temporalCadenceCut, temporalCadenceMade, temporalEchoPerf, temporalFgMotion, temporalFgGen, temporalMotionShare, temporalFgPort, temporalDlaa };
+		temporalCadence, temporalCadenceCut, temporalCadenceMade, temporalEchoPerf, temporalFgMotion, temporalFgGen, temporalFgDump, temporalMotionShare, temporalFgPort, temporalDlaa };
 	if (std::count(std::begin(suites), std::end(suites), true) > 1) {
 		Head("Result");
 		printf("  more than one suite named: the harness runs one a call, give each its own\n");
@@ -1363,7 +1382,7 @@ int wmain(int argc, wchar_t** argv)
 	}
 	if (temporal || temporalOracle || temporalEffect || temporalFlow
 			|| temporalStab || temporalStabPort || temporalStabBench || temporalStabSharp || temporalUpscale || temporalUpscaleCost || temporalChroma || temporalSharpen || temporalClean || temporalMpvPort || temporalDownPort || temporalDownscale || temporalDither || temporalGrain || temporalToneMap || temporalHdrCurve || temporalHdrTune || temporalSR || temporalSRQuality || temporalSRStill || temporalSRPort || temporalPipeline || temporalNRScale || temporalSRClip || temporalSRCut || temporalCutScan || temporalAutoMask || temporalLogo
-			|| temporalCadence || temporalCadenceCut || temporalCadenceMade || temporalEchoPerf || temporalFgMotion || temporalFgGen
+			|| temporalCadence || temporalCadenceCut || temporalCadenceMade || temporalEchoPerf || temporalFgMotion || temporalFgGen || temporalFgDump
 			|| temporalMotionShare || temporalFgPort || temporalDlaa) {
 		int srRefs = 0;   // --srrefs N: only the first N references
 		int dlaaPart = 0;   // --tdlaapart a|b: the DLAA at the film's size only, or before and after the scaling only
@@ -1395,6 +1414,7 @@ int wmain(int argc, wchar_t** argv)
 			: temporalMotionShare ? temporal::RunMotionShare(dev, ctx)
 			: temporalFgPort ? temporal::RunFgPort(dev, ctx)
 			: temporalDlaa ? temporal::RunDlaa(dev, ctx, srDllPath.c_str(), srRefs, dlaaPart, dlaaRows.c_str(), dlaaScenes.c_str(), dlaaGrains.c_str())
+			: temporalFgDump ? temporal::RunFgDump(dev, ctx, fgDumpIn, fgDumpOut, (UINT)fgDumpW, (UINT)fgDumpH, (UINT)fgDumpGrid, fgDumpPerf)
 			: temporalFgGen ? temporal::RunFgGen(dev, ctx, fgGens, fgSize, fgStep, fgSource, (unsigned)fgVfgMode, fgSave, fgAt, hasArg(L"--fghdr"), fgMotionAt, fgOptions)
 			: temporalLogo ? temporal::RunLogo(dev, ctx, hasArg(L"--real") ? 2 : hasArg(L"--study") ? 1 : 0, logoFilm.c_str())
 			: temporalAutoMask ? temporal::RunAutoMask(dev, ctx, dlss, autoMaskClip.c_str(), autoMaskSkin)
