@@ -1,9 +1,9 @@
 # The reference numbers
 
-`run_all_report.txt` here is what the whole battery measured on 30 December 2026, on an
+`run_all_report.txt` here is what the whole battery measured on 31 December 2026, on an
 RTX 4060 (driver 621.40) with the Windows desktop in HDR, Windows' hardware-accelerated GPU
 scheduling on and NVIDIA's *Prefer maximum performance* set in the driver's global settings,
-all fifty-one steps green. The filter and the tools are the code of `521559bc`, as the
+all fifty-one steps green. The filter and the tools are the code of `c9c06e5a`, as the
 report's commit line says, both built by MSVC 14.44, and every step is of the one run. `run_all.cmd` masks
 the working folder and the user's profile in it (`<repo>`, `%USERPROFILE%`). It is the thing a
 merge from upstream is compared against, at step 8 of
@@ -38,6 +38,23 @@ down. The tables move with:
 So the baseline is a local artefact of a known-good state, not a universal truth. When a
 merge lands and the numbers are explained, replace this file with the new report — that is
 step 10.
+
+## 31 December 2026: OccFGv3 + RIFE, and OccFGv2 gone
+
+Against the report of 30 December (`521559bc`), 4657 rows compared, 27 moved, none gone and none new, no failure in either;
+fifty-one steps, on the same machine, driver and saved settings. The code since is `df3bfc47` to `c9c06e5a`: OccFGv3 with RIFE's motion
+beside its own, and OccFGv2 and OccFGv2 + RIFE taken out, OccFGv3 having done better than either in as much time.
+
+- **What changed is in words and tables the comparison does not read**, so it was read by eye. In "the picture made for a cadence slip",
+  what was asked of OccFGv2 is asked of OccFGv3, at 1080p and 2160p: its picture stepped down is EchoFG's and its own again once
+  asked for, the pictures made from a pair's kept passes are to the byte those made from nothing, and the passes are kept only
+  under the pair's own name. What it takes there: 3.34 ms for the first picture of a pair and 1.71 for each after it at 1080p, 4.17 and 2.10 at
+  2160p. *What the Settings page greys* has lost OccFGv2's rows and gained OccFGv3 + RIFE's.
+- The 27 rows that moved are none of them the code's: 14 of the logo step, its logos through x264 alone, by 0.7 dB at most, as from one run to
+  the next; 5 of "HDR settings changed while playing", 0.7 of a picture a second counted over a moment; 8 of times, VFG's, 6.34 ms a picture for
+  6.53, the Totals of the snapshot step and of the HDR curve's, 0.1 ms, and the pipeline's from upload to done, 9.66 ms for 12.77.
+- **What this report does not hold** is RIFE, whose models are not in the repository, nor the shots both generators were made for:
+  [FG_BENCH.md](../FG_BENCH.md) gives the figures and the commands.
 
 ## 30 December 2026: OccFGv3
 
