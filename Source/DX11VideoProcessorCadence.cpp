@@ -775,20 +775,25 @@ void CDX11VideoProcessor::FgJudge()
 	// time, and 5 frames were shown late and 2 left out in 40 s, where EchoFG alone had none; at
 	// 1280x720 behind DLSS 5 NR and DLSS SR, it made 476 of 2100 in time at 22.0 ms, and 202
 	// pictures had no time, 618 frames were left out and 415 shown late, where EchoFG alone had 1, 1
-	// and 4. Until the pictures' size changes (CFrameMaker::Take).
-	if (m_FrameMaker.MakesRife()) {
+	// and 4. Until the pictures' size changes (CFrameMaker::Take). Not for what came short before it was
+	// ready: chosen as a film plays, its session is made and warmed up on the GPU the film is drawn by, a
+	// second in which 4 to 5 pictures had no time and as many came late, and those and one or two more left it
+	// for good 3 times of 5 (until 3.9; playback_test --framegento 9).
+	const unsigned nMissed = m_PresentSchedule.FramesNotMade() + m_PresentSchedule.FramesLate();
+	if (!m_FrameMaker.MakesRife()) {
+		m_fgRifeJudgedShort = nMissed;
+	} else {
 		const uint64_t frames = m_FrameMaker.RifeFrames(), taken = m_FrameMaker.RifeTaken();
-		const unsigned nShort = m_PresentSchedule.FramesNotMade() + m_PresentSchedule.FramesLate();
-		if (frames < m_fgRifeJudgedFrames || taken < m_fgRifeJudgedTaken || nShort < m_fgRifeJudgedShort || m_bFgJudgeHeld) {
+		if (frames < m_fgRifeJudgedFrames || taken < m_fgRifeJudgedTaken || nMissed < m_fgRifeJudgedShort || m_bFgJudgeHeld) {
 			m_fgRifeJudgedFrames = frames;   // started again, or the screen changing
 			m_fgRifeJudgedTaken = taken;
-			m_fgRifeJudgedShort = nShort;
+			m_fgRifeJudgedShort = nMissed;
 		} else if (frames - m_fgRifeJudgedFrames >= 240) {
 			const uint64_t n = frames - m_fgRifeJudgedFrames, inTime = taken - m_fgRifeJudgedTaken;
-			const unsigned shortNow = nShort - m_fgRifeJudgedShort;
+			const unsigned shortNow = nMissed - m_fgRifeJudgedShort;
 			m_fgRifeJudgedFrames = frames;
 			m_fgRifeJudgedTaken = taken;
-			m_fgRifeJudgedShort = nShort;
+			m_fgRifeJudgedShort = nMissed;
 			if (inTime * 8 < n || (uint64_t)shortNow * 24 > n) {
 				const double ms = m_FrameMaker.RifeMs();
 				m_FrameMaker.GiveUpRife(std::format(L"too slow here: {} of {} in time, {} frames short, {:.1f} ms a picture", inTime, n, shortNow, ms));

@@ -3608,6 +3608,9 @@ for GPUs well above the 4060.
   late and 2 skipped in 40 s, where EchoFG alone had none; behind DLSS 5 NR and DLSS SR at 1280x720,
   202 pictures had no time, 618 frames were skipped and 415 shown late, where EchoFG alone had 1, 1
   and 4. Left after its first 240, it gave 4, 0 and 0 in the first, and 11, 1 and 1 in the second.
+  What came short before it was ready is not held against it (since 3.9): chosen while a film plays,
+  it is made and warmed up on the GPU the film is drawn by, some ten pictures suffer for it in that
+  second, and it was left for good 3 times of 5.
 - **Its model** is in half floats, which the tensor cores take, with its end cut off: the network
   gives the motion it found to each picture and the mask that blends them, and the filter warps and
   blends the two pictures itself, in 32-bit floats, at the pictures' size. That gives back what half
