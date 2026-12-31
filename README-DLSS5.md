@@ -3681,9 +3681,9 @@ for, to the low one, then OccFGv3, then EchoFG: when an interval's pictures take
 nine tenths of it -- the high model above, known as soon as it is loaded -- or when one picture in
 eight had no time over some five seconds at 60Hz. One whose refresh had gone by before it could be
 asked for counts too (since 3.6): a GPU kept busy enough loses them all there, none was ever made short,
-and nothing was left for a cheaper one. In MPC-HC at 4K, the GPU given 115 copies of a 4K picture with
-each of the film's (`MPCVR_GPU_STALL=1,115`), VFG's medium model gives way to the low one, to OccFGv2 and
-to EchoFG in 22 seconds; with the clock of the RTX 4060 held to 550 MHz, in 14. EchoFG has no time either under those copies, and the film then loses one picture in five that
+and nothing was left for a cheaper one. At 4K, the GPU given 115 copies of a 4K picture with
+each of the film's (`MPCVR_GPU_STALL=1,115`), VFG's medium model gives way to the low one, to OccFGv3 and
+to EchoFG in 31 seconds; in MPC-HC with the clock of the RTX 4060 held to 550 MHz, and OccFGv2 in OccFGv3's place, in 14. EchoFG has no time either under those copies, and the film then loses one picture in five that
 it does not lose with the frame generation off. The statistics name the model that was too slow.
 OccFGv3 is left for EchoFG by the count alone: where one picture in eight has no time, until the
 picture's size or the setting changes. One in twenty was enough for VFG until then, and the first
@@ -3768,18 +3768,18 @@ known here from that simulation alone: the screen of the machine stops at 120.
 On the screen, in the MPC-HC copy full screen at 4K and 120Hz on an RTX 4060, the 800-line test film
 at 23.976 fps through the video processor with RTX Video HDR, 22 s a run: past the film's first
 seconds, every frame of 2x, 3x and 4x was on the refresh it was planned for, with VFG and with
-OccFGv2, by the pacing trace. What the GPU was busy, as `nvidia-smi` has it:
+OccFGv3, by the pacing trace. What the GPU was busy, as `nvidia-smi` has it:
 
 | At 120Hz | Screen's own | 4x | 3x | 2x |
 |---|---|---|---|---|
 | Pictures shown a second | 120 | 96 | 72 | 48 |
 | NVIDIA VFG, medium | 95 % | 74 % | 60 % | 38 % |
-| OccFGv2 | 54 % | 48 % | - | 28 % |
-| OccFGv2 + RIFE (DirectML) | RIFE given up, too slow | - | 83 % | 58 % |
+| OccFGv3 | 49 % | 44 % | - | 30 % |
+| OccFGv3 + RIFE (DirectML) | 95 % | - | 79 % | 45 % |
 
-RIFE's motion had no time for a picture every refresh there, and was left for OccFGv2 alone; it kept
-up with three times the film and with twice. At 60Hz with 2x the three are busy 36, 27 and 38 % of
-the time, and OccFGv2 36 % with *Screen's own*.
+At a picture every refresh there, RIFE's motion, 13 to 17 ms each, has time for two pictures of the four at
+most, and OccFGv3 makes the others alone; with three times the film and with twice it keeps up. At 60Hz with 2x the three are busy 36, 28 and 39 % of
+the time, and OccFGv3 36 % with *Screen's own*.
 
 **A film that does not fit the screen's rate** -- 23.976 fps on 60Hz, 29.97 on 60, 23.976 on
 120 -- owes it a refresh now and then, the cadence's hiccup (*Cadence slips*), and it is
