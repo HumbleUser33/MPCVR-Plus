@@ -86,6 +86,88 @@ inline LRESULT CALLBACK PaintTabs(HWND tabs, UINT msg, WPARAM wp, LPARAM lp,
 	return DefSubclassProc(tabs, msg, wp, lp);
 }
 
+// Group boxes are decorative sibling buttons. The native button can paint an
+// enabled frame synchronously during WM_ENABLE with the system's light palette,
+// even though the next normal tab paint uses the host's dark palette. Own the
+// dark painting and the state-change repaint together; leave the light host native.
+inline LRESULT CALLBACK PaintGroupBox(HWND box, UINT msg, WPARAM wp, LPARAM lp,
+	UINT_PTR id, DWORD_PTR)
+{
+	if (msg == WM_NCDESTROY) {
+		RemoveWindowSubclass(box, PaintGroupBox, id);
+	} else if (msg == WM_ENABLE || msg == WM_PAINT || msg == WM_PRINTCLIENT || msg == WM_ERASEBKGND) {
+		const bool ownDC = msg == WM_ENABLE || msg == WM_PAINT;
+		HDC probe = ownDC ? GetDC(box) : reinterpret_cast<HDC>(wp);
+		const auto colors = probe ? Palette::From(GetParent(GetParent(box)), probe) : Palette{};
+		if (ownDC && probe) ReleaseDC(box, probe);
+		if (colors.face) {
+			if (msg == WM_ENABLE) {
+				// EnableWindow has already set WS_DISABLED. Do not let the native
+				// button draw its light frame directly over the dark one.
+				InvalidateRect(box, nullptr, FALSE);
+				return 0;
+			}
+			if (msg == WM_ERASEBKGND) return 1;
+			PAINTSTRUCT ps{};
+			HDC dc = msg == WM_PAINT ? BeginPaint(box, &ps) : probe;
+			if (dc) {
+				const int saved = SaveDC(dc);
+				if (saved) {
+					RECT client{};
+					GetClientRect(box, &client);
+					if (const auto font = SendMessageW(box, WM_GETFONT, 0, 0)) {
+						SelectObject(dc, reinterpret_cast<HFONT>(font));
+					}
+					TEXTMETRICW tm{};
+					GetTextMetricsW(dc, &tm);
+					const bool enabled = IsWindowEnabled(box) != FALSE;
+					const auto blend = [](COLORREF a, COLORREF b, int percent) {
+						return RGB((GetRValue(a)*(100-percent)+GetRValue(b)*percent)/100,
+							(GetGValue(a)*(100-percent)+GetGValue(b)*percent)/100,
+							(GetBValue(a)*(100-percent)+GetBValue(b)*percent)/100);
+					};
+					RECT frame = client;
+					frame.top += tm.tmHeight / 2;
+					if (HBRUSH border = CreateSolidBrush(blend(colors.background, colors.text, enabled ? 20 : 12))) {
+						FrameRect(dc, &frame, border);
+						DeleteObject(border);
+					}
+					wchar_t label[256]{};
+					const int len = GetWindowTextW(box, label, _countof(label));
+					if (len > 0) {
+						SIZE extent{};
+						GetTextExtentPoint32W(dc, label, len, &extent);
+						const LONG inset = tm.tmAveCharWidth + 2;
+						RECT caption = { inset, 0, inset + extent.cx + 4, tm.tmHeight };
+						if (caption.right > client.right) caption.right = client.right;
+						// Only cover the caption's gap, never the controls inside the frame.
+						FillRect(dc, &caption, colors.face);
+						caption.left += 2;
+						SetBkMode(dc, TRANSPARENT);
+						SetTextColor(dc, enabled ? colors.text : blend(colors.background, colors.text, 55));
+						DrawTextW(dc, label, len, &caption, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+					}
+					RestoreDC(dc, saved);
+				}
+			}
+			if (msg == WM_PAINT) EndPaint(box, &ps);
+			return 0;
+		}
+	}
+	return DefSubclassProc(box, msg, wp, lp);
+}
+
+inline BOOL CALLBACK InstallGroupBox(HWND child, LPARAM)
+{
+	wchar_t name[16]{};
+	GetClassNameW(child, name, _countof(name));
+	if (lstrcmpiW(name, L"Button") == 0 &&
+		(GetWindowLongPtrW(child, GWL_STYLE) & BS_TYPEMASK) == BS_GROUPBOX) {
+		SetWindowSubclass(child, PaintGroupBox, 1, 0);
+	}
+	return TRUE;
+}
+
 inline INT_PTR SectionMessage(HWND section, UINT msg, WPARAM wp, LPARAM lp)
 {
 	const HWND host = GetParent(section);
