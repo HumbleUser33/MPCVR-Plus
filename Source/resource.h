@@ -310,7 +310,7 @@
 #define IDF_CS_11_ECHO_JUDGE_DRAW         2142
 #define IDF_CS_11_ECHO_JUDGE_GRAIN        2143
 // OccFGv3's passes (Source/FrameGen/occ/OccSynth3.cpp), loaded by their place in its list, then its network's
-// layers, in the order Occ3Layers.h has them
+// layers, in the order Occ3Layers.h has them, and the three of its passes that weigh RIFE's motion too
 #define IDF_CS_11_OCC3_FIRST            2170
 #define IDF_CS_11_OCC3_HALF             2170
 #define IDF_CS_11_OCC3_QUARTER          2171
@@ -350,6 +350,9 @@
 #define IDF_CS_11_OCC3_NET_LAST8        2205
 #define IDF_CS_11_OCC3_NET_CORRECT      2206
 #define IDF_CS_11_OCC3_NET_CONTEXT      2207
+#define IDF_CS_11_OCC3_TRIES_RIFE       2208
+#define IDF_CS_11_OCC3_SCORE_RIFE       2209
+#define IDF_CS_11_OCC3_WEIGH_RIFE       2210
 #define IDC_EDIT1                       1001
 #define IDC_EDIT2                       1002
 #define IDC_EDIT_DISPLAYMAX             1003

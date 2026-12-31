@@ -1214,7 +1214,7 @@ int wmain(int argc, wchar_t** argv)
 	std::wstring fgDumpIn, fgDumpOut;                           // --fgdump <pairs.r8> <out.flow>: Optical Flow's vectors for many pairs, to learn from
 	int fgDumpW = 960, fgDumpH = 540, fgDumpGrid = 4, fgDumpPerf = 1;
 	for (int i = 1; i + 2 < argc; i++) {
-		if (!wcscmp(argv[i], L"--fgdump")) {
+		if (!wcscmp(argv[i], L"--fgdump") || !wcscmp(argv[i], L"--fgrifedump")) {   // the second: RIFE's motion
 			fgDumpIn = argv[i + 1];
 			fgDumpOut = argv[i + 2];
 		} else if (!wcscmp(argv[i], L"--fgdumpsize")) {
@@ -1414,6 +1414,7 @@ int wmain(int argc, wchar_t** argv)
 			: temporalMotionShare ? temporal::RunMotionShare(dev, ctx)
 			: temporalFgPort ? temporal::RunFgPort(dev, ctx)
 			: temporalDlaa ? temporal::RunDlaa(dev, ctx, srDllPath.c_str(), srRefs, dlaaPart, dlaaRows.c_str(), dlaaScenes.c_str(), dlaaGrains.c_str())
+			: temporalFgDump && hasArg(L"--fgrifedump") ? temporal::RunFgRifeDump(dev, ctx, fgDumpIn, fgDumpOut, (UINT)fgDumpW, (UINT)fgDumpH)
 			: temporalFgDump ? temporal::RunFgDump(dev, ctx, fgDumpIn, fgDumpOut, (UINT)fgDumpW, (UINT)fgDumpH, (UINT)fgDumpGrid, fgDumpPerf)
 			: temporalFgGen ? temporal::RunFgGen(dev, ctx, fgGens, fgSize, fgStep, fgSource, (unsigned)fgVfgMode, fgSave, fgAt, hasArg(L"--fghdr"), fgMotionAt, fgOptions)
 			: temporalLogo ? temporal::RunLogo(dev, ctx, hasArg(L"--real") ? 2 : hasArg(L"--study") ? 1 : 0, logoFilm.c_str())

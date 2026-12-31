@@ -39,6 +39,7 @@
 //   from a picture of the pair to the next as the filter keeps them; echofresh, every pass
 //   every picture, as before; occ2: OccFGv2, the same with the filter's own passes round it
 //   (CEchoSynth11::SetJudged); occ3: OccFGv3 (COccSynth3), on the source's vectors both ways round;
+//   occrife, occ3rife: the two with RIFE's motion among those they weigh, its time counted;
 // - occ: OccFG (Source/FrameGen/occ/OccSynth11.cpp), on the source's vectors and its motion the
 //   other way round where the source has one; a row for each rule the lists make (--fgoccmodes,
 //   COccSynth11's flags, 7 unless given; and tau, kappa, ramp and cap); with kNext (64) or kPrev
@@ -239,6 +240,91 @@ public:
 	}
 };
 
+// RIFE's motion for a picture between two, the filter's (CRifeGenerator, SetMotion): what OccFGv2 + RIFE and OccFGv3 + RIFE
+// weigh among theirs. ms: what it took the GPU, on its own queue.
+class CFgRifeMotion
+{
+public:
+	~CFgRifeMotion() { m_rife.Release(); }
+	ID3D11ShaderResourceView* Of(ID3D11Device* dev, ID3D11DeviceContext* ctx, const FgPair& p, float t, double& ms, std::string& error)
+	{
+		// FG_LEARNED, a folder: the motion of a network being tried, pair_001.bin and on, in the place of RIFE's (its
+		// width and height, then its texture as cs_rife_unpack.hlsl's MOTION makes it, half floats)
+		static const std::wstring given = [] { wchar_t s[MAX_PATH] = {}; GetEnvironmentVariableW(L"FG_LEARNED", s, MAX_PATH); return std::wstring(s); }();
+		if (!given.empty()) {
+			FILE* f = _wfopen(std::format(L"{}\\pair_{:03}.bin", given, p.pairId).c_str(), L"rb");
+			int size[2] = {};
+			if (!f || fread(size, 4, 2, f) != 2) {
+				error = "no motion given for the pair";
+				if (f) fclose(f);
+				return nullptr;
+			}
+			std::vector<uint8_t> v((size_t)size[0] * size[1] * 8);
+			const bool bRead = fread(v.data(), 1, v.size(), f) == v.size();
+			fclose(f);
+			if (!bRead || FAILED(m_given.CheckCreate(dev, DXGI_FORMAT_R16G16B16A16_FLOAT, size[0], size[1], Tex2D_DefaultShader))) {
+				error = "the motion given cannot be used";
+				return nullptr;
+			}
+			ctx->UpdateSubresource(m_given.pTexture, 0, nullptr, v.data(), size[0] * 8, 0);
+			ms = 0;
+			return m_given.pShaderResource;
+		}
+		CComPtr<ID3D11Resource> pBefore, pNow;
+		p.beforeView->GetResource(&pBefore);
+		p.nowView->GetResource(&pNow);
+		CComQIPtr<ID3D11Texture2D> pBeforeTex(pBefore), pNowTex(pNow);
+		if (m_rW != p.W || m_rH != p.H) {
+			m_rife.Release();
+			wchar_t exe[MAX_PATH] = {};
+			GetModuleFileNameW(nullptr, exe, MAX_PATH);
+			std::wstring dir = exe;
+			dir.resize(dir.find_last_of(L'\\'));
+			D3D11_TEXTURE2D_DESC d = {};
+			pNowTex->GetDesc(&d);
+			m_rife.SetMotion(true);
+			if (!m_rife.Start(dev, (UINT)p.W, (UINT)p.H, d.Format, dir, dir + L"\\models\\rife")) {
+				error = "RIFE not started";
+				return nullptr;
+			}
+			for (int i = 0; i < 1800 && m_rife.GetState() == CRifeGenerator::Loading; i++) {
+				Sleep(100);
+			}
+			if (m_rife.GetState() != CRifeGenerator::Ready) {
+				error = "RIFE: " + std::string(CW2A(m_rife.Status().c_str()));
+				return nullptr;
+			}
+			m_rW = p.W;
+			m_rH = p.H;
+			m_rPair = 0;
+		}
+		if (p.pairId != m_rPair && !m_rife.SetPair(ctx, pBeforeTex, 2 * p.pairId + 1, pNowTex, 2 * p.pairId + 2)) {
+			error = "RIFE: the pair not given";
+			return nullptr;
+		}
+		m_rPair = p.pairId;
+		const uint64_t job = m_rife.Submit(t, 0);
+		ctx->Flush();
+		for (int i = 0; job && i < 10000 && !m_rife.Done(job); i++) {
+			Sleep(1);
+		}
+		Tex2D_t* const made = job ? m_rife.Output(ctx, job, 0) : nullptr;
+		m_rife.ReadTimes();
+		ms = m_rife.LastMs();
+		if (!made) {
+			error = "RIFE made nothing";
+			return nullptr;
+		}
+		return made->pShaderResource;
+	}
+
+private:
+	CRifeGenerator m_rife;
+	int m_rW = 0, m_rH = 0;
+	uint64_t m_rPair = 0;
+	Tex2D_t m_given;
+};
+
 // EchoFG, the filter's: soften 0.6 as the renderer, no grain unless asked (it lowers every PSNR
 // alike; --fgechograin 1 is the renderer's grain matching). It makes the pictures of a pair as
 // the filter does, the pair's passes run for the first and kept for the next (CEchoSynth11's
@@ -252,7 +338,6 @@ class CFgEcho : public IFgGenerator
 public:
 	CFgEcho(bool bFilterCells, UINT cells, bool bFresh, float grain, bool bJudged = false, bool bLearned = false)
 		: m_bFilterCells(bFilterCells), m_cells(cells), m_bFresh(bFresh), m_grain(grain), m_bJudged(bJudged), m_bLearned(bLearned) {}
-	~CFgEcho() override { m_rife.Release(); }
 	const char* Name() const override { return m_bLearned ? "OccFGv2 + RIFE" : m_bJudged ? "OccFGv2" : m_bFresh ? "EchoFG, every pass" : "EchoFG"; }
 	std::string Note() const override
 	{
@@ -294,7 +379,7 @@ public:
 		double rifeMs = 0;
 		ID3D11ShaderResourceView* learned = nullptr;
 		if (m_bLearned) {
-			learned = Learned(dev, ctx, p, t, rifeMs, error);
+			learned = m_rife.Of(dev, ctx, p, t, rifeMs, error);
 			if (!learned) {
 				return false;
 			}
@@ -377,81 +462,7 @@ private:
 	bool m_bFresh;
 	float m_grain;
 	bool m_bLearned = false;
-	CRifeGenerator m_rife;
-	int m_rW = 0, m_rH = 0;
-	uint64_t m_rPair = 0;
-	Tex2D_t m_given;
-	ID3D11ShaderResourceView* Learned(ID3D11Device* dev, ID3D11DeviceContext* ctx, const FgPair& p, float t, double& ms, std::string& error)
-	{
-		// FG_LEARNED, a folder: the motion of a network being tried, pair_001.bin and on, in the place of RIFE's (its
-		// width and height, then its texture as cs_rife_unpack.hlsl's MOTION makes it, half floats)
-		static const std::wstring given = [] { wchar_t s[MAX_PATH] = {}; GetEnvironmentVariableW(L"FG_LEARNED", s, MAX_PATH); return std::wstring(s); }();
-		if (!given.empty()) {
-			FILE* f = _wfopen(std::format(L"{}\\pair_{:03}.bin", given, p.pairId).c_str(), L"rb");
-			int size[2] = {};
-			if (!f || fread(size, 4, 2, f) != 2) {
-				error = "no motion given for the pair";
-				if (f) fclose(f);
-				return nullptr;
-			}
-			std::vector<uint8_t> v((size_t)size[0] * size[1] * 8);
-			const bool bRead = fread(v.data(), 1, v.size(), f) == v.size();
-			fclose(f);
-			if (!bRead || FAILED(m_given.CheckCreate(dev, DXGI_FORMAT_R16G16B16A16_FLOAT, size[0], size[1], Tex2D_DefaultShader))) {
-				error = "the motion given cannot be used";
-				return nullptr;
-			}
-			ctx->UpdateSubresource(m_given.pTexture, 0, nullptr, v.data(), size[0] * 8, 0);
-			ms = 0;
-			return m_given.pShaderResource;
-		}
-		CComPtr<ID3D11Resource> pBefore, pNow;
-		p.beforeView->GetResource(&pBefore);
-		p.nowView->GetResource(&pNow);
-		CComQIPtr<ID3D11Texture2D> pBeforeTex(pBefore), pNowTex(pNow);
-		if (m_rW != p.W || m_rH != p.H) {
-			m_rife.Release();
-			wchar_t exe[MAX_PATH] = {};
-			GetModuleFileNameW(nullptr, exe, MAX_PATH);
-			std::wstring dir = exe;
-			dir.resize(dir.find_last_of(L'\\'));
-			D3D11_TEXTURE2D_DESC d = {};
-			pNowTex->GetDesc(&d);
-			m_rife.SetMotion(true);
-			if (!m_rife.Start(dev, (UINT)p.W, (UINT)p.H, d.Format, dir, dir + L"\\models\\rife")) {
-				error = "RIFE not started";
-				return nullptr;
-			}
-			for (int i = 0; i < 1800 && m_rife.GetState() == CRifeGenerator::Loading; i++) {
-				Sleep(100);
-			}
-			if (m_rife.GetState() != CRifeGenerator::Ready) {
-				error = "RIFE: " + std::string(CW2A(m_rife.Status().c_str()));
-				return nullptr;
-			}
-			m_rW = p.W;
-			m_rH = p.H;
-			m_rPair = 0;
-		}
-		if (p.pairId != m_rPair && !m_rife.SetPair(ctx, pBeforeTex, 2 * p.pairId + 1, pNowTex, 2 * p.pairId + 2)) {
-			error = "RIFE: the pair not given";
-			return nullptr;
-		}
-		m_rPair = p.pairId;
-		const uint64_t job = m_rife.Submit(t, 0);
-		ctx->Flush();
-		for (int i = 0; job && i < 10000 && !m_rife.Done(job); i++) {
-			Sleep(1);
-		}
-		Tex2D_t* const made = job ? m_rife.Output(ctx, job, 0) : nullptr;
-		m_rife.ReadTimes();
-		ms = m_rife.LastMs();
-		if (!made) {
-			error = "RIFE made nothing";
-			return nullptr;
-		}
-		return made->pShaderResource;
-	}
+	CFgRifeMotion m_rife;
 	bool m_bJudged;
 	std::unique_ptr<CEchoSynth11> m_synth, m_twin;
 	Tex2D_t m_out;
@@ -512,15 +523,15 @@ struct FgPassTimes {
 class CFgOcc3 : public IFgGenerator
 {
 public:
-	explicit CFgOcc3(float grain) : m_grain(grain) {}
-	const char* Name() const override { return "OccFGv3"; }
+	explicit CFgOcc3(float grain, bool bRife = false) : m_grain(grain), m_bRife(bRife) {}
+	const char* Name() const override { return m_bRife ? "OccFGv3 + RIFE" : "OccFGv3"; }
 	std::string Note() const override
 	{
 		if (!m_checked) {
 			return {};
 		}
-		std::string note = std::format("OccFGv3: as made from nothing, {} of {} pictures the same to the byte\n  OccFGv3: the GPU a picture, {:.2f} ms the first of a pair, {:.2f} ms each after it",
-			m_checked - m_differing, m_checked, m_firstMs / std::max(1, m_first), m_laterMs / std::max(1, m_later));
+		std::string note = std::format("{}: as made from nothing, {} of {} pictures the same to the byte\n  {}: the GPU a picture{}, {:.2f} ms the first of a pair, {:.2f} ms each after it",
+			Name(), m_checked - m_differing, m_checked, Name(), m_bRife ? " but RIFE's motion" : "", m_firstMs / std::max(1, m_first), m_laterMs / std::max(1, m_later));
 		if (g_fgPassTimes.pictures) {
 			static const char* const kPass[COccSynth3::Layers] = { "half", "quarter", "small", "fields", "coarse", "coarse mean", "grain floor", "blocks", "try 32", "settle 32", "take 32",
 				"try 16", "settle 16", "take 16", "carry", "own", "way", "tries", "gather", "score", "weigh", "smooth", "draw" };
@@ -529,7 +540,11 @@ public:
 			for (int i = 0; i < COccSynth3::PassCount; i++) {
 				const double us = g_fgPassTimes.ms[i] * 1000.0 / g_fgPassTimes.pictures;
 				all += us;
-				note += i < COccSynth3::Layers ? std::format(" {} {:.0f},", kPass[i], us) : std::format(" layer {} {:.0f},", i - COccSynth3::Layers, us);
+				if (i >= COccSynth3::TriesRife) {
+					note += std::format(" {} {:.0f},", i == COccSynth3::TriesRife ? "tries with RIFE" : i == COccSynth3::ScoreRife ? "score with RIFE" : "weigh with RIFE", us);
+				} else {
+					note += i < COccSynth3::Layers ? std::format(" {} {:.0f},", kPass[i], us) : std::format(" layer {} {:.0f},", i - COccSynth3::Layers, us);
+				}
 			}
 			note += std::format(" together {:.0f}", all);
 		}
@@ -560,8 +575,13 @@ public:
 			m_nowId = ++m_named;
 		}
 		const uint32_t encoding = p.bHdr ? 2 : 0;
+		double rifeMs = 0;
+		ID3D11ShaderResourceView* const rife = m_bRife ? m_rife.Of(dev, ctx, p, t, rifeMs, error) : nullptr;
+		if (m_bRife && !rife) {
+			return false;
+		}
 		auto make = [&](COccSynth3& s, uint64_t key, uint64_t before, uint64_t now) {
-			return s.Make(ctx, p.beforeView, p.nowView, p.vectors, p.backward, m_uav, t, encoding, 203.0f, m_grain, key, before, now);
+			return s.Make(ctx, p.beforeView, p.nowView, p.vectors, p.backward, m_uav, t, encoding, 203.0f, m_grain, key, before, now, rife);
 		};
 		bool ok = true;
 		int calls = 0;
@@ -575,6 +595,7 @@ public:
 		if (ms >= 0) {
 			(index > 1 ? m_laterMs : m_firstMs) += ms;
 			(index > 1 ? m_later : m_first)++;
+			ms += rifeMs;
 		}
 		if (g_fgPasses && ok && index == 1) {
 			if (!g_fgPassTimes.disjoint) {
@@ -621,6 +642,8 @@ public:
 
 private:
 	float m_grain;
+	bool m_bRife;
+	CFgRifeMotion m_rife;
 	COccSynth3 m_synth, m_twin;
 	Tex2D_t m_out;
 	CComPtr<ID3D11UnorderedAccessView> m_uav;
@@ -3071,6 +3094,9 @@ static int RunFgGen(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstr
 	}
 	if (wants(L"occ3")) {
 		generators.push_back(std::make_unique<CFgOcc3>(opt.echoGrain));
+	}
+	if (!gens.empty() && wants(L"occ3rife")) {
+		generators.push_back(std::make_unique<CFgOcc3>(opt.echoGrain, true));
 	}
 	if (!gens.empty() && wants(L"occrife")) {
 		generators.push_back(std::make_unique<CFgEcho>(opt.bFilterCells, opt.cells, false, opt.echoGrain, true, true));

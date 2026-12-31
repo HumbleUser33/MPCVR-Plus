@@ -546,8 +546,7 @@ void CDX11VideoProcessor::MeasureMotion(Tex2D_t* pInput, const CRect& rect, cons
 	// it: without the stage EchoFG took Optical Flow on the pair, and the cut test went without the
 	// global motion, 24 to 26 cuts in 40 s of the film where EchoFG alone found 12.
 	const auto EchoFGMotion = [](const CFrameMaker::Generator g) {
-		return g == CFrameMaker::Generator::EchoFG || g == CFrameMaker::Generator::OccFGv2 || g == CFrameMaker::Generator::Rife
-			|| g == CFrameMaker::Generator::OccRife || g == CFrameMaker::Generator::OccFGv3;
+		return g != CFrameMaker::Generator::Vfg;
 	};
 	const bool bEchoFG = m_bMadeGeneratorSet ? EchoFGMotion(m_FrameMaker.Wanted()) || m_FrameMaker.VfgFailed()
 		: EchoFGMotion(FgGenerator());

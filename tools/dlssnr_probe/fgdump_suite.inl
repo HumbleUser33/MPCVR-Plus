@@ -4,6 +4,12 @@
 // from nothing. For each pair, at the engine's own size (a vector for 4 x 4 of them): the vectors now ->
 // before, then before -> now, two shorts each in 1/32 of a pixel, then the two costs, a byte each.
 //
+// --fgrifedump <jobs.bin> <out.motion>: the motion RIFE finds, as OccFGv3 + RIFE is given it (CRifeGenerator, SetMotion),
+// by DirectML. The jobs: how many pictures and how many jobs, 32 bits each; the pictures, BGRA, of --fgdumpsize; then
+// for each job the picture before, the one after (32 bits, from 0) and t (a float). For each job, what
+// cs_rife_unpack.hlsl's MOTION writes: at half the pictures' size, the two flows in their pixels, and under them the
+// share of the picture before, four half floats a texel.
+//
 // Included by harness.cpp after fggen_suite.inl.
 
 namespace temporal {
@@ -52,6 +58,67 @@ static int RunFgDump(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wst
 	fclose(o);
 	printf("%d pairs, %ux%u vectors each\n", pairs, flow.OutputWidth(), flow.OutputHeight());
 	return pairs ? 0 : 1;
+}
+
+static int RunFgRifeDump(ID3D11Device* dev, ID3D11DeviceContext* ctx, const std::wstring& in, const std::wstring& out, UINT W, UINT H)
+{
+	struct Job { int before, after; float t; };
+	FILE* f = _wfopen(in.c_str(), L"rb");
+	FILE* o = _wfopen(out.c_str(), L"wb");
+	int counts[2] = {};
+	if (!f || !o || fread(counts, 4, 2, f) != 2 || counts[0] < 2 || counts[1] < 1) {
+		printf("the jobs cannot be read\n");
+		return 1;
+	}
+	const size_t bytes = (size_t)W * H * 4;
+	std::vector<uint8_t> pictures(bytes * counts[0]), got;
+	std::vector<Job> jobs(counts[1]);
+	if (fread(pictures.data(), bytes, counts[0], f) != (size_t)counts[0] || fread(jobs.data(), sizeof(Job), jobs.size(), f) != jobs.size()) {
+		printf("the jobs end before their time\n");
+		return 1;
+	}
+	fclose(f);
+	wchar_t exe[MAX_PATH] = {};
+	GetModuleFileNameW(nullptr, exe, MAX_PATH);
+	std::wstring dir = exe;
+	dir.resize(dir.find_last_of(L'\\'));
+	CRifeGenerator rife;
+	rife.SetMotion(true);
+	if (!rife.Start(dev, W, H, DXGI_FORMAT_B8G8R8A8_UNORM, dir, dir + L"\\models\\rife")) {
+		printf("RIFE not started\n");
+		return 1;
+	}
+	for (int i = 0; i < 18000 && rife.GetState() == CRifeGenerator::Loading; i++) {
+		Sleep(10);
+	}
+	std::vector<Tex2D_t> texture(counts[0]);
+	bool ok = rife.GetState() == CRifeGenerator::Ready;
+	for (int i = 0; i < counts[0] && ok; i++) {
+		ok = SUCCEEDED(texture[i].Create(dev, DXGI_FORMAT_B8G8R8A8_UNORM, W, H, Tex2D_DefaultShader));
+		if (ok) {
+			ctx->UpdateSubresource(texture[i].pTexture, 0, nullptr, pictures.data() + bytes * i, W * 4, 0);
+		}
+	}
+	int done = 0;
+	for (const Job& j : jobs) {
+		ok = ok && j.before >= 0 && j.before < counts[0] && j.after >= 0 && j.after < counts[0]
+			&& rife.SetPair(ctx, texture[j.before].pTexture, j.before + 1, texture[j.after].pTexture, j.after + 1);
+		const uint64_t job = ok ? rife.Submit(j.t, 0) : 0;
+		ctx->Flush();
+		for (int i = 0; job && i < 200000 && !rife.Done(job); i++) {
+			i < 100000 ? SwitchToThread() : (Sleep(1), 0);
+		}
+		Tex2D_t* const made = job && rife.Done(job) ? rife.Output(ctx, job, 0) : nullptr;
+		ok = made && ReadTexture(dev, ctx, made->pTexture, 8, got) && fwrite(got.data(), 1, got.size(), o) == got.size();
+		if (!ok) {
+			break;
+		}
+		done++;
+	}
+	fclose(o);
+	rife.ReadTimes();
+	printf("%d of %d motions, %.2f ms each; %s\n", done, counts[1], rife.MadeMs(), (const char*)CW2A(rife.Status().c_str()));
+	return done == counts[1] ? 0 : 1;
 }
 
 } // namespace temporal

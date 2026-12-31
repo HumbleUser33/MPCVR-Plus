@@ -156,6 +156,9 @@ fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_net_join8.cso "%SH%\occ3_net\join8.hlsl" /
 fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_net_last8.cso "%SH%\occ3_net\last8.hlsl" /E main >NUL || EXIT /B 1
 fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_net_correct.cso "%SH%\occ3_net\correct.hlsl" /E main >NUL || EXIT /B 1
 fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_net_context.cso "%SH%\occ3_net\context.hlsl" /E main >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_tries_rife.cso "%SH%\cs_occ3_net.hlsl" /E main /DTRIES /DRIFE >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_score_rife.cso "%SH%\cs_occ3_net.hlsl" /E main /DSCORE /DRIFE >NUL || EXIT /B 1
+fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_weigh_rife.cso "%SH%\cs_occ3_net.hlsl" /E main /DWEIGH /DRIFE >NUL || EXIT /B 1
 fxc /nologo /O2 /T cs_5_0 /Fo cs_rife_motion.cso "%SH%\..\d3d12\cs_rife_unpack.hlsl" /DMOTION >NUL || EXIT /B 1
 FOR %%e IN (Luma Refine Fill Down VecDown Up Merge) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_motion_edge_%%e.cso "%SH%\cs_motion_edge.hlsl" /E %%e >NUL || EXIT /B 1
 fxc /nologo /O2 /T cs_5_0 /Fo cs_occ_synth.cso "%SH%\cs_occ_synth.hlsl" /E OccSynth >NUL || EXIT /B 1

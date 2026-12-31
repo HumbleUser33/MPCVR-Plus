@@ -32,6 +32,10 @@
 // All of it works on the two pictures at half the size of a 1080p one, whatever is shown, but the drawing:
 // a 4K picture costs little more.
 //
+// OccFGv3 + RIFE is this with RIFE's motion (CRifeGenerator, SetMotion) given to Make: one motion more among those
+// weighed, by two rules that were taught it, the network and the contest as they are. It is found at half the size of a
+// 1080p picture, which is where the points are weighed. A picture it does not come in time for is OccFGv3's.
+//
 // Direct3D 11 compute, for feature level 11_0. Make leaves nothing bound.
 
 #pragma once
@@ -60,10 +64,11 @@ public:
 
 	// As CEchoSynth11::Make, which says what each of them is; pBackward is wanted here -- without it the
 	// other way round is pMotion turned about. No pOut: the pair's own work alone, for the pictures
-	// asked for after it.
+	// asked for after it. pRife: RIFE's motion for this very t, as cs_rife_unpack.hlsl's MOTION writes it.
 	bool Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pBefore, ID3D11ShaderResourceView* pNow,
 		ID3D11ShaderResourceView* pMotion, ID3D11ShaderResourceView* pBackward, ID3D11UnorderedAccessView* pOut, float t,
-		uint32_t encoding, float whiteNits, float grain, uint64_t pairKey, uint64_t beforeId, uint64_t nowId);
+		uint32_t encoding, float whiteNits, float grain, uint64_t pairKey, uint64_t beforeId, uint64_t nowId,
+		ID3D11ShaderResourceView* pRife = nullptr);
 	void Forget() { m_pairKey = 0; }
 
 	const std::wstring& Status() const { return m_status; }
@@ -72,7 +77,7 @@ public:
 		HalfPicture, Quarter, Small, Fields, Coarse, CoarseMean, GrainFloor,
 		Blocks, Try32, Settle32, Take32, Try16, Settle16, Take16, Carry,
 		Own, Way, Tries, Gather, Score, Weigh, Smooth, Draw,
-		Layers, PassCount = Layers + kOcc3Layers
+		Layers, TriesRife = Layers + kOcc3Layers, ScoreRife, WeighRife, PassCount
 	};
 	// For the harness's profile, as CEchoSynth11's.
 	static void (*s_passHook)(ID3D11DeviceContext* pContext, int pass, bool bEnd);

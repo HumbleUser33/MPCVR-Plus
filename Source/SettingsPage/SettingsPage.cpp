@@ -676,7 +676,8 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"NVIDIA VFG: RTX 40 and later. Quality 4/5. 1080p 4.6 ms, 4K 6.2 ms.\n"
 		"OccFGv3: any card, buildings and patterns too. Quality 4.5/5. 1080p 3.5 ms, 4K 4.1 ms.\n"
 		"OccFGv2: any card, few trails. Quality 4/5. 1080p 2.9 ms, 4K 5.0 ms.\n"
-		"OccFGv2 + RIFE: the best. Quality 5/5. 1080p 14.6 ms, 4K 17.4 ms. Faster with TensorRT.\n"
+		"OccFGv3 + RIFE: the best. Quality 5/5. 1080p 14.4 ms, 4K 15.4 ms. Faster with TensorRT.\n"
+		"OccFGv2 + RIFE: as good, but not on buildings. Quality 4.5/5. 1080p 14.6 ms, 4K 17.4 ms.\n"
 		"EchoFG: any card, the lightest. Quality 3/5. 1080p 0.5 ms, 4K 2.3 ms.\n"
 		"RIFE: very strong cards only. Quality 4/5. 1080p 47 ms, 4K 48 ms.\n"
 		"\n"
@@ -1020,6 +1021,7 @@ void CVRSettingsPPage::FillCombos()
 	Combo_AddData(Item(IDC_FRAMEGEN), L"NVIDIA VFG",              FRAMEGEN_Vfg);
 	Combo_AddData(Item(IDC_FRAMEGEN), L"OccFGv3",                 FRAMEGEN_OccFGv3);
 	Combo_AddData(Item(IDC_FRAMEGEN), L"OccFGv2",                 FRAMEGEN_OccFGv2);
+	Combo_AddData(Item(IDC_FRAMEGEN), L"OccFGv3 + RIFE",          FRAMEGEN_Occ3Rife);
 	Combo_AddData(Item(IDC_FRAMEGEN), L"OccFGv2 + RIFE",          FRAMEGEN_OccRife);
 	Combo_AddData(Item(IDC_FRAMEGEN), L"EchoFG",                  FRAMEGEN_EchoFG);
 	Combo_AddData(Item(IDC_FRAMEGEN), L"RIFE", FRAMEGEN_Rife);

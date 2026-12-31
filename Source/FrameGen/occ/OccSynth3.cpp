@@ -72,7 +72,7 @@ bool COccSynth3::Init(ID3D11Device* pDevice)
 		m_status = L"OccFGv3 needs Direct3D feature level 11_0";
 		return false;
 	}
-	// Numbered in the order of Pass, the network's layers after them (resource.h).
+	// Numbered in the order of Pass, the network's layers among them (resource.h).
 	HRESULT hr = S_OK;
 	for (int p = 0; p < PassCount && SUCCEEDED(hr); p++) {
 		hr = GpuPass::LoadShader(pDevice, IDF_CS_11_OCC3_FIRST + p, &m_pCS[p]);
@@ -220,7 +220,7 @@ bool COccSynth3::Run(ID3D11DeviceContext* pContext, const int pass, std::initial
 	if (!GpuPass::WriteConstants(pContext, m_pConstants, &m_c, sizeof(m_c))) {
 		return false;
 	}
-	ID3D11ShaderResourceView* const noSrvs[13] = {};
+	ID3D11ShaderResourceView* const noSrvs[14] = {};
 	ID3D11UnorderedAccessView* const noUavs[3] = {};
 	pContext->CSSetShader(m_pCS[pass], nullptr, 0);
 	pContext->CSSetShaderResources(0, (UINT)srvs.size(), srvs.begin());
@@ -261,7 +261,8 @@ bool COccSynth3::Picture(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView
 
 bool COccSynth3::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pBefore, ID3D11ShaderResourceView* pNow,
 	ID3D11ShaderResourceView* pMotion, ID3D11ShaderResourceView* pBackward, ID3D11UnorderedAccessView* pOut, const float t,
-	const uint32_t encoding, const float whiteNits, const float grain, const uint64_t pairKey, uint64_t beforeId, uint64_t nowId)
+	const uint32_t encoding, const float whiteNits, const float grain, const uint64_t pairKey, uint64_t beforeId, uint64_t nowId,
+	ID3D11ShaderResourceView* pRife)
 {
 	if (!IsReady() || !m_w || !pContext || !pBefore || !pNow || !pMotion || (!pOut && !pairKey)) {
 		return false;
@@ -366,6 +367,9 @@ bool COccSynth3::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* p
 	if (pOut && bOk) {
 		const PictureWork &a = m_picture[m_at[0]], &c = m_picture[m_at[1]];
 		m_c.t = std::clamp(t, 0.0f, 1.0f);
+		if (m_c.t <= 0.0f || m_c.t >= 1.0f) {
+			pRife = nullptr;   // one of the two pictures: nothing to carry its motion on from
+		}
 		m_c.grain = bGrain ? std::clamp(grain, 0.0f, 1.0f) : 0.0f;
 		m_c.seed = ++m_seed;
 		ID3D11ShaderResourceView* const fa = m_fields[0].pSrv, * const fc = m_fields[1].pSrv;
@@ -373,7 +377,7 @@ bool COccSynth3::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* p
 		bOk = !bCarry || Run(pContext, Carry, { nullptr, nullptr, m_blocks[2].pSrv }, { m_carried.pUav }, cw / 2, ch / 2);
 		ID3D11ShaderResourceView* const g = bCarry ? m_carried.pSrv : m_blocks[2].pSrv, * const way = m_way.pSrv, * const miss = m_miss.pSrv;
 		bOk = bOk && Run(pContext, Way, { nullptr, nullptr, nullptr, fa, fc }, { m_way.pUav }, cw, ch)
-			&& Run(pContext, Tries, { a.half.pSrv, c.half.pSrv, g, fa, fc, way }, { m_miss.pUav }, cw, ch)
+			&& Run(pContext, pRife ? TriesRife : Tries, { a.half.pSrv, c.half.pSrv, g, fa, fc, way, nullptr, nullptr, nullptr, pRife }, { m_miss.pUav }, cw, ch)
 			&& Run(pContext, Gather, { a.sketch[1].pSrv, c.sketch[1].pSrv, g, fa, fc, way, miss }, { m_seen.pUav }, cw, ch);
 		for (int i = 2; i < kOcc3Layers; i++) {
 			const Occ3Layer& l = kOcc3Layer[i];
@@ -382,9 +386,10 @@ bool COccSynth3::Make(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* p
 				: Run(pContext, Layers + i, { from(l.from[0]), from(l.from[1]) }, { m_layer[i].pUav }, cw / l.cell, ch / l.cell));
 		}
 		ID3D11ShaderResourceView* const ctx = m_layer[kOcc3Context].pSrv, * const out = m_layer[kOcc3Out].pSrv;
-		bOk = bOk && Run(pContext, Score, { ctx, out, g, fa, fc, way, miss, m_own[0].pSrv, m_own[1].pSrv }, { m_two.pUav, m_weigh.pUav, m_still.pUav }, cw, ch)
-			&& Run(pContext, Weigh, { a.half.pSrv, c.half.pSrv, views[0], views[1], m_two.pSrv, m_weigh.pSrv, out, ctx,
-				m_own[0].pSrv, m_own[1].pSrv, a.quarter.pSrv, c.quarter.pSrv, m_still.pSrv }, { m_moves[0].pUav, m_parts[0].pUav }, m_hw, m_hh)
+		bOk = bOk && Run(pContext, pRife ? ScoreRife : Score, { ctx, out, g, fa, fc, way, miss, m_own[0].pSrv, m_own[1].pSrv, pRife },
+				{ m_two.pUav, m_weigh.pUav, m_still.pUav }, cw, ch)
+			&& Run(pContext, pRife ? WeighRife : Weigh, { a.half.pSrv, c.half.pSrv, views[0], views[1], m_two.pSrv, m_weigh.pSrv, out, ctx,
+				m_own[0].pSrv, m_own[1].pSrv, a.quarter.pSrv, c.quarter.pSrv, m_still.pSrv, pRife }, { m_moves[0].pUav, m_parts[0].pUav }, m_hw, m_hh)
 			&& Run(pContext, Smooth, { m_moves[0].pSrv, m_parts[0].pSrv }, { m_moves[1].pUav, m_parts[1].pUav }, m_hw, m_hh)
 			&& Run(pContext, Draw, { pBefore, pNow, m_moves[1].pSrv, m_parts[1].pSrv, bGrain ? m_grainFloor.pSrv.p : nullptr }, { pOut }, m_w, m_h);
 	}

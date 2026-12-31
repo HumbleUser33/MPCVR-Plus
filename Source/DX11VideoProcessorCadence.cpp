@@ -597,7 +597,7 @@ void CDX11VideoProcessor::FilmStarts()
 // generation off (CadenceJudgeVfg, CadencePresentMade). OccFGv3 makes the pictures while its model
 // loads, where it does not run -- there NVIDIA VFG makes none, FgAsked -- and once its low model has
 // no time; EchoFG once OccFGv3 has none either. OccFGv3 and OccFGv2 where they are asked for, down to
-// EchoFG the same; EchoFG alone where it is; OccFGv2 + RIFE, OccFGv2 with RIFE's motion. RIFE where it
+// EchoFG the same; EchoFG alone where it is; with + RIFE, the same with RIFE's motion. RIFE where it
 // is asked for, EchoFG making what it has no time for, in the little that is left then, and the hiccups.
 CFrameMaker::Generator CDX11VideoProcessor::FgGenerator() const
 {
@@ -605,6 +605,7 @@ CFrameMaker::Generator CDX11VideoProcessor::FgGenerator() const
 		: m_iFrameGen == FRAMEGEN_OccFGv3 ? CFrameMaker::Generator::OccFGv3
 		: m_iFrameGen == FRAMEGEN_OccFGv2 ? CFrameMaker::Generator::OccFGv2
 		: m_iFrameGen == FRAMEGEN_OccRife ? CFrameMaker::Generator::OccRife
+		: m_iFrameGen == FRAMEGEN_Occ3Rife ? CFrameMaker::Generator::Occ3Rife
 		: m_iFrameGen == FRAMEGEN_Rife ? CFrameMaker::Generator::Rife : CFrameMaker::Generator::Vfg;
 }
 

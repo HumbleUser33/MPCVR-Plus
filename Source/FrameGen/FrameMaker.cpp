@@ -70,7 +70,7 @@ HRESULT ReadTiming(ID3D11DeviceContext* pContext, CComPtr<ID3D11Query> (&q)[3], 
 void CFrameMaker::SetGenerator(const Generator generator, const unsigned vfgMode, const Own standIn)
 {
 	const unsigned mode = std::min(vfgMode, (unsigned)CVfgGenerator::High);
-	m_ownWanted = generator == Generator::OccFGv3 ? Own::OccFGv3
+	m_ownWanted = generator == Generator::OccFGv3 || generator == Generator::Occ3Rife ? Own::OccFGv3
 		: generator == Generator::OccFGv2 || generator == Generator::OccRife ? Own::OccFGv2 : standIn;
 	if (m_own != m_ownWanted) {
 		SetOwn(m_ownWanted);   // asked for, asked for again after a step down, or no more
@@ -78,12 +78,15 @@ void CFrameMaker::SetGenerator(const Generator generator, const unsigned vfgMode
 	if (generator == m_wanted && mode == m_vfgAsked && mode == m_vfgMode) {
 		return;
 	}
-	const bool bSameRife = generator == m_wanted;
+	// RIFE's pictures and its motion are two sessions; its motion is one, whoever weighs it.
+	const bool bAnother = generator != m_wanted, bSameRife = !bAnother || (RifeIsMotion(generator) && RifeIsMotion());
 	m_wanted = generator;
 	m_vfgAsked = mode;
 	m_bSteppedOffVfg = false;
-	if (!WantsRife() || !bSameRife) {   // its pictures and its motion are two sessions
+	if (!WantsRife() || !bSameRife) {
 		StopRife(false);
+	}
+	if (!WantsRife() || bAnother) {
 		m_bRifeFailed = m_bRifeTooSlow = false;
 	}
 	if (generator != Generator::Vfg) {
@@ -480,7 +483,7 @@ bool CFrameMaker::TakeRife(ID3D11DeviceContext* pContext, const int k, const int
 
 bool CFrameMaker::GiveRife(ID3D11DeviceContext* pContext, const int k, const float t)
 {
-	if (!RifeIsMotion() || m_own != Own::OccFGv2 || !RifeDone(k)) {
+	if (!RifeIsMotion() || m_own == Own::EchoFG || !RifeDone(k)) {
 		return false;
 	}
 	Tex2D_t* const p = m_pRife->Output(pContext, m_rifeJob[k], k);
@@ -706,7 +709,7 @@ bool CFrameMaker::Synthesize(ID3D11DeviceContext* pContext, ID3D11ShaderResource
 {
 	const float grain = encoding == 0 ? kGrain : 0.0f;
 	return m_own == Own::OccFGv3
-		? m_Third.Make(pContext, Before(), Last(), pMotion, pBackward, pOut, t, encoding, kWhiteNits, grain, key, m_pair - 1, m_pair)
+		? m_Third.Make(pContext, Before(), Last(), pMotion, pBackward, pOut, t, encoding, kWhiteNits, grain, key, m_pair - 1, m_pair, pLearned)
 		: m_Synth.Make(pContext, Before(), Last(), pMotion, pOut, t, encoding, kWhiteNits, kSoften, grain, key, m_pair - 1, m_pair, pBackward, pLearned);
 }
 

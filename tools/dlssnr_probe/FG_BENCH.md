@@ -1093,6 +1093,44 @@ they find that is wrong costs more than what they find. Told the truth, the best
 tracking shot: they are there, and it is the choice between them, where nothing can be matched, that is left to gain. RIFE makes it better, by
 forty times the work.
 
+### OccFGv3 with RIFE's motion (`--fggens occ3,occ3rife,occrife`, 31 December 2026)
+
+**What there was to gain.** Half-size RIFE's own picture against OccFGv3's, then the better of the two by the truth in blocks of 8,
+and their mean, whole picture and occlusions (the network's own run, all pairs):
+
+| | OccFGv3 | RIFE at half size | their mean | the better of the two |
+|---|---|---|---|---|
+| the façades | 38.70 / 35.93 | 33.12 / 30.69 | 36.48 / 34.28 | 39.58 / 37.42 |
+| the tracking shot | 37.91 / 32.85 | 37.02 / 32.99 | 38.01 / 33.73 | 39.04 / 34.91 |
+| the bench's film | 38.66 / 32.29 | 38.68 / 32.41 | 38.99 / 32.79 | 39.57 / 33.56 |
+
+**How.** RIFE's motion is found at half the size of a 1080p picture, a quarter of a 4K one, which is the lattice OccFGv3 weighs its points
+on. A cell weighs 28 motions for 26, RIFE's as each picture sees it; a point 13 for 10, those two and RIFE's pair as it is. Every motion is told
+four things more: how far it is from RIFE's on each side, which picture RIFE would take, and whether it is RIFE's. The two rules alone are trained
+again, 32 facts each for 28, from where OccFGv3's stand, 5,000 steps, on RIFE's motion for two of the ways to hide a picture in each of the windows
+(`windows.py rife`: 45 GB). Nothing in the contest changes: it is held as the picture is drawn, while RIFE is still at work.
+
+| | OccFGv3 | OccFGv2 + RIFE | OccFGv3 + RIFE |
+|---|---|---|---|
+| the façades, 1080p | 38.49 / 35.87 | 32.72 / 28.62 | **38.81 / 36.59** |
+| the tracking shot, 1080p | 37.89 / 32.86 | 38.12 / 33.75 | **38.25 / 33.81** |
+| the bench's film, 1080p | 38.63 / 32.31 | **38.98 / 32.62** | 38.94 / 32.61 |
+| the façades, 4K, two stretches | 40.88 / 40.87 | 35.92 / 32.68 | **40.90 / 41.23** |
+| the tracking shot, 4K, two stretches | 38.56 / 36.47 | 38.41 / 36.46 | **38.86 / 36.96** |
+| the tracking shot in HDR (10-bit codes) | 41.27 / 36.43 | 41.55 / 37.46 | **41.67 / 37.55** |
+| the tracking shot, one picture in four, at 1/4, 2/4, 3/4 | 33.92, 32.33, 33.68 | 34.20, 32.78, 33.78 | **34.41, 32.79, 33.92** |
+| GPU a picture, 1080p, 4K | 3.5, 4.1 ms | 14.5, 18.1 ms | 14.4, 15.4 ms |
+
+(OccFGv2 + RIFE at 4K is on two stretches of 27 pictures here, not December's.) On the bench's film the two are level, 0.04 dB apart. Of the 14.4 ms at 1080p, 10.7 are RIFE's on its own queue, and 3.7 all there is to do when
+the refresh comes; 2.7 for a second picture of the pair. RIFE nearly agrees with the motion all round most points, and those are left as OccFGv3 leaves
+them: 1.5 pixels of leeway costs 0.01 dB and saves 0.6 ms.
+
+**What did not help.** Training the whole network again with RIFE's motion before its eyes, 3,000 steps: 0.04 dB at the most, for a second set of layers in
+the filter. Rules of a third to three quarters more units: 0.01 dB.
+
+Seen: a hand that sweeps a table, torn by OccFGv3, comes out whole; what a leg uncovers has less of a ghost. Where RIFE drops a thin moving thing, a
+foot behind the other, the frame has it fainter than OccFGv3's now and then.
+
 ## 3. What each needs, and what may be shipped
 
 | Generator | API | Its runtime | Ships with the filter? |

@@ -266,7 +266,8 @@ enum : int {
 // SetJudged), on any card; EchoFG where the GPU has no time for them. OccRife: OccFGv2 with the
 // motion RIFE's network finds among those it weighs, its own picture in place of each RIFE has not
 // answered for in time. OccFGv3: a synthesis of our own (COccSynth3), which weighs the motions found
-// round every place with a small trained network, on any card.
+// round every place with a small trained network, on any card. Occ3Rife: OccFGv3 with RIFE's motion
+// among them, as OccRife is OccFGv2 with it.
 enum : int {
     FRAMEGEN_Off = 0,
     FRAMEGEN_Auto,
@@ -277,6 +278,7 @@ enum : int {
     FRAMEGEN_OccFGv2,
     FRAMEGEN_OccRife,
     FRAMEGEN_OccFGv3,
+    FRAMEGEN_Occ3Rife,
     FRAMEGEN_COUNT
 };
 // The pictures a second asked for (Settings_t::iFrameGenTarget): the screen is put in that rate

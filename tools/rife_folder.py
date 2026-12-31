@@ -40,10 +40,11 @@ CRT = ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
 README = """RIFE for MPC Video Renderer Plus
 ================================
 
-This folder goes beside MpcVideoRenderer64.ax, the 64-bit filter: two entries of the frame
-generation (Frame generation tab) look for a folder named RIFE there. The 32-bit filter runs neither.
-- "OccFGv2 + RIFE", since 3.7: the network finds the motion on a smaller picture, and OccFGv2 makes
-  the frame from it, or alone where the motion comes too late.
+This folder goes beside MpcVideoRenderer64.ax, the 64-bit filter: three entries of the frame
+generation (Frame generation tab) look for a folder named RIFE there. The 32-bit filter runs none.
+- "OccFGv3 + RIFE", since 3.9, and "OccFGv2 + RIFE", since 3.7: the network finds the motion on a
+  smaller picture, and OccFGv3 or OccFGv2 makes the frame from it, or alone where the motion comes
+  too late.
 - "RIFE" ("RIFE (EchoFG when late)" until 3.8): the network makes the frame, for GPUs well above an
   RTX 4060. Each one it has not made by its refresh is EchoFG's.
 The statistics (Ctrl+J) say how many it answered for in time and what one costs it.

@@ -161,7 +161,7 @@ static int g_filmSdrTm = -1;      // --sdrtm 0 Fixed, 1 Metadata, 2 Measured
 static int g_filmToSdr = -1;      // --tosdr 0|1
 static int g_filmPreferDovi = -1; // --prefdovi 0|1
 static int g_filmCadence = -1;    // --cadence 0..2: where the cadence slips go (CADENCE_SLIPS_*)
-static int g_filmFrameGen = -1;   // --framegen 0..8: the frame generation (FRAMEGEN_*; 5 RIFE, 6 OccFGv2, 7 OccFGv2 + RIFE, 8 OccFGv3)
+static int g_filmFrameGen = -1;   // --framegen 0..9: the frame generation (FRAMEGEN_*; 5 RIFE, 6 OccFGv2, 7 OccFGv2 + RIFE, 8 OccFGv3, 9 OccFGv3 + RIFE)
 static int g_filmFrameGenTarget = 0; // --fgtarget N: at N pictures a second, the screen put in that rate; 0, its own; 2 to 4, the film's so many times over
 static int g_filmFrameGenTargetTo = -1; // --fgtargetto N: and changed to N three seconds in, as Apply does
 static int g_filmFrameGenTo = -1;       // --framegento N: or the frame generation itself
@@ -2049,7 +2049,7 @@ static int ShowGreying()
 	int wrongFg = 0;
 	for (const bool bD3D11 : { false, true }) {
 		for (const bool bAhead : { false, true }) {
-			for (const int fg : { (int)FRAMEGEN_Off, (int)FRAMEGEN_Auto, (int)FRAMEGEN_Vfg, (int)FRAMEGEN_EchoFG, (int)FRAMEGEN_Rife, (int)FRAMEGEN_OccFGv2, (int)FRAMEGEN_OccRife, (int)FRAMEGEN_OccFGv3 }) {
+			for (const int fg : { (int)FRAMEGEN_Off, (int)FRAMEGEN_Auto, (int)FRAMEGEN_Vfg, (int)FRAMEGEN_EchoFG, (int)FRAMEGEN_Rife, (int)FRAMEGEN_OccFGv2, (int)FRAMEGEN_OccRife, (int)FRAMEGEN_OccFGv3, (int)FRAMEGEN_Occ3Rife }) {
 			for (const int slips : { (int)CADENCE_SLIPS_OnCut, (int)CADENCE_SLIPS_OnCutOrMade }) {
 				Settings_t sets;
 				sets.bUseD3D11 = bD3D11;
@@ -2070,7 +2070,7 @@ static int ShowGreying()
 					|| g.bCadenceSlips != (bList && fg == FRAMEGEN_Off) || !bOthersKept;
 				wrongFg += bWrong;
 				printf("%-9s %-9s %-9s %-8s %-8s %-8s %-9s %-8s %-6s%s\n", bD3D11 ? "yes" : "no", bAhead ? "on" : "off",
-					fg == FRAMEGEN_Off ? "off" : fg == FRAMEGEN_Auto ? "auto" : fg == FRAMEGEN_Vfg ? "VFG" : fg == FRAMEGEN_Rife ? "RIFE" : fg == FRAMEGEN_OccFGv2 ? "OccFGv2" : fg == FRAMEGEN_OccRife ? "OccFGv2 + RIFE" : fg == FRAMEGEN_OccFGv3 ? "OccFGv3" : "EchoFG",
+					fg == FRAMEGEN_Off ? "off" : fg == FRAMEGEN_Auto ? "auto" : fg == FRAMEGEN_Vfg ? "VFG" : fg == FRAMEGEN_Rife ? "RIFE" : fg == FRAMEGEN_OccFGv2 ? "OccFGv2" : fg == FRAMEGEN_OccRife ? "OccFGv2 + RIFE" : fg == FRAMEGEN_OccFGv3 ? "OccFGv3" : fg == FRAMEGEN_Occ3Rife ? "OccFGv3 + RIFE" : "EchoFG",
 					slips == CADENCE_SLIPS_OnCutOrMade ? "ticked" : "-",
 					g.bFrameGenList ? "live" : "GREYED", g.bFrameGenTarget ? "live" : "GREYED", g.bFrameGenVfg ? "live" : "GREYED",
 					g.bCadenceSlips ? "live" : "GREYED", bOthersKept ? "kept" : "MOVED", bWrong ? "   <-- WRONG" : "");
@@ -2103,7 +2103,7 @@ static int ShowGreying()
 	for (const bool bD3D11 : { false, true }) {
 		for (const int dlss : { 0, 1, 2, 3, 4 }) {   // none, DLSS 5 NR, DLSS SR, DLSS SR with its DLAA, the Picture cleaner
 			for (const bool bAhead : { false, true }) {
-				for (const int fg : { (int)FRAMEGEN_Off, (int)FRAMEGEN_Auto, (int)FRAMEGEN_Vfg, (int)FRAMEGEN_EchoFG, (int)FRAMEGEN_Rife, (int)FRAMEGEN_OccFGv2, (int)FRAMEGEN_OccRife, (int)FRAMEGEN_OccFGv3 }) {
+				for (const int fg : { (int)FRAMEGEN_Off, (int)FRAMEGEN_Auto, (int)FRAMEGEN_Vfg, (int)FRAMEGEN_EchoFG, (int)FRAMEGEN_Rife, (int)FRAMEGEN_OccFGv2, (int)FRAMEGEN_OccRife, (int)FRAMEGEN_OccFGv3, (int)FRAMEGEN_Occ3Rife }) {
 					for (const int slips : { (int)CADENCE_SLIPS_OnCut, (int)CADENCE_SLIPS_OnCutOrMade }) {
 						Settings_t sets;
 						sets.bUseD3D11 = bD3D11;
@@ -2153,7 +2153,7 @@ static int ShowGreying()
 							printf("%-6s %-7s %-6s %-9s %-8s %-6s %-6s %-6s %-8s %-11s %-8s %-6s%s\n", bD3D11 ? "yes" : "no",
 								dlss == 0 ? "none" : dlss == 1 ? "NR" : dlss == 2 ? "SR" : dlss == 3 ? "SR+DLAA" : "cleaner",
 								bAhead ? "on" : "off",
-								fg == FRAMEGEN_Off ? "off" : fg == FRAMEGEN_Auto ? "auto" : fg == FRAMEGEN_Vfg ? "VFG" : fg == FRAMEGEN_Rife ? "RIFE" : fg == FRAMEGEN_OccFGv2 ? "OccFGv2" : fg == FRAMEGEN_OccRife ? "OccFGv2 + RIFE" : fg == FRAMEGEN_OccFGv3 ? "OccFGv3" : "EchoFG",
+								fg == FRAMEGEN_Off ? "off" : fg == FRAMEGEN_Auto ? "auto" : fg == FRAMEGEN_Vfg ? "VFG" : fg == FRAMEGEN_Rife ? "RIFE" : fg == FRAMEGEN_OccFGv2 ? "OccFGv2" : fg == FRAMEGEN_OccRife ? "OccFGv2 + RIFE" : fg == FRAMEGEN_OccFGv3 ? "OccFGv3" : fg == FRAMEGEN_Occ3Rife ? "OccFGv3 + RIFE" : "EchoFG",
 								slips == CADENCE_SLIPS_OnCutOrMade ? "made" : "cut",
 								g.bMotionSR ? "live" : "GREYED", g.bMotionNR ? "live" : "GREYED", g.bMotionDlaa ? "live" : "GREYED",
 								g.bMotionMade ? "live" : "GREYED", g.bMotionResolution ? "live" : "GREYED",
@@ -4630,7 +4630,7 @@ int wmain(int argc, wchar_t* argv[])
 			// filter), it has to have run and made some: a session that never started, or pictures all
 			// EchoFG's, would otherwise pass for EchoFG. Not where nothing made pictures at all (render
 			// ahead off).
-			const bool bRife = g_filmFrameGen == FRAMEGEN_Rife || g_filmFrameGen == FRAMEGEN_OccRife;
+			const bool bRife = g_filmFrameGen == FRAMEGEN_Rife || g_filmFrameGen == FRAMEGEN_OccRife || g_filmFrameGen == FRAMEGEN_Occ3Rife;
 			if (bRife && who.empty()) {
 				printf("   (no frame generation in this configuration)\n");
 			} else if (bRife) {

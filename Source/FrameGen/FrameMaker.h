@@ -69,7 +69,7 @@
 //
 // OccFGv3 is a synthesis of its own (COccSynth3) in the same place, on the same raw motion, both ways round,
 // and timed the same way. Asked for, or standing in for VFG (SetGenerator), it steps down to EchoFG too: OccFGv2
-// takes as long.
+// takes as long. Both take RIFE's motion where it is asked for with them (RifeIsMotion), and go on without it.
 
 class CFrameMaker
 {
@@ -78,8 +78,8 @@ public:
 	static constexpr float kWhiteNits = 203.0f;   // the SDR white an HDR picture is compared and made under
 	// StageMerged: the stage's two fields made one here, and Edge Aegis on it.
 	enum class Motion { None, Stage, OpticalFlow, EchoStorm, Vfg, StageMerged };
-	// OccRife: OccFGv2 with RIFE's motion among those it weighs.
-	enum class Generator { EchoFG, Vfg, Rife, OccFGv2, OccRife, OccFGv3 };
+	// OccRife, Occ3Rife: OccFGv2, OccFGv3 with RIFE's motion among those it weighs.
+	enum class Generator { EchoFG, Vfg, Rife, OccFGv2, OccRife, OccFGv3, Occ3Rife };
 	// Who makes the pictures that are neither VFG's nor RIFE's.
 	enum class Own { EchoFG, OccFGv2, OccFGv3 };
 	// What EchoFG's pictures stand on (Settings_t::iMotionMade): Optical Flow as it comes, where
@@ -158,10 +158,11 @@ public:
 	bool RifeReady() const { return m_pRife && m_pRife->GetState() == CRifeGenerator::Ready; }
 	bool RifeLoading() const { return m_pRife && m_pRife->GetState() == CRifeGenerator::Loading; }
 	bool RifeFailed() const { return m_bRifeFailed || (m_pRife && m_pRife->GetState() == CRifeGenerator::Failed); }
-	bool WantsRife() const { return m_wanted == Generator::Rife || m_wanted == Generator::OccRife; }
+	bool WantsRife() const { return m_wanted == Generator::Rife || RifeIsMotion(); }
 	bool MakesRife() const { return WantsRife() && RifeReady(); }
-	// What RIFE makes is its motion, for OccFGv2 to weigh (GiveRife), and not the pictures (TakeRife).
-	bool RifeIsMotion() const { return m_wanted == Generator::OccRife; }
+	// What RIFE makes is its motion, for OccFGv2 or OccFGv3 to weigh (GiveRife), and not the pictures (TakeRife).
+	static bool RifeIsMotion(Generator generator) { return generator == Generator::OccRife || generator == Generator::Occ3Rife; }
+	bool RifeIsMotion() const { return RifeIsMotion(m_wanted); }
 	std::wstring RifeStatus() const;
 	// The same in the few words the statistics have room for: why RIFE makes none though it was asked
 	// to, empty where it does; and what it runs on.

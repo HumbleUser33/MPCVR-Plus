@@ -299,6 +299,9 @@ REM OccFGv3: its passes, then its network's layers, their weights written in the
 %fxc_cs5% /Fo "%workdir%\cs_occ3_net_last8.cso" "d3d11\occ3_net\last8.hlsl" /E main
 %fxc_cs5% /Fo "%workdir%\cs_occ3_net_correct.cso" "d3d11\occ3_net\correct.hlsl" /E main
 %fxc_cs5% /Fo "%workdir%\cs_occ3_net_context.cso" "d3d11\occ3_net\context.hlsl" /E main
+%fxc_cs5% /Fo "%workdir%\cs_occ3_tries_rife.cso" "d3d11\cs_occ3_net.hlsl" /E main /DTRIES /DRIFE
+%fxc_cs5% /Fo "%workdir%\cs_occ3_score_rife.cso" "d3d11\cs_occ3_net.hlsl" /E main /DSCORE /DRIFE
+%fxc_cs5% /Fo "%workdir%\cs_occ3_weigh_rife.cso" "d3d11\cs_occ3_net.hlsl" /E main /DWEIGH /DRIFE
 REM Edge Aegis, Veyra's FlowRefine and FlowFill on EchoFG's vectors (Source\FrameGen\EdgeAegis.cpp).
 %fxc_cs5% /Fo "%workdir%\cs_motion_edge_refine.cso" "d3d11\cs_motion_edge.hlsl" /E Refine
 %fxc_cs5% /Fo "%workdir%\cs_motion_edge_fill.cso" "d3d11\cs_motion_edge.hlsl" /E Fill
