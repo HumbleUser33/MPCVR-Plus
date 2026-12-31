@@ -783,6 +783,10 @@ private:
 	unsigned m_fgShortLate = 0;                // of those, the frames whose refresh had gone before they were asked for
 	unsigned m_fgLateJudged = 0;               // the schedule's count of them as FgJudge last read it
 	static constexpr unsigned kFgWarm = 60;    // made pictures planned before any is counted
+	// VFG left where it failed on so many pictures in a row: the frame generation's, 4 s of them at
+	// 60 fps, and the hiccups', which come one at a time (VfgFails).
+	static constexpr unsigned kFgVfgFails = 240, kSlipVfgFails = 4;
+	unsigned m_vfgMissNoted = 0;               // pictures it failed on noted in the trace, the first few
 	unsigned m_fgWarm = 0;
 	// Nothing judged for this long after the screen's mode changed, or its refresh was seen to.
 	static constexpr ULONGLONG kFgSettleMs = 5000;
@@ -809,6 +813,7 @@ private:
 	void CadenceJudgeOwn();
 	void CadenceShort(bool bVfg);
 	void CadenceVfgDown(const std::wstring& why);
+	bool VfgFails(unsigned inARow);
 	bool OwnDown(const std::wstring& why);
 	// The last four hiccups a generator was wanted for, a bit each: set, it had no time. In a row was
 	// not enough to ask: one that missed every other one was never left.

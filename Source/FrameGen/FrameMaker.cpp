@@ -177,7 +177,9 @@ void CFrameMaker::SetMotion(const Source source, const CMotionStage::FlowSetting
 std::wstring CFrameMaker::MotionText() const
 {
 	const wchar_t* const aegis = m_bEdgeAegisHalf && Width() > 2560 ? L"Edge Aegis at half resolution" : L"Edge Aegis";
-	switch (m_shownMotion) {
+	// VFG's own while VFG makes them, whoever made the last one: OccFGv3 is timed on a pair now and then
+	// for the hiccups VFG has no time for, and the line then named it until the next one.
+	switch (MakesVfg() && m_shownMotion != Motion::None ? Motion::Vfg : m_shownMotion) {
 	case Motion::OpticalFlow: return std::format(L"{}, {}, for {}", m_PairFlow.GetStatusLine(),
 		m_source == Source::Merged ? std::format(L"camera and raw, {}", aegis)
 		: m_source != Source::Cleaned ? L"raw" : m_pairFlow.globalModel > 0 ? L"camera" : L"cleaned", OwnName());
@@ -207,14 +209,23 @@ bool CFrameMaker::StepDown()
 		m_vfgMode--;
 		return true;
 	}
+	LeaveVfg(L"VFG too slow");
+	return true;
+}
+
+void CFrameMaker::LeaveVfg(const std::wstring& why)
+{
+	if (m_wanted != Generator::Vfg) {
+		return;
+	}
 	// Its stand-in as it stands: stepped down already on the hiccups VFG left it, it stays EchoFG.
 	m_wanted = m_ownWanted == Own::OccFGv3 ? Generator::OccFGv3 : Generator::EchoFG;
 	m_vfgMode = m_vfgAsked;
 	m_bSteppedOffVfg = true;
+	m_vfgLeftWhy = why;
 	StopVfg();
 	m_Vfg.Release();
 	m_vfgState.store(kVfgNone);
-	return true;
 }
 
 bool CFrameMaker::StepDownOwn()
@@ -264,7 +275,7 @@ std::wstring CFrameMaker::VfgStatus() const
 std::wstring CFrameMaker::VfgWhyNot() const
 {
 	if (m_wanted != Generator::Vfg) {
-		return m_bSteppedOffVfg ? std::wstring(L"VFG too slow") : std::wstring();
+		return m_bSteppedOffVfg ? m_vfgLeftWhy : std::wstring();
 	}
 	if (VfgReady()) {
 		return {};
@@ -320,6 +331,7 @@ void CFrameMaker::StopVfgModel()
 	m_bVfgTimed = false;
 	m_vfgTimes.Clear();
 	m_vfgTimedOnPictures = 0;
+	m_vfgMissed = m_vfgMissedInARow = 0;
 	if (m_vfgState.load() != kVfgFailed) {
 		m_vfgState.store(kVfgNone);   // made again at the next Prepare
 	}
@@ -806,9 +818,14 @@ bool CFrameMaker::Make(ID3D11DeviceContext* pContext, const float t, const int i
 	m_pRifeMotion = nullptr;
 	// VFG once its model is loaded, timed by CUDA's events; EchoFG until then, if it fails, and
 	// where it is asked for in VFG's place.
-	if (!bEchoFG && m_wanted == Generator::Vfg && VfgReady() && MakeVfg(pContext, t, index)) {
-		m_madeByVfg[index] = true;
-		return true;
+	if (!bEchoFG && MakesVfg()) {
+		if (MakeVfg(pContext, t, index)) {
+			m_madeByVfg[index] = true;
+			m_vfgMissedInARow = 0;
+			return true;
+		}
+		m_vfgMissed++;
+		m_vfgMissedInARow++;
 	}
 	m_madeByVfg[index] = false;
 	if (!m_madeUav[index]) {
@@ -956,7 +973,7 @@ double CFrameMaker::MadeMsOf(const bool bVfg) const
 // not exactly the whole's, which is a median of sums.
 double CFrameMaker::PairMotionMs() const
 {
-	if (m_shownMotion != Motion::OpticalFlow && m_shownMotion != Motion::EchoStorm && m_shownMotion != Motion::StageMerged) {
+	if (MakesVfg() || (m_shownMotion != Motion::OpticalFlow && m_shownMotion != Motion::EchoStorm && m_shownMotion != Motion::StageMerged)) {
 		return -1.0;   // EchoFG's alone measures motion here
 	}
 	return m_pairTimes.count ? Median(Part::Motion, m_pairTimes, false) : Median(Part::Motion, false);

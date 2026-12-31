@@ -286,7 +286,13 @@ bool CDX11VideoProcessor::CadenceMake(const float t, const int index, const bool
 	if (bPairOnly) {
 		return m_FrameMaker.PreparePair(m_pDeviceContext, pMotion, CadenceEncoding(), pRaw, pBack, motionName);
 	}
-	return m_FrameMaker.Make(m_pDeviceContext, t, index, pMotion, CadenceEncoding(), bTime, pRaw, pBack, bEchoFG, motionName);
+	const unsigned missed = m_FrameMaker.VfgMissed();
+	const bool bMade = m_FrameMaker.Make(m_pDeviceContext, t, index, pMotion, CadenceEncoding(), bTime, pRaw, pBack, bEchoFG, motionName);
+	if (m_FrameMaker.VfgMissed() != missed && m_PacingTrace.Enabled() && m_vfgMissNoted < 40) {
+		m_vfgMissNoted++;
+		m_PacingTrace.Note(std::format(L"VFG failed on a frame, {} in its place: {}", m_FrameMaker.OwnName(), m_FrameMaker.VfgDetail()));
+	}
+	return bMade;
 }
 
 void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
@@ -805,7 +811,7 @@ void CDX11VideoProcessor::FgJudge()
 			}
 		}
 	}
-	if (!m_FrameMaker.MakesVfg()) {
+	if (VfgFails(kFgVfgFails) || !m_FrameMaker.MakesVfg()) {
 		// OccFGv3 by the count alone: its time is that of a GPU its driver leaves at the clock the film
 		// needs, and says little of what it would do faster.
 		if (m_fgPlanned >= 240) {
@@ -1052,7 +1058,8 @@ bool CDX11VideoProcessor::FgPresentFrames(const int n, CComPtr<ID3D11Texture2D>&
 // (CadenceTimeUnseen). Too slow, the model below, then OccFGv3, then EchoFG.
 void CDX11VideoProcessor::CadenceJudgeVfg()
 {
-	if (FgEvery() > 0 || CadenceSlips() != CADENCE_SLIPS_OnCutOrMade || !m_FrameMaker.MakesVfg() || m_dRefreshPeriodMs <= 0) {
+	if (FgEvery() > 0 || CadenceSlips() != CADENCE_SLIPS_OnCutOrMade || !m_FrameMaker.MakesVfg() || m_dRefreshPeriodMs <= 0
+			|| VfgFails(kSlipVfgFails)) {
 		return;
 	}
 	const bool bOnPictures = m_FrameMaker.VfgTimedCount() >= 2;
@@ -1097,6 +1104,29 @@ void CDX11VideoProcessor::CadenceShort(const bool bVfg)
 			OwnDown(L"cadence slips: no time for two hiccups of the last four");
 		}
 	}
+}
+
+// VFG left for OccFGv3 where it failed on so many pictures in a row (CFrameMaker::VfgMissedInARow): it is
+// loaded, says it runs, and OccFGv3 makes them all, at VFG's price in the schedule. One that fails now and
+// then is kept: OccFGv3 makes that one, and the statistics count it. Until the setting, the film or the
+// device changes.
+bool CDX11VideoProcessor::VfgFails(const unsigned inARow)
+{
+	if (!m_FrameMaker.MakesVfg() || m_FrameMaker.VfgMissedInARow() < inARow) {
+		return false;
+	}
+	const std::wstring detail = m_FrameMaker.VfgDetail();
+	const unsigned missed = m_FrameMaker.VfgMissedInARow();
+	m_FrameMaker.LeaveVfg(L"VFG " + m_FrameMaker.VfgError());
+	m_cadenceShort = {};
+	m_cadenceOver[1] = {};
+	m_fgWarm = m_fgPlanned = m_fgShort = m_fgShortLate = 0;
+	m_fgShortNoted = 0;
+	if (m_PacingTrace.Enabled()) {
+		m_PacingTrace.Note(std::format(L"VFG failed on {} frames in a row: {} from here ({})", missed, m_FrameMaker.OwnName(), detail));
+	}
+	UpdateStatsPresent();
+	return true;
 }
 
 // OccFGv3 to EchoFG. False where EchoFG makes the pictures already.

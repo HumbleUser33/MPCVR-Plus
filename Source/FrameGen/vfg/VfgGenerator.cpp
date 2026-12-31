@@ -54,11 +54,19 @@ std::wstring Environment(const wchar_t* name)
 
 // MPCVR_VFG_TEST, for the measuring tools: a compute capability, 86 for an RTX 30's 8.6, which every
 // GPU then has; or "fail", and the model is refused as it is loaded. "86,fail" is an RTX 30 it does
-// not run on, 86 alone one it does.
+// not run on, 86 alone one it does. "miss8", and one picture in eight fails; "miss1", every one.
 const std::wstring& Test()
 {
 	static const std::wstring s_test = Environment(L"MPCVR_VFG_TEST");
 	return s_test;
+}
+
+bool MissForTest()
+{
+	static const size_t s_at = Test().find(L"miss");
+	static const int s_every = s_at == std::wstring::npos ? 0 : _wtoi(Test().c_str() + s_at + 4);
+	static int s_made = 0;
+	return s_every > 0 && ++s_made % s_every == 0;
 }
 
 // What is known of each GPU, for the process: asked on the thread the model is loaded on, and by the
@@ -186,12 +194,20 @@ bool CVfgGenerator::Fail(const std::wstring& detail, const int error)
 
 bool CVfgGenerator::Cu(CUresult r, const char* what)
 {
-	return r == 0 || Fail(std::format(L"CUDA {}: error {}", (const wchar_t*)CA2W(what), r), r);
+	if (r == 0) {
+		return true;
+	}
+	m_error = std::format(L"CUDA error {}", r);
+	return Fail(std::format(L"CUDA {}: error {}", (const wchar_t*)CA2W(what), r), r);
 }
 
 bool CVfgGenerator::Cv(int r, const char* what)
 {
-	return r == 0 || Fail(std::format(L"VFX {}: error {} ({})", (const wchar_t*)CA2W(what), r,
+	if (r == 0) {
+		return true;
+	}
+	m_error = std::format(L"error {}", r);
+	return Fail(std::format(L"VFX {}: error {} ({})", (const wchar_t*)CA2W(what), r,
 		errorString ? (const wchar_t*)CA2W(errorString(r)) : L""), r);
 }
 
@@ -434,6 +450,7 @@ bool CVfgGenerator::Ensure(const UINT w, const UINT h, const DXGI_FORMAT format,
 	m_flowLines = flowLines;
 	m_before = 0;          // SrcImage0 is m_image[0], as set above
 	m_bHeld = false;
+	m_error.clear();
 	return true;
 }
 
@@ -539,12 +556,14 @@ bool CVfgGenerator::Make(ID3D11DeviceContext* pContext, ID3D11Texture2D* pBefore
 		&& (bIndexed ? Cv(vfxSetU32(m_effect, "FrameMultiplier", multiplier), "FrameMultiplier") && Cv(vfxSetU32(m_effect, "FrameIndex", index), "FrameIndex")
 			: Cv(vfxSetU32(m_effect, "FrameMultiplier", 0), "FrameMultiplier") && Cv(vfxSetF32(m_effect, "Timestep", t), "Timestep"))
 		&& Cv(vfxSetU32(m_effect, "ShotChange", bShotChange ? 1u : 0u), "ShotChange")
-		&& Cv(vfxRun(m_effect, 1), "NvVFX_Run")
+		&& Cv(MissForTest() ? -1999 : vfxRun(m_effect, 1), "NvVFX_Run")
 		&& Cu(cuEventRecord(m_ev[1], m_stream), "cuEventRecord")
 		&& Copy(nullptr, m_buf[2], arrays[2], 0, "cuMemcpy2DAsync made")
 		&& Cu(cuEventRecord(m_ev[3], m_stream), "cuEventRecord");
 	if (bMapped) {
-		Cu(cuGraphicsUnmapResources(3, res, m_stream), "cuGraphicsUnmapResources");
+		// Given back whatever came before; and what failed first is what is told.
+		const CUresult unmapped = cuGraphicsUnmapResources(3, res, m_stream);
+		ok = ok && Cu(unmapped, "cuGraphicsUnmapResources");
 	}
 	CUcontext popped = nullptr;
 	cuCtxPopCurrent(&popped);

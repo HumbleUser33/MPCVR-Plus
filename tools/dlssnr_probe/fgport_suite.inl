@@ -16,6 +16,7 @@
 // With MPCVR_VFG_TEST in the environment, a GPU older than those VFG is made for instead, imitated:
 // 86, the runtime takes it all the same and the pictures are made; 86,fail, it refuses it. What the
 // class then says, that it is not tried twice in a process, and what the try took and left behind.
+// "miss3": one of its pictures in three fails, through the renderer's frame maker.
 
 #include <psapi.h>
 #include "FrameGen/vfg/VfgGenerator.h"
@@ -82,6 +83,111 @@ static int RunFgOlder(ID3D11Device* dev, const std::wstring& test)
 	return failures;
 }
 
+// VFG loaded and failing on some of its pictures: each is made all the same, by OccFGv3, and counted, the
+// Motion line staying VFG's; and VFG left, what its stand-in then makes and says, and its coming back once it
+// is asked for again. When it is left is the renderer's to say (CDX11VideoProcessor::VfgFails).
+static int RunFgMisses(ID3D11Device* dev, ID3D11DeviceContext* ctx, const int every)
+{
+	int failures = 0;
+	const auto Must = [&failures](const bool ok, const std::string& what) {
+		Check(ok, what.c_str());
+		failures += ok ? 0 : 1;
+	};
+	constexpr int W = 1280, H = 720;
+	std::vector<uint8_t> a((size_t)4 * W * H), b(a.size());
+	for (int y = 0; y < H; y++) {
+		for (int x = 0; x < W; x++) {
+			for (int c = 0; c < 4; c++) {   // waves, the second picture's 12 pixels on
+				const auto at = [&](const int px) { return (uint8_t)(128 + 60 * std::sin(px * 0.071 + c) + 50 * std::sin(y * 0.053 + px * 0.017)); };
+				a[4 * ((size_t)y * W + x) + c] = c == 3 ? 255 : at(x);
+				b[4 * ((size_t)y * W + x) + c] = c == 3 ? 255 : at(x - 12);
+			}
+		}
+	}
+	Tex2D_t texA, texB;
+	CStabilizerPasses sp;
+	std::string error;
+	CFrameMaker maker;
+	using Gen = CFrameMaker::Generator;
+	using Own = CFrameMaker::Own;
+	const CRect whole(0, 0, W, H);
+	const auto Take = [&](const int n) {
+		bool bStarted = false;
+		return maker.Take(dev, ctx, (n & 1 ? texB : texA).pTexture, whole, bStarted);
+	};
+	const auto Prepare = [&] {
+		return maker.Prepare(dev, ctx, sp.InputLayout(), sp.VertexShader(), sp.SamplerPoint(), sp.SamplerLinear());
+	};
+	const auto Loaded = [&] {
+		for (int i = 0; i < 100 && Prepare() && maker.VfgLoading(); i++) {
+			Sleep(100);
+		}
+		return maker.MakesVfg();
+	};
+	maker.SetGenerator(Gen::Vfg, CVfgGenerator::Medium, Own::OccFGv3);
+	bool ok = SUCCEEDED(texA.Create(dev, DXGI_FORMAT_B8G8R8A8_UNORM, W, H, Tex2D_DefaultShader))
+		&& SUCCEEDED(texB.Create(dev, DXGI_FORMAT_B8G8R8A8_UNORM, W, H, Tex2D_DefaultShader)) && sp.Init(dev, error);
+	if (ok) {
+		ctx->UpdateSubresource(texA.pTexture, 0, nullptr, a.data(), 4 * W, 0);
+		ctx->UpdateSubresource(texB.pTexture, 0, nullptr, b.data(), 4 * W, 0);
+		ok = Take(0) && Take(1) && Loaded();
+	}
+	Must(ok, "the frame maker with VFG loaded");
+	if (!ok) {
+		return failures;
+	}
+	// Twelve pairs, a picture of each: whoever makes it, it is nearer the two drawn ones than they are
+	// to each other, and not left as the one before had it.
+	const auto Near = [&](const int index) {
+		std::vector<uint8_t> made;
+		if (!ReadTexture(dev, ctx, maker.Made(index).pTexture, 4, made)) {
+			return false;
+		}
+		// VFG's are in the drawn pictures' format, OccFGv3's in R8G8B8A8.
+		const size_t swap = maker.Made(index).desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM ? 2 : 0;
+		double toA = 0, toB = 0, apart = 0;
+		for (size_t i = 0; i < made.size(); i++) {
+			if ((i & 3) != 3) {
+				const size_t from = (i & 1) ? i : i ^ swap;
+				toA += std::abs((int)made[from] - (int)a[i]);
+				toB += std::abs((int)made[from] - (int)b[i]);
+				apart += std::abs((int)b[i] - (int)a[i]);
+			}
+		}
+		return std::max(toA, toB) < 0.7 * apart;
+	};
+	constexpr int kPictures = 12;
+	int made = 0, own = 0, between = 0, line = 0;
+	unsigned longest = 0;
+	for (int k = 0; k < kPictures; k++) {
+		made += maker.Make(ctx, 0.5f, 0, nullptr, 0, false) ? 1 : 0;
+		own += maker.LastMotion() == CFrameMaker::Motion::Vfg ? 0 : 1;
+		between += Near(0) ? 1 : 0;
+		line += maker.MotionText().find(L"NVIDIA VFG's own") == 0 && maker.PairMotionMs() < 0 ? 1 : 0;
+		longest = std::max(longest, maker.VfgMissedInARow());
+		Take(k);
+	}
+	const int asked = kPictures / every;
+	Out("  one in %d of VFG's fails: %d of %d frames made, %d by OccFGv3, %u counted (%s), %u in a row at most; \"%s\"\n", every, made, kPictures, own,
+		maker.VfgMissed(), (const char*)CW2A(maker.VfgError().c_str()), longest, (const char*)CW2A(maker.VfgDetail().c_str()));
+	Must(made == kPictures && between == kPictures, "every frame is made, and is one between the two");
+	Must(own == asked && maker.VfgMissed() == (unsigned)asked && longest == (every == 1 ? (unsigned)kPictures : asked ? 1u : 0u), "those VFG fails on are OccFGv3's, and counted");
+	Must(asked == 0 || maker.VfgError() == L"error -1999", "with the error's number");
+	Must(line == kPictures, "the Motion line stays VFG's");
+	Must(maker.MakesVfg() && maker.VfgWhyNot().empty(), "and VFG is not left by the frame maker itself");
+
+	const std::wstring why = L"VFG " + maker.VfgError();
+	maker.LeaveVfg(why);
+	const bool bMade = maker.Make(ctx, 0.5f, 0, nullptr, 0, false);
+	Out("  left: %s, \"%s\", motion \"%s\"\n", (const char*)CW2A(maker.OwnName()), (const char*)CW2A(maker.VfgWhyNot().c_str()),
+		(const char*)CW2A(maker.MotionText().c_str()));
+	Must(bMade && Near(0) && !maker.MakesVfg() && maker.Wanted() == Gen::OccFGv3 && maker.SteppedOffVfg() && maker.VfgWhyNot() == why
+		&& maker.MotionText().find(L"for OccFGv3") != std::wstring::npos, "left, OccFGv3 makes the frames and VFG's error is the reason given");
+	maker.SetGenerator(Gen::Vfg, CVfgGenerator::Medium, Own::OccFGv3);
+	Must(Loaded() && maker.VfgMissed() == 0 && maker.VfgWhyNot().empty(), "asked for again, VFG is loaded again and its count starts anew");
+	return failures;
+}
+
 static int RunFgPort(ID3D11Device* dev, ID3D11DeviceContext* ctx)
 {
 	Head("NVIDIA VFG: the filter's against the bench's");
@@ -94,7 +200,8 @@ static int RunFgPort(ID3D11Device* dev, ID3D11DeviceContext* ctx)
 	SetEnvironmentVariableW(L"MPCVR_VFX_DIR", libs);
 	wchar_t test[32] = {};
 	if (GetEnvironmentVariableW(L"MPCVR_VFG_TEST", test, (DWORD)std::size(test))) {
-		const int older = RunFgOlder(dev, test);
+		const wchar_t* const miss = wcsstr(test, L"miss");
+		const int older = miss ? RunFgMisses(dev, ctx, std::max(_wtoi(miss + 4), 1)) : RunFgOlder(dev, test);
 		factory.Release();
 		if (g_report) {
 			fclose(g_report);

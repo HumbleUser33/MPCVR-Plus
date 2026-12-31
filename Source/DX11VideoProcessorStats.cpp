@@ -513,6 +513,9 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 				text = L"no frame per hiccup (needs Direct3D 11.1)";
 			} else if (bVfg) {
 				text += L", " + m_FrameMaker.VfgStatus();
+				if (const unsigned missed = m_FrameMaker.VfgMissed()) {
+					text += std::format(L", {} failed ({})", missed, m_FrameMaker.VfgError());
+				}
 			} else {
 				text += WhyNot();
 			}
@@ -546,6 +549,10 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		Line(L"    pictures", std::format(L"{} made, {} at cuts, {} too late",
 			m_PresentSchedule.FramesMade(), m_PresentSchedule.FramesAtCut(), m_PresentSchedule.FramesNotMade() + m_PresentSchedule.FramesLate()),
 			-1, Time::Aside);
+		// Those VFG failed on, OccFGv3 or EchoFG making them on the spot: counted in the pictures made.
+		if (const unsigned missed = m_FrameMaker.MakesVfg() ? m_FrameMaker.VfgMissed() : 0) {
+			Line(L"    VFG", std::format(L"{} failed ({}), made by {}", missed, m_FrameMaker.VfgError(), m_FrameMaker.OwnName()), -1, Time::Aside);
+		}
 		// What RIFE runs on and what one of its pictures takes on its own queue, and of the pictures to
 		// make since it started, those it made in time: OccFGv3 without its motion makes the others, or
 		// EchoFG.

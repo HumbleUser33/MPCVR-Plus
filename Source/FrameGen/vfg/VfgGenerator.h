@@ -115,6 +115,9 @@ public:
 	// what failed, by the name of the call, for the trace.
 	const std::wstring& Status() const { return m_status; }
 	const std::wstring& Detail() const { return m_detail; }
+	// The number of the last error alone, "error -5" or "CUDA error 719": a picture that failed is not
+	// a model that did not load, which is what Status() says of one.
+	const std::wstring& Error() const { return m_error; }
 
 private:
 	typedef int CUresult;
@@ -181,6 +184,7 @@ private:
 	bool m_bRefused = false;
 	std::wstring m_status;
 	std::wstring m_detail;
+	std::wstring m_error;
 
 	CUresult (__stdcall* cuInit)(unsigned) = nullptr;
 	CUresult (__stdcall* cuD3D11GetDevice)(CUdevice*, IDXGIAdapter*) = nullptr;

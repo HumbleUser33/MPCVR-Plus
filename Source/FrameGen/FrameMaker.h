@@ -119,6 +119,9 @@ public:
 	// nothing is cheaper. Not while a picture made is yet to be composed: EchoFG's turn lets go of
 	// VFG's.
 	bool StepDown();
+	// VFG left at once for who was asked for in its place, whatever its model, and why, for the
+	// statistics (VfgWhyNot). When StepDown may be asked for.
+	void LeaveVfg(const std::wstring& why);
 	// OccFGv3 to EchoFG, which takes half the time and less, until the pictures' size changes
 	// (Take). False where EchoFG it is already.
 	bool StepDownOwn();
@@ -134,7 +137,13 @@ public:
 	// timed again before one is wanted. The first kCold made from there on do not count.
 	void TimeEchoAgain();
 	unsigned VfgMode() const { return m_vfgMode; }
-	// EchoFG makes the pictures because VFG's low model had no time either.
+	// The pictures VFG was asked for and failed to make since its model was loaded, OccFGv3 or EchoFG
+	// making them on the spot, and how many of those are its last ones. Until 3.9.2 nothing told: the
+	// statistics named VFG over pictures that were all OccFGv3's (issue 10, an RTX 30).
+	unsigned VfgMissed() const { return m_vfgMissed; }
+	unsigned VfgMissedInARow() const { return m_vfgMissedInARow; }
+	std::wstring VfgError() const { return m_Vfg.Error().empty() ? std::wstring(L"unknown error") : m_Vfg.Error(); }
+	// Another makes the pictures because VFG's low model had no time either, or VFG kept failing.
 	bool SteppedOffVfg() const { return m_bSteppedOffVfg; }
 	// Who makes the pictures now: VFG once its model is loaded, EchoFG before that, where it
 	// cannot be, and where it was asked for.
@@ -145,7 +154,7 @@ public:
 	bool VfgFailed() const { return m_vfgState.load() == kVfgFailed; }
 	std::wstring VfgStatus() const;
 	// Why VFG does not make the pictures though it was asked to: no GPU for it, no runtime, its model
-	// loading, too slow. Empty where it does or was not asked for; and what failed, for the trace.
+	// loading, too slow, failing. Empty where it does or was not asked for; and what failed, for the trace.
 	std::wstring VfgWhyNot() const;
 	const std::wstring& VfgDetail() const { return m_Vfg.Detail(); }
 
@@ -324,6 +333,9 @@ private:
 	unsigned m_vfgAsked = CVfgGenerator::Medium;   // the model the settings ask for
 	unsigned m_vfgMode = CVfgGenerator::Medium;    // the one loaded, lower after a step down
 	bool m_bSteppedOffVfg = false;
+	std::wstring m_vfgLeftWhy;
+	unsigned m_vfgMissed = 0;
+	unsigned m_vfgMissedInARow = 0;
 	Own m_ownWanted = Own::EchoFG;       // who was asked for in EchoFG's place, and who it is now (StepDownOwn)
 	Own m_own = Own::EchoFG;
 	UINT m_vfgFlow = 0;
