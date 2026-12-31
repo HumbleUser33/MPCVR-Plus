@@ -225,10 +225,8 @@
 #define IDF_CS_11_NET_UP                1979
 #define IDF_CS_11_NET_JOIN              1980
 #define IDF_PS_11_DLSS_STAB_SHARP       1981
-// RIFE's motion, and OccFGv2's judge that weighs it among the others
+// RIFE's motion, which OccFGv3 weighs among the others
 #define IDF_CS_12_RIFE_MOTION           1986
-#define IDF_CS_11_ECHO_JUDGE_JUDGE_LEARNED 1987
-#define IDF_CS_11_ECHO_JUDGE_WEIGH_LEARNED 1988
 // The lines given back after the deblocking network (LINES, BENDS), the planes written last
 #define IDF_CS_11_NET_LINES             1991
 #define IDF_CS_11_NET_BENDS             1992
@@ -297,18 +295,6 @@
 #define IDF_CS_11_OCC_SYNTH             2131
 // EchoFG again: an HDR picture's SDR view
 #define IDF_CS_11_ECHO_SYNTH_MAKEVIEW   2132
-// and what it does beyond EchoStorm's synthesis (Shaders/d3d11/cs_echo_judge.hlsl)
-#define IDF_CS_11_ECHO_JUDGE_HALF         2133
-#define IDF_CS_11_ECHO_JUDGE_FIELD        2134
-#define IDF_CS_11_ECHO_JUDGE_REFINE       2135
-#define IDF_CS_11_ECHO_JUDGE_MEDIAN       2136
-#define IDF_CS_11_ECHO_JUDGE_FROMA        2137
-#define IDF_CS_11_ECHO_JUDGE_OWN          2138
-#define IDF_CS_11_ECHO_JUDGE_KEEP         2139
-#define IDF_CS_11_ECHO_JUDGE_JUDGE        2140
-#define IDF_CS_11_ECHO_JUDGE_WEIGH        2141
-#define IDF_CS_11_ECHO_JUDGE_DRAW         2142
-#define IDF_CS_11_ECHO_JUDGE_GRAIN        2143
 // OccFGv3's passes (Source/FrameGen/occ/OccSynth3.cpp), loaded by their place in its list, then its network's
 // layers, in the order Occ3Layers.h has them, and the three of its passes that weigh RIFE's motion too
 #define IDF_CS_11_OCC3_FIRST            2170

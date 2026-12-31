@@ -62,14 +62,10 @@
 // there (RifePair, RifeAsk), and each is taken when its refresh comes only if it is done (TakeRife);
 // EchoFG makes the others, and everything else -- the hiccups, the budget, MadeMs -- is EchoFG's.
 //
-// OccFGv2 is EchoFG with passes of the filter's own round its synthesis (CEchoSynth11::SetJudged):
-// the same object, the same motion and the same times, which are then its own. What is said of
-// EchoFG here holds for it. Asked for, it steps down to EchoFG where the GPU has no time for those
-// passes (StepDownOwn).
-//
-// OccFGv3 is a synthesis of its own (COccSynth3) in the same place, on the same raw motion, both ways round,
-// and timed the same way. Asked for, or standing in for VFG (SetGenerator), it steps down to EchoFG too: OccFGv2
-// takes as long. Both take RIFE's motion where it is asked for with them (RifeIsMotion), and go on without it.
+// OccFGv3 is a synthesis of the filter's own (COccSynth3) in EchoFG's place, on the same raw motion, both ways
+// round, and timed the same way: what is said of EchoFG's times here holds for it. Asked for, or standing in for
+// VFG (SetGenerator), it steps down to EchoFG where the GPU has no time for it (StepDownOwn). It takes RIFE's
+// motion where it is asked for with it (RifeIsMotion), and goes on without.
 
 class CFrameMaker
 {
@@ -78,10 +74,10 @@ public:
 	static constexpr float kWhiteNits = 203.0f;   // the SDR white an HDR picture is compared and made under
 	// StageMerged: the stage's two fields made one here, and Edge Aegis on it.
 	enum class Motion { None, Stage, OpticalFlow, EchoStorm, Vfg, StageMerged };
-	// OccRife, Occ3Rife: OccFGv2, OccFGv3 with RIFE's motion among those it weighs.
-	enum class Generator { EchoFG, Vfg, Rife, OccFGv2, OccRife, OccFGv3, Occ3Rife };
+	// Occ3Rife: OccFGv3 with RIFE's motion among those it weighs.
+	enum class Generator { EchoFG, Vfg, Rife, OccFGv3, Occ3Rife };
 	// Who makes the pictures that are neither VFG's nor RIFE's.
-	enum class Own { EchoFG, OccFGv2, OccFGv3 };
+	enum class Own { EchoFG, OccFGv3 };
 	// What EchoFG's pictures stand on (Settings_t::iMotionMade): Optical Flow as it comes, where
 	// it runs, EchoStorm's estimate where not; Optical Flow cleaned as DLSS SR has it; EchoStorm's
 	// estimate always; or Merged, Optical Flow cleaned with the camera model and given its raw vector
@@ -123,13 +119,13 @@ public:
 	// nothing is cheaper. Not while a picture made is yet to be composed: EchoFG's turn lets go of
 	// VFG's.
 	bool StepDown();
-	// OccFGv3 or OccFGv2 to EchoFG, which takes half the time and less, until the pictures' size changes
+	// OccFGv3 to EchoFG, which takes half the time and less, until the pictures' size changes
 	// (Take). False where EchoFG it is already.
 	bool StepDownOwn();
 	Own Maker() const { return m_own; }
 	// The raw motion the other way round is of use to it, as well as the one it is given.
-	bool WantsBackward() const { return m_own != Own::EchoFG; }
-	static const wchar_t* NameOf(Own own) { return own == Own::OccFGv3 ? L"OccFGv3" : own == Own::OccFGv2 ? L"OccFGv2" : L"EchoFG"; }
+	bool WantsBackward() const { return m_own == Own::OccFGv3; }
+	static const wchar_t* NameOf(Own own) { return own == Own::OccFGv3 ? L"OccFGv3" : L"EchoFG"; }
 	const wchar_t* OwnName() const { return NameOf(m_own); }
 	// EchoFG makes them because the GPU had no time for the one asked for, OwnWanted.
 	bool SteppedOffOwn() const { return m_ownWanted != Own::EchoFG && m_own == Own::EchoFG; }
@@ -160,9 +156,8 @@ public:
 	bool RifeFailed() const { return m_bRifeFailed || (m_pRife && m_pRife->GetState() == CRifeGenerator::Failed); }
 	bool WantsRife() const { return m_wanted == Generator::Rife || RifeIsMotion(); }
 	bool MakesRife() const { return WantsRife() && RifeReady(); }
-	// What RIFE makes is its motion, for OccFGv2 or OccFGv3 to weigh (GiveRife), and not the pictures (TakeRife).
-	static bool RifeIsMotion(Generator generator) { return generator == Generator::OccRife || generator == Generator::Occ3Rife; }
-	bool RifeIsMotion() const { return RifeIsMotion(m_wanted); }
+	// What RIFE makes is its motion, for OccFGv3 to weigh (GiveRife), and not the pictures (TakeRife).
+	bool RifeIsMotion() const { return m_wanted == Generator::Occ3Rife; }
 	std::wstring RifeStatus() const;
 	// The same in the few words the statistics have room for: why RIFE makes none though it was asked
 	// to, empty where it does; and what it runs on.
@@ -236,7 +231,7 @@ public:
 	// bTime: the GPU time of it measured, when no measurement is waiting to be read.
 	// With Source::Merged, pMotion is the camera field and pRaw the raw one, made one here once
 	// a pair, pBackward (Last's pixels from Before's) checking it where given; without pRaw,
-	// pMotion is taken as it is. OccFGv2 begins the picture before's own vectors from pBackward too.
+	// pMotion is taken as it is. OccFGv3 weighs pBackward's vectors too.
 	// bEchoFG: EchoFG's even where VFG makes the pictures, for a hiccup VFG has no time for
 	// (EchoMs). motionName: the caller's name for what pMotion holds,
 	// the same while it holds the same vectors and never again after: EchoFG then keeps the
@@ -265,7 +260,7 @@ public:
 	// and the renderer times it again (CDX11VideoProcessor::CadenceTimeUnseen).
 	bool OwnTimesKnown() const { return m_echoTimes.count >= 3; }
 	bool OwnTimesFull() const { return m_echoTimes.count >= kEchoTimes; }
-	// A hiccup's whole frame: VFG's, or OccFGv2's or EchoFG's with its pair's work, which is asked for
+	// A hiccup's whole frame: VFG's, or OccFGv3's or EchoFG's with its pair's work, which is asked for
 	// ahead of it (PreparePair) and timed apart. HiccupSynthMs: without the motion, for the statistics.
 	double HiccupMs(const bool bVfg) const { return MadeMsOf(bVfg) + (bVfg ? 0.0 : PairMs()); }
 	double HiccupSynthMs() const { return SynthMs() + (MakesVfg() ? 0.0 : std::max(PairMs() - std::max(PairMotionMs(), 0.0), 0.0)); }
@@ -368,7 +363,7 @@ private:
 	Tex2D_t m_made[kMaxMade];
 	CComPtr<ID3D11UnorderedAccessView> m_madeUav[kMaxMade];
 	CComPtr<ID3D11Device> m_pDevice;
-	CEchoSynth11 m_Synth;        // EchoFG's and OccFGv2's
+	CEchoSynth11 m_Synth;        // EchoFG's
 	COccSynth3 m_Third;          // OccFGv3's
 	bool Synthesize(ID3D11DeviceContext* pContext, ID3D11ShaderResourceView* pMotion, ID3D11ShaderResourceView* pBackward,
 		ID3D11UnorderedAccessView* pOut, float t, UINT encoding, uint64_t key, ID3D11ShaderResourceView* pLearned = nullptr);

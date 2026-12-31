@@ -693,7 +693,7 @@ private:
 	void CadenceReadTiming();
 	// The picture at t between the last two into the made picture index: on the motion stage's
 	// vectors when it measured this picture for EchoFG, else on the pair's (CFrameMaker::Make).
-	// bEchoFG: OccFGv2's or EchoFG's even where VFG makes the pictures, a hiccup VFG has no time for.
+	// bEchoFG: OccFGv3's or EchoFG's even where VFG makes the pictures, a hiccup VFG has no time for.
 	// Configure's parts for what is this fork's, each in its file.
 	void TakePlainSettings(const Settings_t& config);
 	bool ConfigureDlss(const Settings_t& config);
@@ -803,7 +803,7 @@ private:
 	// The hiccups' interpolated frame where the frame generation makes none, VFG's model one step
 	// cheaper where it has no room (CFrameMaker::StepDown): decided on what it takes against a
 	// refresh before a hiccup needs it, and on two hiccups of the last four it had no time for.
-	// OccFGv2 then gives way to EchoFG the same way, or before the first where it plainly cannot be
+	// OccFGv3 then gives way to EchoFG the same way, or before the first where it plainly cannot be
 	// there in time (CadenceJudgeOwn).
 	void CadenceJudgeVfg();
 	void CadenceJudgeOwn();
@@ -818,8 +818,8 @@ private:
 		bool Short() { bits = (bits << 1 | 1) & 0xF; return std::popcount(bits) >= 2; }   // too many
 	};
 	Shorts m_cadenceShort;                     // VFG's
-	Shorts m_cadenceOwnShort;                  // OccFGv2's
-	int m_cadenceNoRoom = 0;                   // pictures in a row OccFGv2 would have had no time after
+	Shorts m_cadenceOwnShort;                  // OccFGv3's
+	int m_cadenceNoRoom = 0;                   // pictures in a row OccFGv3 would have had no time after
 	// What a hiccup's made picture takes beyond its own GPU time, from the moment it is asked for to
 	// the GPU being done with it: its commands written, the GPU coming to them, the drawn picture kept
 	// and the overlays drawn again. The longest of the last four, VFG's apart from the others', and a
@@ -833,9 +833,9 @@ private:
 		float ms[4] = {};
 		int count = 0, next = 0;
 	};
-	Over m_cadenceOver[2];                     // OccFGv2's and EchoFG's, VFG's
+	Over m_cadenceOver[2];                     // OccFGv3's and EchoFG's, VFG's
 	int m_cadenceIdle = 0;                     // pictures drawn since one was last wanted for them
-	bool m_bCadenceRetimeEcho = false;         // a hiccup refused on OccFGv2's or EchoFG's time: timed again
+	bool m_bCadenceRetimeEcho = false;         // a hiccup refused on OccFGv3's or EchoFG's time: timed again
 	void CadenceTimeUnseen(long long tickCall);
 	bool m_bCadenceUnseenWanted = false;       // one to time on the picture at hand, before its Present or after it
 	bool m_bCadenceUnseen = false;             // one timed after the last Present: the next picture's time is not only its own

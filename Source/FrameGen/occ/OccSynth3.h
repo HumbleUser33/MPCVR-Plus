@@ -20,13 +20,13 @@
 
 // COccSynth3: OccFGv3, the picture between two of a film's, made on motions of its own (December 2026).
 //
-// OccFGv2 stands on NVIDIA Optical Flow's vectors, and puts right those it can. Before a facade of windows
-// all alike Optical Flow takes the wrong storey, over patches of a hundred pixels and more, both ways
+// Its forerunner, OccFGv2 (3.6 to 3.8.1), stood on NVIDIA Optical Flow's vectors and put right those it could.
+// Before a facade of windows all alike Optical Flow takes the wrong storey, over patches of a hundred pixels and more, both ways
 // round and as sure of itself as elsewhere: nothing after it could tell, and the patches' edges tore the
 // picture. Here every block tries the motions found far round it as well, each put right to the pixel
 // first, and settles with its neighbours (Shaders/d3d11/cs_occ3_motion.hlsl); a small network then weighs
 // 26 motions a cell of 8 pixels, by the same rule for each, and keeps two; and a point in four weighs those
-// of the four cells round it, as OccFGv2's judge does (cs_occ3_net.hlsl). The network's layers are shaders
+// of the four cells round it (cs_occ3_net.hlsl). The network's layers are shaders
 // generated from its weights (Shaders/d3d11/occ3_net), by tools/dlssnr_probe/occ_flow, which trained it.
 //
 // All of it works on the two pictures at half the size of a 1080p one, whatever is shown, but the drawing:

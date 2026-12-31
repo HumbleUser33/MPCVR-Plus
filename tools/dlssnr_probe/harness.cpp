@@ -1209,7 +1209,6 @@ int wmain(int argc, wchar_t** argv)
 	const bool temporalCadenceMade = hasArg(L"--tcadencemade"); // the picture made for a forced slip
 	const bool temporalEchoPerf = hasArg(L"--techoperf");       // EchoFG's cost, pass by pass, against EchoStorm's own
 	const bool temporalFgMotion = hasArg(L"--tfgmotion");       // every source of motion for frame generation, against the truth; --fgvariants: Optical Flow run otherwise; --fgfilmonly, --fgscenesonly: half of it; --fgea: Edge Aegis on the 4K film; --fgechoscale: EchoStorm's analysis scales on the film; --fgcamera: the camera model's vectors on the film, clean then grained (--fggrainonly: grained only); --fgcombine: the proved or camera field given the raw vectors, through Edge Aegis with and without a backward field
-	temporal::g_fgOcc2 = hasArg(L"--fgocc2");                   // --tfgmotion's pictures made by OccFGv2, not EchoFG
 	const bool temporalFgGen = hasArg(L"--tfggen");             // every frame generator on a film, against the truth
 	std::wstring fgDumpIn, fgDumpOut;                           // --fgdump <pairs.r8> <out.flow>: Optical Flow's vectors for many pairs, to learn from
 	int fgDumpW = 960, fgDumpH = 540, fgDumpGrid = 4, fgDumpPerf = 1;
@@ -1303,8 +1302,6 @@ int wmain(int argc, wchar_t** argv)
 			temporal::g_fgFilm = argv[i + 1];
 		} else if (!wcscmp(argv[i], L"--fgstretches")) {
 			temporal::g_fgStretches = argv[i + 1];
-		} else if (!wcscmp(argv[i], L"--fgfeatures")) {
-			fgOptions.features = argv[i + 1];
 		} else if (!wcscmp(argv[i], L"--fgsave")) {
 			fgSave = _wtoi(argv[i + 1]);
 		} else if (!wcscmp(argv[i], L"--fgat")) {

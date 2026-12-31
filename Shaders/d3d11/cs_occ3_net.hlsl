@@ -33,7 +33,7 @@
 //   Gather   what the network sees: a sketch of each picture brought there, the motions, the misses
 //   (the network itself, occ3_net\*.hlsl: convolutions on cells of 8, 16 and 32 pixels)
 //   Score    each motion weighed, by one small rule for all of them, as each picture sees it; the two that count
-//   Weigh    a point in four weighs the two motions of the four cells round it, as OccFGv2's judge does, their
+//   Weigh    a point in four weighs the two motions of the four cells round it, their
 //            mean, and standing still: a channel's mark, a title over what moves
 //   Smooth   the points round each one have their say in it too: a contour judged point by point is ragged
 //   Draw     the picture, at its own size, with that noise given back where it stands still

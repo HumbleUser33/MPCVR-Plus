@@ -547,8 +547,8 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 			m_PresentSchedule.FramesMade(), m_PresentSchedule.FramesAtCut(), m_PresentSchedule.FramesNotMade() + m_PresentSchedule.FramesLate()),
 			-1, Time::Aside);
 		// What RIFE runs on and what one of its pictures takes on its own queue, and of the pictures to
-		// make since it started, those it made in time: OccFGv3 or OccFGv2 without its motion makes the
-		// others, or EchoFG.
+		// make since it started, those it made in time: OccFGv3 without its motion makes the others, or
+		// EchoFG.
 		if (bRife && m_FrameMaker.RifeReady()) {
 			Line(L"    RIFE", std::format(L"{}, {} of {} in time", m_FrameMaker.RifeEngine(), m_FrameMaker.RifeTaken(), m_FrameMaker.RifeFrames()),
 				m_FrameMaker.RifeMs(), Time::Aside);

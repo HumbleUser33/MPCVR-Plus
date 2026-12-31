@@ -70,23 +70,19 @@ HRESULT ReadTiming(ID3D11DeviceContext* pContext, CComPtr<ID3D11Query> (&q)[3], 
 void CFrameMaker::SetGenerator(const Generator generator, const unsigned vfgMode, const Own standIn)
 {
 	const unsigned mode = std::min(vfgMode, (unsigned)CVfgGenerator::High);
-	m_ownWanted = generator == Generator::OccFGv3 || generator == Generator::Occ3Rife ? Own::OccFGv3
-		: generator == Generator::OccFGv2 || generator == Generator::OccRife ? Own::OccFGv2 : standIn;
+	m_ownWanted = generator == Generator::OccFGv3 || generator == Generator::Occ3Rife ? Own::OccFGv3 : standIn;
 	if (m_own != m_ownWanted) {
 		SetOwn(m_ownWanted);   // asked for, asked for again after a step down, or no more
 	}
 	if (generator == m_wanted && mode == m_vfgAsked && mode == m_vfgMode) {
 		return;
 	}
-	// RIFE's pictures and its motion are two sessions; its motion is one, whoever weighs it.
-	const bool bAnother = generator != m_wanted, bSameRife = !bAnother || (RifeIsMotion(generator) && RifeIsMotion());
+	const bool bAnother = generator != m_wanted;
 	m_wanted = generator;
 	m_vfgAsked = mode;
 	m_bSteppedOffVfg = false;
-	if (!WantsRife() || !bSameRife) {
-		StopRife(false);
-	}
 	if (!WantsRife() || bAnother) {
+		StopRife(false);   // its pictures and its motion are two sessions
 		m_bRifeFailed = m_bRifeTooSlow = false;
 	}
 	if (generator != Generator::Vfg) {
@@ -212,7 +208,7 @@ bool CFrameMaker::StepDown()
 		return true;
 	}
 	// Its stand-in as it stands: stepped down already on the hiccups VFG left it, it stays EchoFG.
-	m_wanted = m_ownWanted == Own::OccFGv3 ? Generator::OccFGv3 : m_ownWanted == Own::OccFGv2 ? Generator::OccFGv2 : Generator::EchoFG;
+	m_wanted = m_ownWanted == Own::OccFGv3 ? Generator::OccFGv3 : Generator::EchoFG;
 	m_vfgMode = m_vfgAsked;
 	m_bSteppedOffVfg = true;
 	StopVfg();
@@ -585,8 +581,8 @@ bool CFrameMaker::Take(ID3D11Device* pDevice, ID3D11DeviceContext* pContext, ID3
 		bStartedOver = true;
 		// The probe's work is the size's: its times start again, and a made picture's with them. Those
 		// were kept as a multiple of the probe until 3.8.1, but one does not follow the other from size to
-		// size: a player opened in a window and then given the whole screen said 2.0 to 5.6 ms for
-		// OccFGv2 at 2160p, and 1.6 to 9.7 for its motion, by what the window had been, where they
+		// size: a player opened in a window and then given the whole screen said 2.0 to 5.6 ms for a
+		// synthesis at 2160p, and 1.6 to 9.7 for its motion, by what the window had been, where they
 		// took 2.9 and 0.85 -- and the hiccups were judged by it.
 		m_probeCount = 0;
 		m_probeNext = 0;
@@ -688,18 +684,7 @@ bool CFrameMaker::EnsureSynth()
 		m_own = Own::EchoFG;
 	}
 	m_Third.Release();
-	m_Synth.SetJudged(m_own == Own::OccFGv2);
 	m_Synth.SetAnalysisScale(Width() > 2560 || (m_source != Source::EchoStorm && m_PairFlow.HasFlow()) ? 4 : 2);
-	if (m_Synth.Ensure(m_pDevice, Width(), Height())) {
-		return true;
-	}
-	if (m_own == Own::EchoFG) {
-		return false;
-	}
-	// OccFGv2 wants shaders and textures of its own: without them EchoFG's picture, and not none.
-	DLog(L"CFrameMaker::EnsureSynth() : EchoFG in OccFGv2's place: {}", m_Synth.Status());
-	m_own = Own::EchoFG;
-	m_Synth.SetJudged(false);
 	return m_Synth.Ensure(m_pDevice, Width(), Height());
 }
 
@@ -710,7 +695,7 @@ bool CFrameMaker::Synthesize(ID3D11DeviceContext* pContext, ID3D11ShaderResource
 	const float grain = encoding == 0 ? kGrain : 0.0f;
 	return m_own == Own::OccFGv3
 		? m_Third.Make(pContext, Before(), Last(), pMotion, pBackward, pOut, t, encoding, kWhiteNits, grain, key, m_pair - 1, m_pair, pLearned)
-		: m_Synth.Make(pContext, Before(), Last(), pMotion, pOut, t, encoding, kWhiteNits, kSoften, grain, key, m_pair - 1, m_pair, pBackward, pLearned);
+		: m_Synth.Make(pContext, Before(), Last(), pMotion, pOut, t, encoding, kWhiteNits, kSoften, grain, key, m_pair - 1, m_pair);
 }
 
 // What measuring on the pair needs for the source asked: Optical Flow made for its settings

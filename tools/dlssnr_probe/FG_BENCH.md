@@ -847,6 +847,10 @@ Optical Flow raw, on the RTX 4060:
 
 ### OccFGv2 (`--tfggen --fggens echo,occ2`, 23 December 2026)
 
+(In the filter from 3.6 to 3.8.1. OccFGv3, below, has replaced it, and it left the filter and this bench on 31
+December 2026: its code, the judge's training and the switches named here are in the revision before,
+`git show e67417bc`.)
+
 **What was wrong, and had not been seen.** The bench's film shows little of it. A tracking shot of
 another one does: 25 pictures a second, 1080p, HEVC at 2.8 Mb/s, the camera drawing back from two
 people standing before a window while others sit at tables in front of them, a channel's logo in a corner
@@ -1000,6 +1004,8 @@ What these numbers say:
 
 ### OccFGv2 with RIFE's motion (`--fggens occ2,occrife`, 24 December 2026)
 
+(In the filter from 3.7 to 3.8.1, and gone with OccFGv2: OccFGv3 with RIFE's motion, below, is what stands in its place.)
+
 **Why RIFE is slow.** Not for its products. Its lite model does half of them (20 thousand million a 1080p picture against
 43) and is 12 % faster, 56 ms against 64 in 32-bit floats: what it moves is nearly the same, 3.1 thousand million values
 against 3.7, over half of it between the network's five blocks, where the flow is enlarged and the pictures warped at
@@ -1034,7 +1040,7 @@ that frame: 29 facts for 25, 514 weights for 450, learned on the same 24 stretch
 Along the picture's edges at 4K it is 0.2 dB behind OccFGv2 alone. Of its time, 10.8 ms are RIFE's, on a queue of its own
 as the picture is drawn, and 3.8 the synthesis, which is all there is to do when the refresh comes.
 
-### OccFGv3 (`--tfggen --fggens occ2,occ3`, 29 and 30 December 2026)
+### OccFGv3 (`--tfggen --fggens echo,occ3`, 29 and 30 December 2026)
 
 **What was wrong.** On a flight over a city, façades came out torn: seams along the edges of patches a hundred to two hundred
 pixels wide, moving from one picture to the next. Optical Flow takes a façade of windows all alike one storey off there, in those
@@ -1093,7 +1099,7 @@ they find that is wrong costs more than what they find. Told the truth, the best
 tracking shot: they are there, and it is the choice between them, where nothing can be matched, that is left to gain. RIFE makes it better, by
 forty times the work.
 
-### OccFGv3 with RIFE's motion (`--fggens occ3,occ3rife,occrife`, 31 December 2026)
+### OccFGv3 with RIFE's motion (`--fggens occ3,occ3rife`, 31 December 2026)
 
 **What there was to gain.** Half-size RIFE's own picture against OccFGv3's, then the better of the two by the truth in blocks of 8,
 and their mean, whole picture and occlusions (the network's own run, all pairs):
@@ -1150,9 +1156,10 @@ the same number of pictures between every two (`xefgSwapChainSetNumInterpolatedF
 RTX 4060 takes one; and on the frame generation branch, where it was built in as the last step,
 its pacer left out one picture of each pair on NVIDIA, which one depending on the phase.
 
-**The hiccups' interpolated frame** (*Otherwise, an interpolated frame (VFG, else EchoFG)*, the
+**The hiccups' interpolated frame** (*Otherwise, an interpolated frame (VFG, else OccFGv3)*, the
 Presentation tab) has been NVIDIA VFG's since 7 December 2026, with the frame generation off as
-well, and EchoFG's where VFG cannot run or has no time for a refresh; the manual's *NVIDIA VFG's,
+well, and where VFG cannot run or has no time for a refresh EchoFG's, OccFGv2's from 3.6 and OccFGv3's
+since 3.9, EchoFG's still where that has none; the manual's *NVIDIA VFG's,
 since December 2026* says how that is decided before the first hiccup, and what it measured.
 
 ## Not measured yet

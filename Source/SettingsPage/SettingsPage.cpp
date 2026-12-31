@@ -673,11 +673,10 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		L"Smoother motion: makes pictures between the film's own.\n"
 		"\n"
 		"Auto: NVIDIA VFG where it runs, else OccFGv3.\n"
-		"NVIDIA VFG: RTX 40 and later. Quality 4/5. 1080p 4.6 ms, 4K 6.2 ms.\n"
-		"OccFGv3: any card, buildings and patterns too. Quality 4.5/5. 1080p 3.5 ms, 4K 4.1 ms.\n"
-		"OccFGv2: any card, few trails. Quality 4/5. 1080p 2.9 ms, 4K 5.0 ms.\n"
-		"OccFGv3 + RIFE: the best. Quality 5/5. 1080p 14.4 ms, 4K 15.4 ms. Faster with TensorRT.\n"
-		"OccFGv2 + RIFE: as good, but not on buildings. Quality 4.5/5. 1080p 14.6 ms, 4K 17.4 ms.\n"
+		"NVIDIA VFG: RTX 40 and later. Quality 4.5/5. 1080p 4.5 ms, 4K 6.2 ms.\n"
+		"OccFGv3: any card, as good as VFG. Quality 4.5/5. 1080p 3.5 ms, 4K 4.1 ms.\n"
+		"OccFGv3 + RIFE: the best, fewer trails. Quality 5/5. 1080p 14.4 ms, 4K 15.4 ms. Faster with "
+		"TensorRT.\n"
 		"EchoFG: any card, the lightest. Quality 3/5. 1080p 0.5 ms, 4K 2.3 ms.\n"
 		"RIFE: very strong cards only. Quality 4/5. 1080p 47 ms, 4K 48 ms.\n"
 		"\n"
@@ -687,7 +686,7 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		L"NVIDIA VFG's model, for the frame generation and for the hiccups (Presentation tab).\n"
 		"\n"
 		"Low: 1080p 1.3 ms, 4K 2.9 ms.\n"
-		"Medium, recommended: 1080p 4.6 ms, 4K 6.2 ms.\n"
+		"Medium, recommended: 1080p 4.5 ms, 4K 6.2 ms.\n"
 		"High: 1080p 33 ms, for very strong cards only.\n"
 		"\n"
 		"Times: GPU time a picture on an RTX 4060. A model too slow gives way to the one below." },
@@ -723,7 +722,7 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"Auto (Camera, strict), recommended: does not take grain for motion.\n"
 		"Camera, Raw: as for DLSS SR." },
 	{ IDC_MOTION_MADE,
-		L"Motion the pictures of EchoFG, OccFGv2 and OccFGv3 are made on. NVIDIA VFG measures its own.\n"
+		L"Motion the pictures of EchoFG and OccFGv3 are made on. NVIDIA VFG measures its own.\n"
 		"Auto (Raw), recommended: NVIDIA Optical Flow, or EchoStorm where it does not run. 0.9 ms.\n"
 		"Camera + raw, Edge Aegis: better edges under heavy grain. 3.1 ms.\n"
 		"EchoStorm: EchoFG's own estimate. With Edge Aegis, cleaner edges for 1.5 ms more.\n"
@@ -1020,9 +1019,7 @@ void CVRSettingsPPage::FillCombos()
 	Combo_AddData(Item(IDC_FRAMEGEN), L"Auto (VFG, else OccFGv3)", FRAMEGEN_Auto);
 	Combo_AddData(Item(IDC_FRAMEGEN), L"NVIDIA VFG",              FRAMEGEN_Vfg);
 	Combo_AddData(Item(IDC_FRAMEGEN), L"OccFGv3",                 FRAMEGEN_OccFGv3);
-	Combo_AddData(Item(IDC_FRAMEGEN), L"OccFGv2",                 FRAMEGEN_OccFGv2);
 	Combo_AddData(Item(IDC_FRAMEGEN), L"OccFGv3 + RIFE",          FRAMEGEN_Occ3Rife);
-	Combo_AddData(Item(IDC_FRAMEGEN), L"OccFGv2 + RIFE",          FRAMEGEN_OccRife);
 	Combo_AddData(Item(IDC_FRAMEGEN), L"EchoFG",                  FRAMEGEN_EchoFG);
 	Combo_AddData(Item(IDC_FRAMEGEN), L"RIFE", FRAMEGEN_Rife);
 	Combo_AddData(Item(IDC_FRAMEGEN_VFG), L"Low",                  FRAMEGEN_VFG_Low);

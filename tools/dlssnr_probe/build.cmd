@@ -113,11 +113,6 @@ FOR %%p IN (0 1 2 3 4 5) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_flow%%p.cso "%
 FOR %%e IN (Luma TileMode Decide Apply) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_fix_%%e.cso "%SH%\cs_echo_flowfix.hlsl" /E %%e >NUL || EXIT /B 1
 fxc /nologo /O2 /T ps_4_0 /Fo ps_motion_view.cso "%SH%\ps_motion_view.hlsl" >NUL || EXIT /B 1
 FOR %%e IN (Clear Err0 Box5 ErrA Splat Hyp1 Hyp2 Holes Synth GrainStat MakeView) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_synth_%%e.cso "%SH%\cs_echo_synth.hlsl" /E %%e >NUL || EXIT /B 1
-FOR %%e IN (Half Field Refine Median FromA Own Keep Judge Weigh Draw Grain) DO fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_judge_%%e.cso "%SH%\cs_echo_judge.hlsl" /E %%e >NUL || EXIT /B 1
-fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_judge_features.cso echo_judge\features.hlsl /E Features >NUL || EXIT /B 1
-fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_judge_featuresL.cso echo_judge\features.hlsl /E Features /DLEARNED >NUL || EXIT /B 1
-fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_judge_JudgeL.cso "%SH%\cs_echo_judge.hlsl" /E Judge /DLEARNED >NUL || EXIT /B 1
-fxc /nologo /O2 /T cs_5_0 /Fo cs_echo_judge_WeighL.cso "%SH%\cs_echo_judge.hlsl" /E Weigh /DLEARNED >NUL || EXIT /B 1
 fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_half.cso "%SH%\cs_occ3_net.hlsl" /E main /DHALF >NUL || EXIT /B 1
 fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_quarter.cso "%SH%\cs_occ3_net.hlsl" /E main /DQUARTER >NUL || EXIT /B 1
 fxc /nologo /O2 /T cs_5_0 /Fo cs_occ3_small.cso "%SH%\cs_occ3_net.hlsl" /E main /DSMALL >NUL || EXIT /B 1

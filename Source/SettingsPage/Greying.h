@@ -75,7 +75,7 @@ struct Greying {
 	bool bMotionSR;          // the vectors DLSS Super Resolution is given as it enlarges, and the label
 	bool bMotionNR;          // DLSS 5 NR's network's
 	bool bMotionDlaa;        // the DLAA's: the Picture cleaner's, DLSS Super Resolution's DLAA's
-	bool bMotionMade;        // what EchoFG's, OccFGv2's and OccFGv3's pictures stand on, and its label
+	bool bMotionMade;        // what EchoFG's and OccFGv3's pictures stand on, and its label
 	bool bMotionEdgeAegisHalf;   // Edge Aegis at half resolution on 4K pictures
 	bool bMotionResolution;  // the motion vectors' resolution, its label and value
 };
@@ -176,7 +176,7 @@ inline Greying GreyingFor(const Settings_t& s, bool bWin8, bool bWin10, bool bDo
 
 	// The motion vectors, measured once for all who take them (MeasureMotion), each step's list
 	// live with the step asked for: DLSS Super Resolution; DLSS 5 NR; the DLAA, the Picture
-	// cleaner or DLSS Super Resolution's own; EchoFG, OccFGv2 and OccFGv3 where they may make pictures:
+	// cleaner or DLSS Super Resolution's own; EchoFG and OccFGv3 where they may make pictures:
 	// the frame generation whoever is asked for -- what NVIDIA VFG or RIFE has no time for is theirs --, or
 	// with it off the hiccups' made pictures, EchoStorm's size included. Edge Aegis's half resolution
 	// with an entry that has Edge Aegis.

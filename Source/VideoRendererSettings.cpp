@@ -252,9 +252,10 @@ static void ReadSettings(CRegKey& key, Settings_t& sets)
 	}
 	if (Read(OPT_FrameGen)) {
 		sets.iFrameGen = discard<int>((int)dw, FRAMEGEN_Off, FRAMEGEN_Off, FRAMEGEN_COUNT - 1);
-		if (sets.iFrameGen == FRAMEGEN_OccFGRetired) {
-			sets.iFrameGen = FRAMEGEN_EchoFG;   // OccFG's analysis, without its drawing
-		}
+		// What the list no longer offers, by what stands in its place.
+		sets.iFrameGen = sets.iFrameGen == FRAMEGEN_OccFGRetired ? FRAMEGEN_EchoFG   // OccFG's analysis, without its drawing
+			: sets.iFrameGen == FRAMEGEN_OccFGv2Retired ? FRAMEGEN_OccFGv3
+			: sets.iFrameGen == FRAMEGEN_OccRifeRetired ? FRAMEGEN_Occ3Rife : sets.iFrameGen;
 	}
 	// Between the last multiple of the film and the first rate there is nothing to ask for.
 	if (!FrameGenTimes(sets.iFrameGenTarget) && !FrameGenRate(sets.iFrameGenTarget)) {

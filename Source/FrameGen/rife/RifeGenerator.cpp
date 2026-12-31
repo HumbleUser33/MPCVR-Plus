@@ -80,7 +80,7 @@ constexpr char kTrtEp[] = "NvTensorRTRTXExecutionProvider";
 // CreateEnv from another thread meanwhile is refused ("Only one instance of LoggingManager...").
 // A generator let go of ends on its own thread while the next one starts on another, and with
 // TensorRT, whose plugin leaves with the environment, that end is long enough to be met: one switch
-// in ten from RIFE to OccFGv2 + RIFE left RIFE out. So one is made or let go of at a time.
+// in ten from RIFE's pictures to its motion left RIFE out. So one is made or let go of at a time.
 std::mutex g_envLock;
 
 } // namespace
