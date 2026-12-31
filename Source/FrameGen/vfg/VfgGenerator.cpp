@@ -53,12 +53,18 @@ std::wstring Environment(const wchar_t* name)
 }
 
 // MPCVR_VFG_TEST, for the measuring tools: a compute capability, 86 for an RTX 30's 8.6, which every
-// GPU then has; or "fail", and the model is refused as it is loaded.
+// GPU then has; or "fail", and the model is refused as it is loaded. "86,fail" is an RTX 30 it does
+// not run on, 86 alone one it does.
 const std::wstring& Test()
 {
 	static const std::wstring s_test = Environment(L"MPCVR_VFG_TEST");
 	return s_test;
 }
+
+// What is known of each GPU, for the process: asked on the thread the model is loaded on, and by the
+// settings page on its own.
+std::mutex g_gpusMutex;
+std::map<CVfgGenerator::GpuId, CVfgGenerator::Gpu> g_gpus;
 
 // The lines VFG measures its motion on, in the environment (the class's note), 0 putting back what
 // was there. It reads them with the C runtime's getenv, of the runtime in Windows: the filter's own,
@@ -105,21 +111,20 @@ std::wstring CVfgGenerator::FindRuntime()
 	return {};
 }
 
-bool CVfgGenerator::TakesGpu(IDXGIAdapter* pAdapter)
+CVfgGenerator::Gpu CVfgGenerator::AskGpu(IDXGIAdapter* pAdapter, GpuId& id)
 {
+	id = {};
 #ifndef _WIN64
 	UNREFERENCED_PARAMETER(pAdapter);
-	return false;
+	return Gpu::Refused;
 #else
 	DXGI_ADAPTER_DESC desc = {};
 	if (!pAdapter || FAILED(pAdapter->GetDesc(&desc)) || desc.VendorId != PCIV_NVIDIA) {
-		return false;
+		return Gpu::Refused;
 	}
-	static std::mutex s_mutex;
-	static std::map<std::pair<LONG, DWORD>, bool> s_known;
-	const std::lock_guard<std::mutex> lock(s_mutex);
-	const auto key = std::make_pair(desc.AdapterLuid.HighPart, desc.AdapterLuid.LowPart);
-	if (const auto it = s_known.find(key); it != s_known.end()) {
+	const std::lock_guard<std::mutex> lock(g_gpusMutex);
+	id = { desc.AdapterLuid.HighPart, desc.AdapterLuid.LowPart };
+	if (const auto it = g_gpus.find(id); it != g_gpus.end()) {
 		return it->second;
 	}
 	int capability = _wtoi(Test().c_str());
@@ -141,10 +146,33 @@ bool CVfgGenerator::TakesGpu(IDXGIAdapter* pAdapter)
 			capability = 10 * major + minor;
 		}
 	}
-	DLog(L"CVfgGenerator::TakesGpu() : {}, compute capability {}.{}", desc.Description, capability / 10, capability % 10);
-	// Later ones are let try: what refuses them says so as the model is loaded.
-	return s_known[key] = capability >= kAda;
+	DLog(L"CVfgGenerator::AskGpu() : {}, compute capability {}.{}", desc.Description, capability / 10, capability % 10);
+	return g_gpus[id] = capability >= kAda ? Gpu::MadeFor : Gpu::Older;
 #endif
+}
+
+bool CVfgGenerator::RuledOut(IDXGIAdapter* pAdapter, const std::wstring& runtime)
+{
+	GpuId id;
+	const Gpu gpu = AskGpu(pAdapter, id);
+	return gpu == Gpu::Refused || (gpu == Gpu::Older && runtime.empty());
+}
+
+// An older GPU has answered: it runs the model, and is one like another from there on; or it does
+// not, which is said in those words rather than by the error's number -- -1999, "unknown error", on an
+// RTX 3050 -- and stands until the player is closed.
+void CVfgGenerator::Answered(const bool bRuns)
+{
+	if (!m_bOlder) {
+		return;
+	}
+	m_bOlder = false;
+	m_bRefused = !bRuns;
+	if (!bRuns) {
+		m_status = L"no VFG compatible GPU";
+	}
+	const std::lock_guard<std::mutex> lock(g_gpusMutex);
+	g_gpus[m_gpu] = bRuns ? Gpu::MadeFor : Gpu::Refused;
 }
 
 // What failed, for the trace, and for the statistics that it did, with the error's number.
@@ -232,12 +260,14 @@ bool CVfgGenerator::Init(ID3D11Device* pDevice)
 	if (!pDevice || FAILED(pDevice->QueryInterface(IID_PPV_ARGS(&pDxgi))) || FAILED(pDxgi->GetAdapter(&pAdapter))) {
 		return Fail(L"no adapter of the Direct3D 11 device");
 	}
-	// The GPU before the runtime: on one it does not take, installing it would change nothing.
-	if (!TakesGpu(pAdapter)) {
+	// The GPU before the runtime: on an older one, installing it would change nothing.
+	const std::wstring dir = FindRuntime();
+	if (RuledOut(pAdapter, dir)) {
 		m_status = L"no VFG compatible GPU";
 		return false;
 	}
-	const std::wstring dir = FindRuntime();
+	m_bOlder = AskGpu(pAdapter, m_gpu) == Gpu::Older;
+	m_bRefused = false;
 	if (dir.empty()) {
 		m_status = L"VFG runtime not detected";
 		return false;
@@ -386,7 +416,7 @@ bool CVfgGenerator::Ensure(const UINT w, const UINT h, const DXGI_FORMAT format,
 		&& Cv(vfxSetU32(m_effect, "Mode", mode), "Mode")
 		&& Cv(vfxSetU32(m_effect, "AutomaticShotChangeDetectionEnabled", 0), "AutomaticShotChangeDetectionEnabled")
 		&& Cv(vfxSetImage(m_effect, "SrcImage0", m_image[0]), "SrcImage0") && Cv(vfxSetImage(m_effect, "SrcImage1", m_image[1]), "SrcImage1")
-		&& Cv(Test() == L"fail" ? -1999 : vfxLoad(m_effect), "NvVFX_Load")
+		&& Loaded(Cv(Test().find(L"fail") != std::wstring::npos ? -1999 : vfxLoad(m_effect), "NvVFX_Load"))
 		&& Cv(vfxSetImage(m_effect, "DstImage0", m_image[2]), "DstImage0");
 	QueryPerformanceCounter(&end);
 	QueryPerformanceFrequency(&frequency);
@@ -436,6 +466,7 @@ double CVfgGenerator::WarmUp()
 	CUcontext popped = nullptr;
 	cuCtxPopCurrent(&popped);
 	m_bHeld = false;   // the buffers hold no picture of the film
+	Answered(least >= 0);
 	return least;
 }
 

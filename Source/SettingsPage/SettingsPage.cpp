@@ -2017,20 +2017,20 @@ void CVRSettingsPPage::SeeCurve(const Settings_t& from)
 }
 
 // What the frame generation takes from beside the filter, none of it in the filter's own zip:
-// whether each is where the renderer looks for it. And NVIDIA VFG, whether the card the page is on is
-// one it is made for: on another, there is nothing to install.
+// whether each is where the renderer looks for it. And of NVIDIA VFG, that there is nothing to install
+// where the card the page is on is older than those it is made for, or has refused it.
 void CVRSettingsPPage::ShowFrameGenStatus()
 {
 #ifdef _WIN64
 	const auto Said = [](const std::wstring& dir) { return dir.empty() ? L"Missing" : L"Detected"; };
-	const std::wstring rife = CRifeGenerator::FindRuntime();
+	const std::wstring rife = CRifeGenerator::FindRuntime(), vfx = CVfgGenerator::FindRuntime();
 	CComPtr<IDXGIFactory1> pFactory;
 	CComPtr<IDXGIAdapter> pAdapter;
 	if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&pFactory)))) {
 		GetAdapter(m_hWnd, pFactory, &pAdapter);
 	}
 	SetText(IDC_FRAMEGEN_STATUS, std::format(L"Installed libraries:\nVFG: {} / RIFE: {} / TensorRT: {}",
-		pAdapter && !CVfgGenerator::TakesGpu(pAdapter) ? L"GPU not compatible" : Said(CVfgGenerator::FindRuntime()), Said(rife),
+		pAdapter && CVfgGenerator::RuledOut(pAdapter, vfx) ? L"GPU not compatible" : Said(vfx), Said(rife),
 		Said(CRifeGenerator::FindTensorRT(rife.empty() ? NgxRuntime::ModuleDir() + L"\\RIFE" : rife))).c_str());
 #else
 	SetText(IDC_FRAMEGEN_STATUS, L"VFG and RIFE: in the 64-bit filter only.");

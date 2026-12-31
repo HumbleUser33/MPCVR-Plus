@@ -12,10 +12,75 @@
 // its own comes back to the bit, and that the environment is left as it was. The runtime is the
 // wheel's, beside the
 // harness (external\nvidia-vfx), named to the filter's class by MPCVR_VFX_DIR.
+//
+// With MPCVR_VFG_TEST in the environment, a GPU older than those VFG is made for instead, imitated:
+// 86, the runtime takes it all the same and the pictures are made; 86,fail, it refuses it. What the
+// class then says, that it is not tried twice in a process, and what the try took and left behind.
 
+#include <psapi.h>
 #include "FrameGen/vfg/VfgGenerator.h"
 
 namespace temporal {
+
+static int RunFgOlder(ID3D11Device* dev, const std::wstring& test)
+{
+	const bool bOlder = _wtoi(test.c_str()) > 0 && _wtoi(test.c_str()) < 89;
+	const bool bRefuses = test.find(L"fail") != std::wstring::npos;
+	Out("  MPCVR_VFG_TEST=%s: %s GPU, whose model %s\n", (const char*)CW2A(test.c_str()),
+		bOlder ? "an older" : "this", bRefuses ? "is refused" : "loads");
+	const std::wstring runtime = CVfgGenerator::FindRuntime();
+	CComPtr<IDXGIDevice> dxgi;
+	CComPtr<IDXGIAdapter> adapter;
+	if (runtime.empty() || FAILED(dev->QueryInterface(IID_PPV_ARGS(&dxgi))) || FAILED(dxgi->GetAdapter(&adapter))) {
+		Check(false, "the VFG runtime beside the harness, and the adapter");
+		return 1;
+	}
+	const auto PrivateMB = []() {
+		PROCESS_MEMORY_COUNTERS_EX pmc = {};
+		GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pmc, sizeof(pmc));
+		return pmc.PrivateUsage / 1048576.0;
+	};
+	const auto VideoMB = [&adapter]() {
+		DXGI_QUERY_VIDEO_MEMORY_INFO info = {};
+		CComQIPtr<IDXGIAdapter3> adapter3(adapter);
+		return adapter3 && SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info)) ? info.CurrentUsage / 1048576.0 : -1.0;
+	};
+	int failures = 0;
+	const auto Must = [&failures](const bool ok, const std::string& what) {
+		Check(ok, what.c_str());
+		failures += ok ? 0 : 1;
+	};
+	Must(CVfgGenerator::RuledOut(adapter, L"") == bOlder, "without the runtime, an older GPU is ruled out, and another is not");
+	Must(!CVfgGenerator::RuledOut(adapter, runtime), "with it, neither is before it has been tried");
+	Out("  before: %.0f MB of the process's own memory, %.0f of video memory\n", PrivateMB(), VideoMB());
+	CVfgGenerator vfg;
+	for (int film = 0; film < 3; film++) {
+		// As CFrameMaker::StartVfg has it.
+		LARGE_INTEGER start, end, frequency;
+		QueryPerformanceCounter(&start);
+		bool ok = vfg.Init(dev) && vfg.Ensure(1920, 1080, DXGI_FORMAT_B8G8R8A8_UNORM, CVfgGenerator::Medium);
+		const double warmMs = ok ? vfg.WarmUp() : -1.0;
+		ok = ok && !vfg.Refused();
+		QueryPerformanceCounter(&end);
+		QueryPerformanceFrequency(&frequency);
+		const double ms = 1000.0 * (end.QuadPart - start.QuadPart) / frequency.QuadPart;
+		const std::wstring status = vfg.Status(), detail = vfg.Detail();
+		const double heldMB = PrivateMB(), heldVideoMB = VideoMB();
+		vfg.Release();
+		Out("  film %d: %s in %.1f ms (%.2f ms a picture), \"%s\"%s%s; %.0f MB and %.0f of video memory, %.0f and %.0f once let go\n",
+			film + 1, ok ? "it runs" : "it does not", ms, warmMs, (const char*)CW2A(status.c_str()), detail.empty() ? "" : ", ",
+			(const char*)CW2A(detail.c_str()), heldMB, heldVideoMB, PrivateMB(), VideoMB());
+		Must(ok == !bRefuses, bRefuses ? "it is refused" : "it runs");
+		if (bRefuses) {
+			Must(status == (bOlder ? L"no VFG compatible GPU" : L"VFG failed to load, error -1999"), "and the statistics' words say so");
+			Must(CVfgGenerator::RuledOut(adapter, runtime) == bOlder, "an older GPU is ruled out from there on, another is not");
+			Must(film == 0 || !bOlder || ms < 5.0, "and is not tried again");
+		} else {
+			Must(!CVfgGenerator::RuledOut(adapter, runtime), "and is not ruled out");
+		}
+	}
+	return failures;
+}
 
 static int RunFgPort(ID3D11Device* dev, ID3D11DeviceContext* ctx)
 {
@@ -27,6 +92,19 @@ static int RunFgPort(ID3D11Device* dev, ID3D11DeviceContext* ctx)
 	wchar_t libs[MAX_PATH] = {};
 	GetFullPathNameW(L"..\\..\\external\\nvidia-vfx\\wheel\\nvvfx\\libs", MAX_PATH, libs, nullptr);
 	SetEnvironmentVariableW(L"MPCVR_VFX_DIR", libs);
+	wchar_t test[32] = {};
+	if (GetEnvironmentVariableW(L"MPCVR_VFG_TEST", test, (DWORD)std::size(test))) {
+		const int older = RunFgOlder(dev, test);
+		factory.Release();
+		if (g_report) {
+			fclose(g_report);
+			g_report = nullptr;
+		}
+		if (SUCCEEDED(coInit)) {
+			CoUninitialize();
+		}
+		return older;
+	}
 	int failures = 0;
 	const bool bRuntime = !CVfgGenerator::FindRuntime().empty();
 	if (!bRuntime) {

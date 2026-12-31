@@ -33,9 +33,13 @@
 // and 5.6 ms of GPU on the RTX 4060 with its medium model. It runs on CUDA. Its runtime is
 // NVIDIA's and is never shipped with the filter: it is looked for in a folder nvidia-vfx
 // beside the filter, then where NVIDIA's installer says it put it (NV_VIDEO_EFFECTS_PATH),
-// loaded by its full path, x64 only, and on the GPUs it takes (Ada and later): the GPU is asked
-// first, and nothing of the runtime is loaded for one it does not take. An RTX 3050 loaded all of
-// it, was refused with an error of no meaning (-1999), and kept CUDA's context for the film.
+// loaded by its full path, x64 only.
+//
+// It is made for Ada and later. An older GPU is let try all the same where the runtime is there,
+// once a process, on the thread that loads it: what the GPU says of itself is not what decides. 3.8.1
+// and 3.9 went by that, and left out the RTX 30 whose owner has the runtime take it (issue 10).
+// Refused, it says so in words and gives CUDA's context back: an RTX 3050 kept it for the film, and
+// showed an error of no meaning (-1999).
 //
 // The pictures never leave the GPU. The renderer's textures are registered with CUDA once
 // (its Direct3D 11 interop), and for each picture made mapped, copied into the effect's
@@ -60,16 +64,24 @@ public:
 	// Where its runtime is, the folder holding NVVideoEffects.dll and
 	// nvVFXVideoFrameGeneration.dll; empty when nowhere.
 	static std::wstring FindRuntime();
-	// Whether it is made for this GPU, by the compute capability CUDA gives it: its shaders are
-	// compiled for 8.9 (Ada, RTX 40) and 12.0 (Blackwell, RTX 50) alone. Asked once a GPU, 20 ms.
-	// MPCVR_VFG_TEST=86 in the environment has every GPU say 8.6, an RTX 30's.
-	static bool TakesGpu(IDXGIAdapter* pAdapter);
+	// Whether nothing is to be had of it on this GPU: not NVIDIA's, one that refused it since the
+	// player was opened, or an older one than it is made for and no runtime in runtime (FindRuntime),
+	// where installing it would most likely change nothing.
+	static bool RuledOut(IDXGIAdapter* pAdapter, const std::wstring& runtime);
+
+	// What it makes of a GPU, by the compute capability CUDA gives it: its shaders are compiled for
+	// 8.9 (Ada, RTX 40) and 12.0 (Blackwell, RTX 50) alone, and an older one is tried. Asked once a
+	// GPU, 20 ms. MPCVR_VFG_TEST=86 in the environment has every GPU say 8.6, an RTX 30's.
+	enum class Gpu { MadeFor, Older, Refused };
+	typedef std::pair<LONG, DWORD> GpuId;   // its LUID
 
 	// The runtime loaded and a CUDA context made on the GPU pDevice works on. False when it
 	// cannot, and Status() says why: a GPU it does not take, no runtime, a 32-bit filter.
 	bool Init(ID3D11Device* pDevice);
 	void Release();
 	bool IsReady() const { return m_ctx != nullptr; }
+	// An older GPU did not load the model, or did not make its first pictures (WarmUp).
+	bool Refused() const { return m_bRefused; }
 
 	// The effect for pictures of w x h in format (B8G8R8A8, R8G8B8A8 or R10G10B10A2) and this
 	// model, its motion measured on flowLines lines (0: its own 540), made and loaded when it is
@@ -129,6 +141,9 @@ private:
 		size_t WidthInBytes, Height;
 	};
 
+	static Gpu AskGpu(IDXGIAdapter* pAdapter, GpuId& id);
+	void Answered(bool bRuns);
+	bool Loaded(const bool bLoaded) { if (!bLoaded) { Answered(false); } return bLoaded; }
 	bool Load(const std::wstring& dir);
 	bool Fail(const std::wstring& detail, int error = 0);
 	bool Cu(CUresult r, const char* what);
@@ -161,6 +176,9 @@ private:
 	UINT m_flowLines = 0;
 	double m_loadMs = 0;
 	std::map<ID3D11Texture2D*, CUgraphicsResource> m_registered;
+	GpuId m_gpu;
+	bool m_bOlder = false;     // than those it is made for, and not tried yet
+	bool m_bRefused = false;
 	std::wstring m_status;
 	std::wstring m_detail;
 

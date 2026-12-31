@@ -3553,20 +3553,23 @@ on 120 lines of the 1080p film 36.12 dB with the low model and 36.31 with the me
 and 34.84.
 
 **Its runtime is NVIDIA's** and never comes with the filter. It is NVIDIA's Video Effects SDK, as
-**It takes an RTX 40 or a later one**: its shaders are compiled for those two generations alone. The
-filter asks CUDA what the GPU is before it loads anything (`CVfgGenerator::TakesGpu`, since 3.8.1): on
-an RTX 30 it once loaded the whole runtime, was refused with an error of no meaning, -1999, and kept
-CUDA's memory for the film. The statistics now say `no VFG compatible GPU` where the GPU is not one,
-runtime or not, `VFG runtime not detected` where only that is missing, or `VFG failed to load` and the
-error's number, the pacing trace having the call that failed; and the settings page's *Installed
-libraries* say `GPU not compatible`. OccFGv3 makes the pictures then, or nothing under *NVIDIA VFG*, whose
-*Frame gen* line reads `off` and why.
-
 NVIDIA publishes it for Python: the `nvidia-vfx` package of `pypi.nvidia.com`, a zip whose
 `nvvfx\libs` folder holds it. Copy that folder's files into a folder `nvidia-vfx` beside the
 filter (the renderer also looks where NVIDIA's installer says it put the SDK, `NV_VIDEO_EFFECTS_PATH`).
-It is 64-bit only, and takes the GPUs NVIDIA has it take (RTX 40 and later). The tab's
-*Installed libraries* line says whether it is found.
+It is 64-bit only. The tab's *Installed libraries* line says whether it is found.
+
+**NVIDIA makes it for the RTX 40 and later**: its shaders are compiled for those two generations alone.
+On an older card the filter still tries it where the runtime is there, once until the player is closed,
+on a thread of its own while OccFGv3 makes the pictures: the runtime has the last word, not what the card
+says of itself, which is what 3.8.1 and 3.9 went by. Refused, the try has taken 0.34 s of that thread and
+leaves 145 MB of the player's memory taken until it is closed, none of the card's (`--tfgport` with
+`MPCVR_VFG_TEST=86,fail`: an RTX 30 imitated on the RTX 4060).
+
+What the statistics say where it does not run: `no VFG compatible GPU` on an older card, which has
+refused it or has no runtime; `VFG runtime not detected` where only that is missing; `VFG failed to load`
+and the error's number otherwise, the pacing trace having the call that failed. The settings page's
+*Installed libraries* say `GPU not compatible` in the first case. OccFGv3 makes the pictures then, or
+nothing under *NVIDIA VFG*, whose *Frame gen* line reads `off` and why.
 
 **RIFE** is a network that makes the picture at any instant between two:
 Practical-RIFE's version 4.26 (by hzwer, MIT), as the vs-mlrt project exports it, run by ONNX
@@ -4845,8 +4848,8 @@ each time the swap chain would have been renewed (see *A swap chain that starts 
 flips*), for as long as the system's own tools need them to last, and `MPCVR_FLIP_HOLD=<pictures>`
 holds one back every so many pictures until it has been renewed: 24 or 25 at 23.976Hz is what the
 system does there, without the half hour it takes to come to it. `MPCVR_VFG_TEST=86` has the filter take
-the GPU for an RTX 30 (its compute capability, 8.6), which NVIDIA VFG does not run on, and
-`MPCVR_VFG_TEST=fail` has VFG's model refused as it is loaded. `MPCVR_DWM_KEEPALIVE=0`
+the GPU for an RTX 30 (its compute capability, 8.6) that NVIDIA VFG runs on all the same, `86,fail` for
+one that refuses it, and `fail` has VFG's model refused on the GPU as it is. `MPCVR_DWM_KEEPALIVE=0`
 leaves DWM to compose when it likes in a window (see *Why the times went astray*).
 
 With the hiccup hidden on scene changes, a picture's flags say whether it was a slip taken on a cut, a forced

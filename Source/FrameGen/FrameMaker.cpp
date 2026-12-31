@@ -299,8 +299,9 @@ void CFrameMaker::StartVfg()
 		// three times the others, and made by the render thread for the film it had that thread
 		// and the GPU late for the pictures after it -- and, for want of a time of its own, VFG's
 		// was guessed at 26 to 35 ms, which made none and kept none from being late.
-		const bool ok = m_Vfg.Init(pDevice) && m_Vfg.Ensure(w, h, format, mode, flow);
+		bool ok = m_Vfg.Init(pDevice) && m_Vfg.Ensure(w, h, format, mode, flow);
 		m_vfgWarmMs = ok ? m_Vfg.WarmUp() : -1.0;
+		ok = ok && !m_Vfg.Refused();   // an older GPU's first pictures tell as much as its model
 		if (!ok) {
 			m_Vfg.Release();   // CUDA's context with it, held for the whole film otherwise, for nothing
 		}
