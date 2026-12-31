@@ -103,8 +103,15 @@ inline LRESULT CALLBACK PaintGroupBox(HWND box, UINT msg, WPARAM wp, LPARAM lp,
 		if (colors.face) {
 			if (msg == WM_ENABLE) {
 				// EnableWindow has already set WS_DISABLED. Do not let the native
-				// button draw its light frame directly over the dark one.
-				InvalidateRect(box, nullptr, FALSE);
+				// button draw its light frame directly over the dark one: have the box
+				// repainted, and what stands in it with it. MPC-BE paints the box itself,
+				// the whole of it, and the controls not repainted after it were gone from
+				// the page until the tab was changed.
+				const HWND section = GetParent(box);
+				RECT rect{};
+				GetWindowRect(box, &rect);
+				MapWindowPoints(nullptr, section, reinterpret_cast<POINT*>(&rect), 2);
+				RedrawWindow(section, &rect, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 				return 0;
 			}
 			if (msg == WM_ERASEBKGND) return 1;
