@@ -34,4 +34,4 @@
 
 // MPCVR-Plus's own version, raised for each release. The numbers above are those of the MPC Video
 // Renderer it is based on, but for the last, which counts the commits of both.
-#define PLUS_VERSION_STR "3.9"
+#define PLUS_VERSION_STR "3.9.2"
