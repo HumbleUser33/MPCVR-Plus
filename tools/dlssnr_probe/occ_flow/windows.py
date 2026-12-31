@@ -2,6 +2,7 @@
 
     python windows.py films <out> <folder of films..> [--windows 60] [--seed 1] [--hold text,text] [--jobs 1]
     python windows.py vectors <out..>          the rest of what a window needs, for those that have none yet
+    python windows.py rife <out..>             and RIFE's motion, for the network that is given it (rife.py)
 
 A window is 768 x 768 pixels of five pictures in a row, 4:2:0, at the size the film has (a 4K one is reduced to 1080p, an
 HDR one brought to SDR): half of them drawn at random, half the ones that move most. --hold: films whose name has one of
@@ -13,6 +14,7 @@ these are left alone, to judge on. For each window, beside <name>.json which say
     _m.npy   the contest's motions, for each of the ten ways to hide one picture between two others, WAYS
     _ok.npy  how far the picture hidden is from where its time says: a film that shows a picture twice, or two steps at once,
              teaches that a motion is not what it is. Under 0.35 pixel, and 0.04 of how unlike the two halves are, it is used
+    _r.npy   RIFE's motion for KEPT of those ways, a point for 2 x 2 pixels, half floats; _rw.npy: which ways they are
 
 FFmpeg on the path, numpy and torch. The films are read and never written."""
 import argparse
@@ -31,6 +33,7 @@ import vectors
 SIZE = 768
 PAIRS = [(0, 2), (1, 3), (2, 4), (0, 3), (1, 4), (0, 4)]
 WAYS = [(0, 1), (1, 2), (2, 3), (3, 1), (3, 2), (4, 2), (4, 3), (5, 1), (5, 2), (5, 3)]     # a pair, and the picture hidden
+KEPT = 2                    # of the ways to hide a picture, those RIFE's motion is kept for: 1.5 MB each
 SDR = ("zscale=t=linear:npl=203:tin=smpte2084:min=bt2020nc:pin=bt2020,format=gbrpf32le,zscale=p=bt709,"
        "tonemap=mobius:param=0.5:desat=0,zscale=t=bt709:m=bt709:r=tv,")
 one_at_a_time = threading.Lock()        # the harness
@@ -161,9 +164,48 @@ def finish(name):
     np.save(name + "_ok.npy", ok)
 
 
+def usable(name, where):
+    ok = np.load(name + "_ok.npy")
+    return ok[..., 0] < 0.35 + 0.04 * ok[..., 1] if where[0]["film"] >= 0 else np.ones(ok.shape[:2], bool)
+
+
+OFTEN = (3, 3, 3, 1, 1, 1, 1, 0.5, 0.7, 0.5)       # of WAYS, how often each is learned from: most between neighbours but one
+
+
+def rife_motion(name):
+    import torch
+    import rife
+    from network import pictures
+    where, p = json.load(open(name + ".json")), np.load(name + "_p.npy", mmap_mode="r")
+    ok, r, n = usable(name, where), np.random.default_rng(sum(map(ord, os.path.basename(name)))), len(where)
+    ways = np.full((n, KEPT), -1, np.int8)
+    for i in range(n):
+        those = np.flatnonzero(ok[i])
+        if len(those):
+            often = np.array(OFTEN)[those]
+            ways[i, :min(KEPT, len(those))] = r.choice(those, min(KEPT, len(those)), False, often / often.sum())
+    out = np.zeros((n, KEPT, 5, SIZE // 2, SIZE // 2), np.float16)
+    those = [i for i in range(n) if ways[i, 0] >= 0]
+    for at in range(0, len(those), 30):
+        some = those[at:at + 30]
+        jobs = [(k, j, w) for k, i in enumerate(some) for j, w in enumerate(ways[i]) if w >= 0]
+        with torch.no_grad():
+            seen = np.concatenate([(pictures(torch.from_numpy(p[i:i + 1].copy()).cuda())[0] * 255).round().byte().permute(0, 2, 3, 1).cpu().numpy() for i in some])
+        asked = []
+        for k, _, w in jobs:
+            (a, c), hidden = PAIRS[WAYS[w][0]], WAYS[w][1]
+            asked.append((5 * k + a, 5 * k + c, (hidden - a) / (c - a)))
+        with one_at_a_time:
+            found = rife.measure(seen, asked)
+        for (k, j, _), x in zip(jobs, found):
+            out[some[k], j] = x
+    np.save(name + "_r.npy", out)
+    np.save(name + "_rw.npy", ways)
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("what", choices=("films", "vectors"))
+    p.add_argument("what", choices=("films", "vectors", "rife"))
     p.add_argument("out")
     p.add_argument("folders", nargs="*")
     p.add_argument("--windows", type=int, default=60)
@@ -177,6 +219,12 @@ if __name__ == "__main__":
         with ThreadPoolExecutor(a.jobs) as e:
             for i, n in enumerate(e.map(lambda k: film_windows(k, films[k], a), range(len(films)))):
                 print("%d of %d films, %d windows" % (i + 1, len(films), n), flush=True)
+    if a.what == "rife":
+        names = [x[:-5] for f in [a.out] + a.folders for x in sorted(glob.glob(os.path.join(f, "*.json"))) if json.load(open(x))]
+        with ThreadPoolExecutor(a.jobs) as e:
+            for i, _ in enumerate(e.map(rife_motion, [x for x in names if os.path.exists(x + "_ok.npy") and not os.path.exists(x + "_rw.npy")])):
+                print(i + 1, flush=True)
+        raise SystemExit
     for folder in [a.out] + (a.folders if a.what == "vectors" else []):
         for path in sorted(glob.glob(os.path.join(folder, "*.json"))):
             if json.load(open(path)) and not os.path.exists(path[:-5] + "_ok.npy"):

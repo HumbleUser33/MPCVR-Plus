@@ -7,7 +7,14 @@ It is given two pictures, b,3,h,w in 0..1, at the size of a 1080p one, the vecto
              they say the cell came from, none at all, and the latter's in the four cells beside. Each is weighed by one small
              rule (cell0, cell1), told what the network sees round there (sketch .. context). The two that count are kept
     a point  one in four pixels weighs those of the four cells round it, their mean, and standing still (point0, point1). The
-             three that count are kept, the points beside having their say, and the picture is drawn from the pictures whole"""
+             three that count are kept, the points beside having their say, and the picture is drawn from the pictures whole
+
+OccFGv3 + RIFE is the same with RIFE's motion (rife.py) among those weighed: a cell has it as each of the two pictures sees it, a
+point those two and RIFE's own pair, one motion a side; and each motion is told how far it is from RIFE's, and which picture RIFE
+would take. Only the two rules are others (rcell, rpoint): what is seen round a cell is OccFGv3's, and a picture RIFE has no
+time for is OccFGv3's to the bit."""
+import math
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -20,6 +27,7 @@ CONTEST, STILL, MOTIONS = 13, 17, 26
 FIVE = [(0.0, 0.0), (-1.5, -0.5), (0.5, -1.5), (1.5, 0.5), (-0.5, 1.5)]
 UNTOLD = 0.02               # what a motion misses by where a picture does not show it: as the best of the others, this at the least
 LEAST_STILL = -6.0          # a cell that moves does not rule out that a point of it stands still
+RIFES = 0.2                 # what RIFE's motion counts for at a point before it is weighed
 
 
 def lg(x):
@@ -119,9 +127,9 @@ def conv3(i, o, stride=1, spread=1):
 
 
 class Network(nn.Module):
-    def __init__(self, widths=(32, 40, 40), deep=2, sketch=16):
+    def __init__(self, widths=(32, 40, 40), deep=2, sketch=16, rife=None):
         super().__init__()
-        self.shape = dict(widths=widths, deep=deep, sketch=sketch)
+        self.shape = dict(widths=widths, deep=deep, sketch=sketch, rife=rife)
         a, b, d = widths
         self.sketch0, self.sketch1 = conv3(48, sketch), nn.Conv2d(sketch, sketch, 3, 1, 1)
         self.look = conv3(2 * sketch + 30, a)
@@ -133,12 +141,30 @@ class Network(nn.Module):
         self.context = nn.Conv2d(a, 20, 1)              # 12 for the cell's rule, 8 for the point's
         self.cell0, self.cell1 = nn.Conv2d(28, 24, 1), nn.Conv2d(24, 3, 1)
         self.point0, self.point1 = nn.Conv2d(28, 16, 1), nn.Conv2d(16, 3, 1)
+        if rife:
+            self.rcell0, self.rcell1 = nn.Conv2d(32, 24, 1), nn.Conv2d(24, 3, 1)
+            self.rpoint0, self.rpoint1 = nn.Conv2d(32, 16, 1), nn.Conv2d(16, 3, 1)
+        if rife == "all":           # what is seen round a cell has RIFE's motion in it too
+            self.rlook = nn.Conv2d(8, a, 3, 1, 1, bias=False)
+            nn.init.zeros_(self.rlook.weight)
         for m in (self.correct, self.cell1, self.point1):
             nn.init.zeros_(m.weight)
             nn.init.zeros_(m.bias)
 
-    def forward(self, before, now, fa, fc, t, g, real=None):
-        """the cells' part. Sizes whole numbers of blocks of 32, real: the part of the pictures that is the film's"""
+    def with_rife(self):
+        """the rules that weigh RIFE's motion too begin as those that do not: told nothing more, and of no opinion"""
+        with torch.no_grad():
+            for name in ("cell", "point"):
+                for k in "01":
+                    new, old = getattr(self, "r" + name + k), getattr(self, name + k)
+                    new.weight.zero_()
+                    new.weight[:, :old.weight.shape[1]] = old.weight
+                    new.bias.copy_(old.bias)
+        return self
+
+    def forward(self, before, now, fa, fc, t, g, real=None, r=None):
+        """the cells' part. Sizes whole numbers of blocks of 32, real: the part of the pictures that is the film's. r: RIFE's motion,
+        b,5,h/2,w/2 (rife.py), or none"""
         real = real or tuple(before.shape[2:])
         ha, hc = F.avg_pool2d(before, 2), F.avg_pool2d(now, 2)
         h, w = fa.shape[2:]
@@ -148,15 +174,23 @@ class Network(nn.Module):
         wide = [F.pad(x, (2,) * 4, mode="replicate") for x in way]
         beside = [x[:, :, 2 + dy:2 + dy + h, 2 + dx:2 + dx + w] for x in wide for dy, dx in BESIDE]
         m = torch.stack(ring + [fa, -fc, *way, torch.zeros_like(fa)] + beside, 1)
+        if r is not None:
+            c = F.avg_pool2d(r[:, :, 1:-1, 1:-1], 2, 4)       # the four points in the middle of a cell
+            m = torch.cat([m, torch.stack([-c[:, 0:2] / t, c[:, 2:4] / (1 - t)], 1)], 1)
         e = misses(ha, hc, m, t, real)
-        low, g8 = e.amin(1, True), ring[0]
+        low, g8 = e[:, :MOTIONS].amin(1, True), ring[0]
         oa, oc = own(ha, hc, fa), own(hc, ha, fc)
         oc = torch.cat([-oc[:, :2], oc[:, 2:]], 1)
 
         ea, ec = [self.sketch1(self.sketch0(F.pixel_unshuffle(x, 4))) for x in (ha, hc)]
         x = [warp(ea, -t * g8 / 8), warp(ec, (1 - t) * g8 / 8), torch.stack([g8, fa, -fc, *way], 1).flatten(1, 2) / 32,
              torch.log1p((e[:, :18] - low) * 60), torch.log1p(low * 30), t.expand(-1, 1, h, w)]
-        x0 = self.look(torch.cat(x, 1))
+        x0 = self.look[0](torch.cat(x, 1))
+        if r is not None and hasattr(self, "rlook"):
+            ua, uc = m[:, MOTIONS], m[:, MOTIONS + 1]
+            x0 = x0 + self.rlook(torch.cat([ua / 32, uc / 32, c[:, 4:5].clamp(-8, 8) / 8, torch.log1p((e[:, MOTIONS:] - low).clamp(min=0) * 60),
+                                            lg((ua - uc).norm(dim=1, keepdim=True))], 1))
+        x0 = self.look[1](x0)
         x1 = self.mid16(self.down16(x0))
         x2 = self.down32(x1)
         x1 = self.join16(x1 + up(self.up16(x2 + self.deep(x2)), 2))
@@ -164,7 +198,11 @@ class Network(nn.Module):
         fix, context = self.correct(y), self.context(y)
         lean = 0.5 * fix[:, 4:5]
 
-        said = self.cell1(F.leaky_relu(self.cell0(self.cell_facts(m, e, oa, oc, context[:, :12], t, real)), 0.1)).view(-1, MOTIONS, 3, h, w)
+        facts, first, second, low = self.cell_facts(m, e, oa, oc, context[:, :12], t, real), self.cell0, self.cell1, e.amin(1, True)
+        if r is not None:
+            facts = self.of_rife(facts, m, m[:, MOTIONS:MOTIONS + 1], m[:, MOTIONS + 1:], c[:, 4:5], MOTIONS)
+            first, second = self.rcell0, self.rcell1
+        said = second(F.leaky_relu(first(facts), 0.1)).view(-1, m.shape[1], 3, h, w)
         base = said[:, :, 0] - 2 * torch.log1p((e - low) * 60)
         wa, wc = base + said[:, :, 1], base + said[:, :, 2]
         if self.training:
@@ -173,7 +211,7 @@ class Network(nn.Module):
         shown = torch.logsumexp(wa, 1, True) - torch.logsumexp(wc, 1, True)
         z = torch.logsumexp(torch.cat([wa, wc], 1), 1, True)
         wa, wc = wa - z, wc - z
-        self.now = dict(ha=ha, hc=hc, oa=oa, oc=oc, t=t, two=two(m, wa, wc), fix=fix[:, :4] * 8, context=context[:, 12:], real=real,
+        self.now = dict(r=r, ha=ha, hc=hc, oa=oa, oc=oc, t=t, two=two(m, wa, wc), fix=fix[:, :4] * 8, context=context[:, 12:], real=real,
                         still=torch.cat([wa[:, STILL:STILL + 1], wc[:, STILL:STILL + 1]], 1).clamp(min=LEAST_STILL))
         return self.sides(shown)
 
@@ -196,6 +234,15 @@ class Network(nn.Module):
              lg(a[:, 2] * 60), lg(c[:, 2] * 60), in_sight(qa), in_sight(qc), lg(u.norm(dim=1)), lg(apart(u, u[:, :, :1])), found, none]
         more = [torch.minimum(da, dc), lg(e[:, STILL:STILL + 1] * 60).expand_as(e)]
         return torch.cat([torch.stack(f, 2), context[:, None].expand(-1, k, -1, -1, -1), torch.stack(more, 2)], 2).flatten(0, 1)
+
+    @staticmethod
+    def of_rife(facts, m, a, c, side, first):
+        """what each motion is told of RIFE's: how far it is from the one each picture sees, which picture it would take, and whether it is its own"""
+        b, k, _, h, w = m.shape
+        its = torch.zeros_like(m[:, :, 0])
+        its[:, first:] = 1
+        more = [lg((m[:, :, :a.shape[2]] - a).norm(dim=2)), lg((m[:, :, -c.shape[2]:] - c).norm(dim=2)), side.clamp(-8, 8).expand(-1, k, -1, -1) * 0.25, its]
+        return torch.cat([facts.view(b, k, -1, h, w), torch.stack(more, 2)], 2).flatten(0, 1)
 
     def sides(self, shown):
         """in training: what the cells alone say, a motion each side and the share of the picture before"""
@@ -257,6 +304,12 @@ class Network(nn.Module):
                     mean = mean + share * torch.cat([v, a[:, None], c[:, None]], 1)
         m = torch.stack(m + [mean[:, :4], torch.zeros_like(mean[:, :4])], 1)       # b,10,4: where it comes from in each picture
         la, lc = torch.stack(la + [mean[:, 4], still[:, 0]], 1), torch.stack(lc + [mean[:, 5], still[:, 1]], 1)
+        if s["r"] is not None:      # RIFE's own pair, then the motion of each side alone, carried on to the other
+            i2 = ((p - 0.5) / 2).round().long()
+            r = s["r"][:, :, i2[1].clamp(0, s["r"].shape[2] - 1), i2[0].clamp(0, s["r"].shape[3] - 1)]
+            ra, rc, side = r[:, 0:2], r[:, 2:4], r[:, 4:5]
+            m = torch.cat([m, torch.stack([r[:, :4], torch.cat([ra, -ra * (1 - t) / t], 1), torch.cat([-rc * t / (1 - t), rc], 1)], 1)], 1)
+            la, lc = [torch.cat([x, (F.logsigmoid(y) + math.log(RIFES)).expand(-1, 3, -1, -1)], 1) for x, y in ((la, side), (lc, -side))]
         n = m.shape[1]
         qa, qc = p[None, None] + m[:, :, 0:2], p[None, None] + m[:, :, 2:4]
         u = (m[:, :, 2:4] - m[:, :, 0:2]).transpose(1, 2)
@@ -273,7 +326,10 @@ class Network(nn.Module):
                  lg(u.norm(dim=1)), lg(apart(u, u[:, :, 8:9])), la.clamp(-12, 3) * 0.25, lc.clamp(-12, 3) * 0.25]
         more = [torch.minimum(da, dc), lg(e[0][:, 9:10]).expand_as(la), *here]
         facts = torch.cat([torch.stack(facts, 2), s["context"][:, :, near_y, near_x][:, None].expand(-1, n, -1, -1, -1), torch.stack(more, 2)], 2)
-        said = self.point1(F.leaky_relu(self.point0(facts.flatten(0, 1)), 0.1)).view(b, n, 3, *p.shape[1:])
+        facts, first, second = facts.flatten(0, 1), self.point0, self.point1
+        if s["r"] is not None:
+            facts, first, second = self.of_rife(facts, m, ra[:, None], rc[:, None], side, 10), self.rpoint0, self.rpoint1
+        said = second(F.leaky_relu(first(facts), 0.1)).view(b, n, 3, *p.shape[1:])
         base = said[:, :, 0] - 1.5 * lg(e[1])
         q = torch.softmax(torch.cat([base + said[:, :, 1] + la + torch.log(ia + 1e-4), base + said[:, :, 2] + lc + torch.log(ic + 1e-4)], 1), 1)
         return three(m, q[:, :n], q[:, n:])
@@ -293,25 +349,26 @@ class Network(nn.Module):
                 best, i = e[:, :-1].min(1, True)
                 sure = ((e[:, -1:] - best) / (best + 0.01) - 0.1).clamp(0, 1)
                 best = tried.gather(1, i[:, :, None].expand(-1, -1, 2, -1, -1))[:, 0]
-                e = e[:, :MOTIONS] - e[:, :MOTIONS].amin(1, True)
+                e = e[:, :-2] - e[:, :-2].amin(1, True)
             loss = loss + ((p * e).sum(1, True) * counts).mean()
             loss = loss + 0.02 * (counts * sure * torch.sqrt(((made - best) * s).pow(2).sum(1, True) + 0.1)).mean()
         return loss
 
 
-def make(network, before, now, fa, fc, qa, qc, t, g=None):
-    """the whole picture, of any size: the vectors for 8 x 8 pixels, and for 16 x 16"""
+def make(network, before, now, fa, fc, qa, qc, t, g=None, r=None):
+    """the whole picture, of any size: the vectors for 8 x 8 pixels, and for 16 x 16; RIFE's motion for 2 x 2"""
     h, w = before.shape[2:]
 
     def whole(x, k):
         return F.pad(x, (0, -x.shape[3] % k, 0, -x.shape[2] % k), mode="replicate")
     before, now, fa, fc = whole(before, 32), whole(now, 32), whole(fa, 4), whole(fc, 4)
+    r = r if r is None else whole(r, 16)
     t = torch.full((before.shape[0], 1, 1, 1), float(t), device=before.device)
     if g is None:
         n = before.shape[2] // 16, before.shape[3] // 16
         qa, qc = [F.pad(x, (0, n[1] - x.shape[3], 0, n[0] - x.shape[2]), mode="replicate") for x in (qa, qc)]
         g = contest(F.avg_pool2d(before, 2), F.avg_pool2d(now, 2), fa, fc, qa, qc, t, (h, w))
-    network(before, now, fa, fc, t, g, (h, w))
+    network(before, now, fa, fc, t, g, (h, w), r)
     return torch.cat([network.draw(before, now, y, 0, min(272, h - y), w) for y in range(0, h, 272)], 2)
 
 
