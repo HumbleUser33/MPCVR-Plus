@@ -4326,7 +4326,7 @@ See *Frame generation*. Direct3D 11 and render ahead.
 | Hide the cadence hiccup at a scene change | off | See *Cadence slips: on a scene cut, or a picture made between two*. The refresh a film at 23.976, 29.97 or 59.94 fps owes a screen at 60Hz every few seconds -- two pictures in a row held three refreshes at 23.976 -- waits for the next scene change, where it is not seen. It runs only where such hiccups come often: 23.976, 29.97 and 59.94 fps at 60Hz (and 120 or 144Hz), 23.976 fps on a 24Hz mode and 24 fps on 23.976Hz; elsewhere nothing is copied or measured and the statistics' *Hiccups* line says `none at this frame rate`. Called *Hide the 60Hz hiccup on scene changes* until December 2026. Registry `CadenceSlips` 1 |
 | Otherwise, an interpolated frame (VFG, else OccFGv3) | off | When no scene change comes in time, the refresh added shows a frame made between the two pictures: NVIDIA VFG's where it runs, with the Frame generation tab's *VFG model*, stepped down before the first hiccup where it has no time for a refresh, high to medium to low; OccFGv3's otherwise, and for a hiccup VFG has no time for, then EchoFG's where OccFGv3 has none either, on the motion *For EchoFG, OccFG* gives it. See *NVIDIA VFG's, since December 2026*. Needs the box above, and Direct3D feature level 11_1. Called *Otherwise, show an interpolated frame (EchoFG)* until December 2026. Registry `CadenceSlips` 2 |
 | Windows 23Hz stutter: rebuild the swap chain | on | See *A swap chain that starts skipping flips*. A bug of Windows' graphics kernel, which after a while at 23.976Hz holds every picture to 1/23 s: the swap chain is rebuilt when pictures ready in time are shown late. Unticked, the stutter stays as Windows leaves it. Registry `SwapChainRenew` |
-| Show statistics | off | The statistics over the picture; Ctrl+J in MPC-HC |
+| Show statistics | off | The statistics over the picture; Ctrl+J while a film plays. MPC-HC and MPC-BE have that key themselves, and keep it if it is given to something else there; in any other player the filter takes it, since January 2027, unless a preset or the HDR curve's tune has it |
 | Size | Fixed size | Whether the statistics keep their size or grow with the window. Out of the presets since December 2026, as the rest of this tab |
 | Video delay | 0 ms | See *A video delay, for a sound that arrives late*. Every picture shown that long after its time, −200 to +500 ms, to the nearest refresh. Applies as the slider is dragged |
 
@@ -4404,7 +4404,7 @@ returns the statistics as they are drawn on the picture, for tools that log them
 
 ## Reading the statistics
 
-The statistics (*Show statistics*, Ctrl+J in MPC-HC) follow a picture through the renderer:
+The statistics (*Show statistics*, or Ctrl+J) follow a picture through the renderer:
 what comes in, each step it goes through in the order the renderer takes them with what that
 step costs, then how it reaches the screen. A step that does not run has no line. The
 bench's account of a 1080p film at 25 fps in a 4K window on an HDR desktop, DLSS 5 NR and DLSS SR
@@ -4999,6 +4999,7 @@ playback_test.exe --file <film> --bykey   the tune started by Ctrl+F9 pressed wi
 playback_test.exe --file <film> --seektime N   N paused seeks over the film, exact and to the key frame, each timed
 playback_test.exe --hz 30 --fps 30 --jolt   a film at the screen's own rate, and the queue it builds
 playback_test.exe --presets     two presets saved, each recalled by its key while it plays
+playback_test.exe --statskey    Ctrl+J, which the filter takes in a player that has not got it; copied as mpc-hc64.exe, it is left alone
 playback_test.exe --rewindow    the video window made again from another thread, and whose it is
 mpchc_drive.exe <mpc-hc64.exe> <film>   a real MPC-HC taken through the options; is the pointer hidden after?
 mpchc_drive.exe --attach 40     watch a running MPC-HC: windows made or lost, pointer shown or hidden, each timed

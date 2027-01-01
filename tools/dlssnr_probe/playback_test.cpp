@@ -209,6 +209,7 @@ static int g_hz = 0;                   // --hz N: put the screen at N Hz for the
 static int g_playerHz = 0;             // --playerhz N: ask for N Hz as a player does, the graph built
 static bool g_bJolt = false;           // --jolt: change a setting while it plays, and watch the queue
 static bool g_bPresetKeys = false;     // --presets: save two, recall each by its key while it plays
+static bool g_bStatsKey = false;       // --statskey: Ctrl+J, which the filter takes where the player has none
 static bool g_bRewindow = false;       // --rewindow: have the video window made again, from another thread and from this one
 // --letterbox: the picture keeps its shape in the window, with bars, as a player shows it,
 // where otherwise it is stretched to the window: a picture enlarged to its size is then
@@ -1542,9 +1543,9 @@ static std::wstring TuneLine(const std::wstring& report, const wchar_t* what)
 	return report.substr(start == std::wstring::npos ? 0 : start + 1, (end == std::wstring::npos ? report.size() : end) - (start == std::wstring::npos ? 0 : start + 1));
 }
 
-// Ctrl+F9 pressed as a user presses it, the window brought to the front first: what has the
+// Ctrl and a key pressed as a user presses them, the window brought to the front first: what has the
 // focus gets the key, and the hook is on the thread of the window's owner.
-static bool PressCtrlF9(HWND hwnd)
+static bool PressCtrl(HWND hwnd, WORD vk, bool bCtrl = true)
 {
 	SetForegroundWindow(hwnd);
 	BringWindowToTop(hwnd);
@@ -1558,12 +1559,12 @@ static bool PressCtrlF9(HWND hwnd)
 		i.type = INPUT_KEYBOARD;
 	}
 	in[0].ki.wVk = VK_CONTROL;
-	in[1].ki.wVk = VK_F9;
-	in[2].ki.wVk = VK_F9;
+	in[1].ki.wVk = vk;
+	in[2].ki.wVk = vk;
 	in[2].ki.dwFlags = KEYEVENTF_KEYUP;
 	in[3].ki.wVk = VK_CONTROL;
 	in[3].ki.dwFlags = KEYEVENTF_KEYUP;
-	return SendInput(4, in, sizeof(INPUT)) == 4;
+	return bCtrl ? SendInput(4, in, sizeof(INPUT)) == 4 : SendInput(2, in + 1, sizeof(INPUT)) == 2;
 }
 
 // The tune started as its key starts it, and waited for, the window's messages pumped; at
@@ -1574,7 +1575,7 @@ static double RunTune(IBaseFilter* pRenderer, int mode, double at = 0, const std
 	LARGE_INTEGER t0;
 	QueryPerformanceCounter(&t0);
 	if (byKey) {
-		if (!pConfig || !PressCtrlF9(byKey)) {
+		if (!pConfig || !PressCtrl(byKey, VK_F9)) {
 			printf("   the key could not be pressed\n");
 			return 0;
 		}
@@ -2785,6 +2786,23 @@ static Result RunConfig(HMODULE hFilter, HWND hwnd, const Config& config, SIZE s
 					owner == GetCurrentThreadId() ? L"still this one" : owner ? L"MOVED" : L"GONE with the thread that made it", done.load(),
 					StatsLine(text, L"Frames        : ").c_str());
 			}
+		}
+		if (g_bStatsKey && (i == 10 || i == 20 || i == 30)) {
+			// Ctrl+J, J alone, which is nobody's, and Ctrl+J again. A player that has the key itself
+			// is left it: this bench copied as mpc-hc64.exe is taken for one.
+			wchar_t self[MAX_PATH] = {};
+			GetModuleFileNameW(nullptr, self, MAX_PATH - 1);
+			const wchar_t* name = wcsrchr(self, L'\\');
+			const bool bTaken = i != 20 && !(name && (!_wcsnicmp(name + 1, L"mpc-hc", 6) || !_wcsnicmp(name + 1, L"mpc-be", 6)));
+			Settings_t before, after;
+			pVR->GetSettings(before);
+			const bool bPressed = PressCtrl(hwnd, 'J', i != 20);
+			Pump(300);
+			pVR->GetSettings(after);
+			const bool bRight = bPressed && (before.bShowStats != after.bShowStats) == bTaken;
+			printf("   %4.1f s  %s: the statistics %s -> %s%s\n", i / 10.0, i == 20 ? "J alone" : "Ctrl+J",
+				before.bShowStats ? "shown" : "hidden", after.bShowStats ? "shown" : "hidden", bRight ? "" : "   FAIL");
+			result.changeFailures += !bRight;
 		}
 		if (g_bPresetKeys) {
 			// Two presets that differ in something the statistics name, saved through
@@ -4176,6 +4194,8 @@ int wmain(int argc, wchar_t* argv[])
 			g_bLetterbox = true;
 		} else if (!wcscmp(argv[i], L"--presets")) {
 			g_bPresetKeys = true;
+		} else if (!wcscmp(argv[i], L"--statskey")) {
+			g_bStatsKey = true;
 		} else if (!wcscmp(argv[i], L"--jolt")) {
 			g_bJolt = true;
 		} else if (!wcscmp(argv[i], L"--greying")) {

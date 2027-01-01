@@ -767,8 +767,8 @@ static const struct { int id; const wchar_t* text; } g_hints[] = {
 		"a few pictures lost. Recommended.\n"
 		"Not in exclusive fullscreen." },
 	{ IDC_CHECK2,
-		L"Shows the formats, each processing step with its cost, and the timing over the picture. In "
-		"MPC-HC, Ctrl+J does the same." },
+		L"Shows the formats, each processing step with its cost, and the timing over the picture. "
+		"Ctrl+J does the same while a film plays." },
 	{ IDC_COMBO6,
 		L"Whether the statistics keep their size or grow with the window." },
 	{ IDC_SLIDER8,

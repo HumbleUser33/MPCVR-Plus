@@ -98,6 +98,7 @@ CALL :Run "the processor's extras, both ways"  "playback_test.exe --switch --tog
 REM With HDR passthrough, on an HDR desktop: RTX Video HDR, and the HDR curve on its picture.
 CALL :Run "HDR settings changed while playing"  "playback_test.exe --toggle --hdr --seconds 3"
 CALL :Run "pictures from a decoder's device"   "playback_test.exe --gpu --toggle --seconds 3"
+CALL :Run "Ctrl+J in a player without it"      "playback_test.exe --statskey --only 0 --seconds 5"
 CALL :Run "the Settings page and its lists"    "playback_test.exe --mainpage 2"
 CALL :Run "the Settings page, DLSS 5 NR"       "playback_test.exe --mainpage 2 --section 4"
 CALL :Run "the Settings page, Detail"          "playback_test.exe --mainpage 2 --section 3"
