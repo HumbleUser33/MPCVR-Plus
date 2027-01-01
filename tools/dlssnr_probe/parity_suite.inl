@@ -95,6 +95,16 @@ static std::vector<ParityCase> ParityCases()
 			c.push_back({ std::format("Neural Deblock, {}, grain {}", name, grain), window, source, [=](Settings_t& s) { set(s); s.iDeblock = DEBLOCK_Net; s.iCleanGrain = grain; } });
 		}
 	}
+	// Added since, at the end, so that a case keeps the number an older folder has it under.
+	for (const int level : { 1, 3, 5 }) {
+		c.push_back({ std::format("Grid Deblock level {}", level), even, 8, [=](Settings_t& s) { shaders(s); s.iDeblock = DEBLOCK_Grid; s.iDeblockLevel = level; } });
+		c.push_back({ std::format("Grid Deblock level {}, the processor's planes", level), large, 8, [=](Settings_t& s) { s.iDeblock = DEBLOCK_Grid; s.iDeblockLevel = level; } });
+		c.push_back({ std::format("Neural Deblock level {}, the processor's planes", level), large, 8, [=](Settings_t& s) { s.iDeblock = DEBLOCK_Net; s.iDeblockLevel = level; } });
+	}
+	c.push_back({ "chroma before the processor, which resizes, eight bits", large, 8, [](Settings_t& s) { s.bVPReplaceChroma = true; } });
+	c.push_back({ "the processor, ten bits, reduced", less, 10, [](Settings_t&) {} });
+	c.push_back({ "the processor, the shaders enlarging", twice, 8, [](Settings_t& s) { s.bVPScaling = false; s.iUpscaling = UPSCALE_FSRCNNX16AR; s.iSharpen = SHARPEN_CAS; } });
+	c.push_back({ "the same, ten bits and the chroma replaced", twice, 10, [](Settings_t& s) { s.bVPScaling = false; s.bVPReplaceChroma = true; s.iUpscaling = UPSCALE_FSRCNNX16AR; s.iSharpen = SHARPEN_CAS; } });
 	return c;
 }
 
