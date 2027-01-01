@@ -792,6 +792,7 @@ void CDX11VideoProcessor::ReleaseVP()
 	m_GridDeblock.Forget(); // another film, another grid
 	m_bGridRead = false;
 	m_TexConvertOutput.Release();
+	m_TexVPRotation.Release();
 	m_TexResize.Release();
 	m_TexsPostScale.Release();
 	ReleaseDlssNRTextures(true);
@@ -2704,6 +2705,12 @@ HRESULT CDX11VideoProcessor::InitializeD3D11VP(const FmtConvParams_t& params, co
 		return hr;
 	}
 
+	// Reapply the rotation after every VP rebuild, including a change of chroma mode.
+	m_D3D11VP.SetRotation(static_cast<D3D11_VIDEO_PROCESSOR_ROTATION>(UseShaderVPRotation() ? 0 : m_iRotation / 90));
+	if (!UseShaderVPRotation()) {
+		m_TexVPRotation.Release();
+	}
+
 	// A processor that keeps its own chroma may put it beside its place: its planes are then
 	// written by us too, the chroma moved the other way.
 	UpdateVPChromaBack(params, deinterlacing, bHdrPassthrough);
@@ -4014,6 +4021,9 @@ void CDX11VideoProcessor::UpdateTexures()
 
 	m_bVPPreEnlarged = false;
 	if (m_D3D11VP.IsReady()) {
+		// The conversion texture is already oriented for the stages after the VP.
+		const bool turn = UseShaderVPRotation() && (m_iRotation == 90 || m_iRotation == 270);
+		const CSize sourceSize(turn ? m_srcRectHeight : m_srcRectWidth, turn ? m_srcRectWidth : m_srcRectHeight);
 		// With DLSS active the hardware VP must not upscale: the network is meant
 		// to run at source resolution, and letting the VP scale first would both
 		// cost far more and defeat the point.
@@ -4022,13 +4032,16 @@ void CDX11VideoProcessor::UpdateTexures()
 			CSize texsize = m_videoRect.Size();
 			hr = m_TexConvertOutput.CheckCreate(m_pDevice, m_D3D11OutputFmt, texsize.cx, texsize.cy, Tex2D_DefaultShaderRTarget);
 			if (FAILED(hr)) {
-				hr = m_TexConvertOutput.CheckCreate(m_pDevice, m_D3D11OutputFmt, m_srcRectWidth, m_srcRectHeight, Tex2D_DefaultShaderRTarget);
+				hr = m_TexConvertOutput.CheckCreate(m_pDevice, m_D3D11OutputFmt, sourceSize.cx, sourceSize.cy, Tex2D_DefaultShaderRTarget);
 			}
 		} else {
 			// The source's size, or a little more for RTX Video HDR (VPConvertTexSize).
-			const CSize convertSize = VPConvertTexSize();
+			CSize convertSize = VPConvertTexSize();
+			if (turn) {
+				std::swap(convertSize.cx, convertSize.cy);
+			}
 			hr = m_TexConvertOutput.CheckCreate(m_pDevice, m_D3D11OutputFmt, convertSize.cx, convertSize.cy, Tex2D_DefaultShaderRTarget);
-			m_bVPPreEnlarged = SUCCEEDED(hr) && (convertSize.cx != (LONG)m_srcRectWidth || convertSize.cy != (LONG)m_srcRectHeight);
+			m_bVPPreEnlarged = SUCCEEDED(hr) && convertSize != sourceSize;
 		}
 	}
 	else {
@@ -4218,8 +4231,44 @@ void CDX11VideoProcessor::UpdateBitmapShader()
 	}
 }
 
+bool CDX11VideoProcessor::UseShaderVPRotation() const
+{
+	// A rotated AYUV pre-pass picture is corrupted on NVIDIA's VP. Keep the
+	// pre-pass and the VP (including RTX Video HDR), but turn the RGB result.
+	return m_VendorId == PCIV_NVIDIA && m_bChromaReplacedVP && m_iRotation != 0;
+}
+
 HRESULT CDX11VideoProcessor::D3D11VPPass(ID3D11Texture2D* pRenderTarget, const CRect& srcRect, const CRect& dstRect, const bool second)
 {
+	if (UseShaderVPRotation()) {
+		const bool quarterTurn = m_iRotation == 90 || m_iRotation == 270;
+		const LONG width = quarterTurn ? dstRect.Height() : dstRect.Width();
+		const LONG height = quarterTurn ? dstRect.Width() : dstRect.Height();
+		if (width <= 0 || height <= 0) {
+			return E_INVALIDARG;
+		}
+		D3D11_TEXTURE2D_DESC desc = {};
+		pRenderTarget->GetDesc(&desc);
+		HRESULT hr = m_TexVPRotation.CheckCreate(m_pDevice, desc.Format, width, height, Tex2D_DefaultShaderRTarget);
+		if (FAILED(hr)) {
+			return hr;
+		}
+		const CRect unrotated(0, 0, width, height);
+		hr = m_D3D11VP.SetRectangles(srcRect, unrotated);
+		if (SUCCEEDED(hr)) {
+			hr = m_D3D11VP.Process(m_TexVPRotation.pTexture, m_SampleFormat, second);
+		}
+		if (FAILED(hr)) {
+			return hr;
+		}
+		// A point-sampled 1:1 turn: the VP still performs any requested scaling,
+		// and all following stages see the same orientation as a normal VP pass.
+		hr = TextureCopyRect(m_TexVPRotation, pRenderTarget, unrotated, dstRect, m_pPS_Simple, nullptr, m_iRotation, false);
+		ID3D11ShaderResourceView* nullSRV = nullptr;
+		m_pDeviceContext->PSSetShaderResources(0, 1, &nullSRV);
+		return hr;
+	}
+
 	HRESULT hr = m_D3D11VP.SetRectangles(srcRect, dstRect);
 
 	hr = m_D3D11VP.Process(pRenderTarget, m_SampleFormat, second);
@@ -5667,9 +5716,18 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 
 void CDX11VideoProcessor::SetRotation(int value)
 {
+	const bool wasQuarterTurn = UseShaderVPRotation() && (m_iRotation == 90 || m_iRotation == 270);
 	m_iRotation = value;
 	if (m_D3D11VP.IsReady()) {
-		m_D3D11VP.SetRotation(static_cast<D3D11_VIDEO_PROCESSOR_ROTATION>(value / 90));
+		const bool shaderRotation = UseShaderVPRotation();
+		m_D3D11VP.SetRotation(static_cast<D3D11_VIDEO_PROCESSOR_ROTATION>(shaderRotation ? 0 : value / 90));
+		if (!shaderRotation) {
+			m_TexVPRotation.Release();
+		}
+		const bool quarterTurn = shaderRotation && (value == 90 || value == 270);
+		if (quarterTurn != wasQuarterTurn) {
+			UpdateTexures();
+		}
 	}
 }
 
