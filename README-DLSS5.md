@@ -396,8 +396,8 @@ lost 92 of 379.
 With the frame generation on, a film far behind loses none of its own pictures: it loses the made ones. So
 since 3.9.3 a picture that came short of a made frame counts as well, more than one in eight of them, and the
 size is then the one the times give. DLSS 5 NR with Neural Deblock and FSRCNNX 16 AR, the frames VFG's, a 24 fps
-film at 60Hz on a 4K screen: with the clock of the RTX 4060 held to 1700 MHz, 44 frames a second and none in
-time at 100 %, 60 at 55 % since; held to 1100, an RTX 3050's pace, 22 a second and no frame made at all, 60 at
+film at 60Hz on a 4K screen: with the clock of the RTX 4060 held to 1700 MHz, 39 frames a second and none in
+time at 100 %, 60 at 60 % since; held to 1100, an RTX 3050's pace, 22 a second and no frame made at all, 60 at
 50 %, the frames EchoFG's. What the card takes for a pixel
 is kept while the player is open, and the size with the film's own: the next film of that size starts at it.
 Without render ahead Auto is 100 %. The statistics say `55 % (2112x1188), Auto`, and the pacing trace notes each
@@ -2882,8 +2882,8 @@ What it cannot do:
 - **A picture already given up is not drawn** where the GPU is still at the one before
   (`LeaveUndrawn`, since 3.9.3). Drawn all the same, for what keeps a history of the film, it is
   what kept the GPU behind. A 60 fps film whose pictures took 24 ms, on the RTX 4060 held to
-  600 MHz, showed 13 of them a second, one for up to 250 ms, and the GPU drew the others for nothing;
-  it shows 40 since, none for more than 33 ms. At 75 ms a picture, 8 a second and up to 250 ms
+  600 MHz, showed 15 of them a second, one for up to 217 ms, and the GPU drew the others for nothing;
+  it shows 40 since, none for more than 33 ms. At 75 ms a picture, 7 a second and up to 233 ms
   became 12 and 83.
 - **It needs the flip model.** The *Discard* swap effect keeps no account of the refreshes,
   and the statistics then say `not scheduled (Swap effect: Discard)`; pictures are presented
@@ -3769,17 +3769,17 @@ made across the gap in its place. Three times at most one after the other. And n
 GPU is done with the picture it waits for.
 
 A 1920x800 film at 24 fps, *Auto* and *Screen's own* at 60Hz on a 4K screen, sharpened by AMD CAS, the clock of the
-RTX 4060 held down; the pictures shown a second once it has settled (60 is all of them), and the longest any of them
-stays:
+RTX 4060 held down; the pictures shown a second from the fifteenth second on (60 is all of them), and the longest any
+of them stays:
 
-| The RTX 4060 | What draws the film | until then | since 3.9.3 |
+| The RTX 4060 | What draws the film | 3.9 | 3.9.3 |
 |---|---|---|---|
 | at 1700 MHz | FSRCNNX 16 AR | 60, 17 ms | 60, 17 ms |
-| | the same with Neural Deblock and DLSS 5 NR at *Auto* | 44, 33 ms | 60, 33 ms |
+| | the same with Neural Deblock and DLSS 5 NR at *Auto* | 39, 67 ms | 60, 17 ms |
 | at 1100 MHz, its memory slowed, an RTX 3050's pace | FSRCNNX 16 AR | 60, 17 ms | 60, 17 ms |
-| | the same with Neural Deblock and DLSS 5 NR at *Auto* | 22, 50 ms, none made | 60, 17 ms |
-| at 600 MHz, its memory slowed | FSRCNNX 16 AR | 44, 33 ms | 60, 33 ms |
-| | the same, RIFE asked for | 44, 50 ms | 60, 33 ms |
+| | the same with Neural Deblock and DLSS 5 NR at *Auto* | 22, 50 ms, none made | 60, 33 ms |
+| at 600 MHz, its memory slowed | FSRCNNX 16 AR, twice | 43 and 56, 50 ms | 60 and 60, 33 ms |
+| | the same, RIFE asked for | 19, 67 ms | 60, 17 ms |
 
 OccFGv3 is left for EchoFG by the count alone: where one picture in eight has no time, until the
 picture's size or the setting changes. One in twenty was enough for VFG until 3.6, and the first
