@@ -1,9 +1,9 @@
 # The reference numbers
 
-`run_all_report.txt` here is what the whole battery measured on 31 December 2026, on an
+`run_all_report.txt` here is what the whole battery measured on 1 January 2027, on an
 RTX 4060 (driver 621.40) with the Windows desktop in HDR, Windows' hardware-accelerated GPU
 scheduling on and NVIDIA's *Prefer maximum performance* set in the driver's global settings,
-all fifty-one steps green. The filter and the tools are the code of `c9c06e5a`, as the
+all fifty-four steps green. The filter and the tools are the code of `1d1abbbe`, as the
 report's commit line says, both built by MSVC 14.44, and every step is of the one run. `run_all.cmd` masks
 the working folder and the user's profile in it (`<repo>`, `%USERPROFILE%`). It is the thing a
 merge from upstream is compared against, at step 8 of
@@ -38,6 +38,28 @@ down. The tables move with:
 So the baseline is a local artefact of a known-good state, not a universal truth. When a
 merge lands and the numbers are explained, replace this file with the new report — that is
 step 10.
+
+## 1 January 2027: a GPU short of time, turned pictures, Ctrl+J
+
+Against the report of 31 December (`c9c06e5a`), 4657 rows compared, 19 moved, 1 gone and 75 new, no failure in either; fifty-four steps
+where there were fifty-one, on the same machine, driver and saved settings. The code since is `4385c995` to `1d1abbbe`: NVIDIA VFG tried on
+every card and its failures said, what a turned picture's chroma goes through, Ctrl+J, and what the filter does on a GPU that has not the
+time.
+
+- **Three steps are new**: "a picture the player turns", in eight and ten bits, each way through the chain at 90, 180 and 270 degrees against
+  the same way unturned, and "Ctrl+J in a player without it", with real keys.
+- **The other new rows** are in "the cadence slips' schedule": a generator held up now and then that is kept and one that has not the time that is left,
+  at five of the screen's and the film's rates; the frames back in step after the GPU was held up; the pictures left undrawn on a GPU behind the
+  film, against the film drawn whatever its refresh; and what the made frames' shortfalls ask of DLSS 5 NR's working size.
+- **Two rows moved for the code**, and both are checks that pass: "24@60, a late start" waits 16 times for 39 and leaves out 14 frames for
+  18 before it is in step, "24@50, a late start" waits 14 times for 10. Once settled, the film is as far from its time as it was.
+- The other 17 are none of them the code's: 10 of the logo step, its logos through x264, by 0.5 dB or 1.1 codes at most, as from one run to the next; 3 of "HDR
+  settings changed while playing", 0.7 of a picture a second counted over a moment; 4 of times, VFG's, 6.2 ms a picture for 6.3, the
+  Total of the HDR curve's step, 0.1 ms, and the pipeline's from upload to done, 9.96 ms for 9.66.
+- The row gone is a place of the film the HDR curve's tune measured in "the HDR curve's tune and the player's Play", which a clock stops: 7 places
+  for 8.
+- **What this report does not hold** is a slow GPU: the battery runs on the card as it is. The manual's table of a GPU held to lower
+  clocks comes from films played in a copy of the player, and the schedule's rows above are its arithmetic.
 
 ## 31 December 2026: OccFGv3 + RIFE, and OccFGv2 gone
 
