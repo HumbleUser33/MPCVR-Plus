@@ -138,7 +138,7 @@ public:
 	void TimeEchoAgain();
 	unsigned VfgMode() const { return m_vfgMode; }
 	// The pictures VFG was asked for and failed to make since its model was loaded, OccFGv3 or EchoFG
-	// making them on the spot, and how many of those are its last ones. Until 3.9.2 nothing told: the
+	// making them on the spot, and how many of those are its last ones. Until 3.9.3 nothing told: the
 	// statistics named VFG over pictures that were all OccFGv3's (issue 10, an RTX 30).
 	unsigned VfgMissed() const { return m_vfgMissed; }
 	unsigned VfgMissedInARow() const { return m_vfgMissedInARow; }

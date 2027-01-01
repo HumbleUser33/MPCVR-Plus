@@ -3601,7 +3601,7 @@ and the error's number otherwise, the pacing trace having the call that failed. 
 nothing under *NVIDIA VFG*, whose *Frame gen* line reads `off` and why.
 
 **A frame VFG fails on** once it runs is made by OccFGv3 on the spot, or by EchoFG, and nothing is
-missing on the screen. Until 3.9.2 nothing was said of it either: the statistics went on naming VFG, were
+missing on the screen. Until 3.9.3 nothing was said of it either: the statistics went on naming VFG, were
 every frame OccFGv3's. They now count them under *Frame gen*, with the last error's number: `VFG : 12
 failed (error -5), made by OccFGv3`; for the hiccups, on the Cadence step's *VFG* line. Where VFG fails on 240
 frames in a row (4 s of them for a 60 fps film at 120Hz), or on four hiccups' in a row, it is left for OccFGv3
