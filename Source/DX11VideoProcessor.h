@@ -92,7 +92,7 @@ private:
 
 	Tex11Video_t m_TexSrcVideo; // for copy of frame
 	Tex2D_t m_TexConvertOutput;
-	Tex2D_t m_TexVPRotation; // unrotated VP output for the NVIDIA 4:4:4 rotation workaround
+	Tex2D_t m_TexVPRotation; // what the NVIDIA VP writes of a picture to be turned (UseShaderVPRotation)
 	Tex2D_t m_TexResize;        // for intermediate result of two-pass resize
 	CTex2DRing m_TexsPostScale;
 	Tex2D_t m_TexDither;
@@ -1089,6 +1089,12 @@ private:
 	void UpdateBitmapShader();
 
 	bool UseShaderVPRotation() const;
+	bool PictureOnItsSide() const { return m_iRotation == 90 || m_iRotation == 270; }
+	// The source's size as the picture leaves the processor's first turn, which has it upright already.
+	CSize VPOutputSourceSize() const
+	{
+		return PictureOnItsSide() ? CSize(m_srcRectHeight, m_srcRectWidth) : CSize(m_srcRectWidth, m_srcRectHeight);
+	}
 	HRESULT D3D11VPPass(ID3D11Texture2D* pRenderTarget, const CRect& srcRect, const CRect& dstRect, const bool second);
 	HRESULT ConvertColorPass(ID3D11Texture2D* pRenderTarget);
 	HRESULT ResizeShaderPass(const Tex2D_t& Tex, ID3D11Texture2D* pRenderTarget, const CRect& srcRect, const CRect& dstRect, const int rotation);

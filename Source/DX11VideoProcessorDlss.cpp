@@ -1167,13 +1167,13 @@ bool CDX11VideoProcessor::VPSuperResAllowed(const int depth) const
 // resizing, nor DLSS SR: both start from the source's own size.
 CSize CDX11VideoProcessor::VPConvertTexSize() const
 {
-	CSize size((int)m_srcRectWidth, (int)m_srcRectHeight);
+	CSize size = VPOutputSourceSize();
 	const UINT64 pixels = (UINT64)m_srcRectWidth * m_srcRectHeight;
 	const bool bShadersResize = !m_bVPScaling && !m_bDlssSRActive && !(m_bDlssNRActive && !m_bDlssNRAfterUpscale);
 	if (m_bVPUseRTXVideoHDR && bShadersResize && pixels && pixels < kRtxHdrMinPixels) {
 		const double scale = std::sqrt((double)kRtxHdrMinPixels / (double)pixels);
-		size.cx = (int)std::ceil(m_srcRectWidth * scale);
-		size.cy = (int)std::ceil(m_srcRectHeight * scale);
+		size.cx = (int)std::ceil(size.cx * scale);
+		size.cy = (int)std::ceil(size.cy * scale);
 	}
 	return size;
 }
@@ -1393,8 +1393,10 @@ bool CDX11VideoProcessor::UpdateDlssNRTextures()
 		// Sizing from the window made the guard below reject every frame
 		// whenever the video did not fill it exactly, which read as "ticking
 		// the box turns DLSS off".
-		const UINT w = m_bDlssNRAfterUpscale ? (UINT)m_renderRect.Width()  : (UINT)m_srcRectWidth;
-		const UINT h = m_bDlssNRAfterUpscale ? (UINT)m_renderRect.Height() : (UINT)m_srcRectHeight;
+		// The processor has turned the picture by then, the shaders turn it as they resize it.
+		const CSize source = m_D3D11VP.IsReady() ? VPOutputSourceSize() : CSize(m_srcRectWidth, m_srcRectHeight);
+		const UINT w = m_bDlssNRAfterUpscale ? (UINT)m_renderRect.Width()  : (UINT)source.cx;
+		const UINT h = m_bDlssNRAfterUpscale ? (UINT)m_renderRect.Height() : (UINT)source.cy;
 		if (!w || !h) {
 			ReleaseDlssNRTextures(true);
 			return false;

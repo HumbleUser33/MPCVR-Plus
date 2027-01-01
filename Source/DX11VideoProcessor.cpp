@@ -405,9 +405,12 @@ HRESULT CDX11VideoProcessor::TextureResizeShader(
 		return hr;
 	}
 
+	// The scales are the source's own two ways: on its side, its width becomes the height.
+	const bool bOnItsSide = iRotation == 90 || iRotation == 270;
 	const FLOAT constants[][4] = {
 		{(float)Tex.desc.Width, (float)Tex.desc.Height, 1.0f / Tex.desc.Width, 1.0f / Tex.desc.Height},
-		{(float)srcRect.Width() / dstRect.Width(), (float)srcRect.Height() / dstRect.Height(), 0, 0}
+		{(float)srcRect.Width() / (bOnItsSide ? dstRect.Height() : dstRect.Width()),
+			(float)srcRect.Height() / (bOnItsSide ? dstRect.Width() : dstRect.Height()), 0, 0}
 	};
 
 	D3D11_MAPPED_SUBRESOURCE mr;
@@ -4021,9 +4024,11 @@ void CDX11VideoProcessor::UpdateTexures()
 
 	m_bVPPreEnlarged = false;
 	if (m_D3D11VP.IsReady()) {
-		// The conversion texture is already oriented for the stages after the VP.
-		const bool turn = UseShaderVPRotation() && (m_iRotation == 90 || m_iRotation == 270);
-		const CSize sourceSize(turn ? m_srcRectHeight : m_srcRectWidth, turn ? m_srcRectWidth : m_srcRectHeight);
+		// Already turned for the stages after the processor: a picture on its side is written upright.
+		// In a texture lying as the source does it was squeezed, and the shaders then enlarged that:
+		// 41.3 dB from the picture unturned and turned after, where it is now the same to the last
+		// level (playback_test --rotate).
+		const CSize sourceSize = VPOutputSourceSize();
 		// With DLSS active the hardware VP must not upscale: the network is meant
 		// to run at source resolution, and letting the VP scale first would both
 		// cost far more and defeat the point.
@@ -4036,10 +4041,7 @@ void CDX11VideoProcessor::UpdateTexures()
 			}
 		} else {
 			// The source's size, or a little more for RTX Video HDR (VPConvertTexSize).
-			CSize convertSize = VPConvertTexSize();
-			if (turn) {
-				std::swap(convertSize.cx, convertSize.cy);
-			}
+			const CSize convertSize = VPConvertTexSize();
 			hr = m_TexConvertOutput.CheckCreate(m_pDevice, m_D3D11OutputFmt, convertSize.cx, convertSize.cy, Tex2D_DefaultShaderRTarget);
 			m_bVPPreEnlarged = SUCCEEDED(hr) && convertSize != sourceSize;
 		}
@@ -4235,15 +4237,18 @@ bool CDX11VideoProcessor::UseShaderVPRotation() const
 {
 	// A rotated AYUV pre-pass picture is corrupted on NVIDIA's VP. Keep the
 	// pre-pass and the VP (including RTX Video HDR), but turn the RGB result.
-	return m_VendorId == PCIV_NVIDIA && m_bChromaReplacedVP && m_iRotation != 0;
+	//
+	// Whatever it is given, and not AYUV alone: turning a 4:2:0 picture it puts the chroma
+	// elsewhere than it does unturned, so that the chroma moved against that (VPChromaPlace.h)
+	// went the wrong way: Cb and Cr 45.0 to 49.1 dB from the film's, 54.9 unturned.
+	return m_VendorId == PCIV_NVIDIA && m_iRotation != 0;
 }
 
 HRESULT CDX11VideoProcessor::D3D11VPPass(ID3D11Texture2D* pRenderTarget, const CRect& srcRect, const CRect& dstRect, const bool second)
 {
 	if (UseShaderVPRotation()) {
-		const bool quarterTurn = m_iRotation == 90 || m_iRotation == 270;
-		const LONG width = quarterTurn ? dstRect.Height() : dstRect.Width();
-		const LONG height = quarterTurn ? dstRect.Width() : dstRect.Height();
+		const LONG width = PictureOnItsSide() ? dstRect.Height() : dstRect.Width();
+		const LONG height = PictureOnItsSide() ? dstRect.Width() : dstRect.Height();
 		if (width <= 0 || height <= 0) {
 			return E_INVALIDARG;
 		}
@@ -4387,7 +4392,11 @@ HRESULT CDX11VideoProcessor::ResizeShaderPass(const Tex2D_t& Tex, ID3D11Texture2
 		D3D11_TEXTURE2D_DESC desc;
 		pRenderTarget->GetDesc(&desc);
 
-		if (resizerX == resizerY) {
+		// A shader that resizes both ways at once is the X one and the Y one both. A picture on
+		// its side takes the Y one twice, whatever it is, and was then resized one way only, the
+		// other left to the nearest pixel (playback_test --rotate: 44.3 dB from the picture
+		// enlarged and turned after).
+		if (resizerX == resizerY && (resizerX == m_pShaderUpscaleX.p || resizerX == m_pShaderDownscaleX.p)) {
 			// one pass resize
 			hr = TextureResizeShader(Tex, pRenderTarget, srcRect, dstRect, resizerX, rotation, m_bFlip);
 			DLogIf(FAILED(hr), L"CDX11VideoProcessor::ResizeShaderPass() : failed with error {}", HR2Str(hr));
@@ -5716,7 +5725,7 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 
 void CDX11VideoProcessor::SetRotation(int value)
 {
-	const bool wasQuarterTurn = UseShaderVPRotation() && (m_iRotation == 90 || m_iRotation == 270);
+	const bool wasOnItsSide = PictureOnItsSide();
 	m_iRotation = value;
 	if (m_D3D11VP.IsReady()) {
 		const bool shaderRotation = UseShaderVPRotation();
@@ -5724,8 +5733,7 @@ void CDX11VideoProcessor::SetRotation(int value)
 		if (!shaderRotation) {
 			m_TexVPRotation.Release();
 		}
-		const bool quarterTurn = shaderRotation && (value == 90 || value == 270);
-		if (quarterTurn != wasQuarterTurn) {
+		if (PictureOnItsSide() != wasOnItsSide) {
 			UpdateTexures();
 		}
 	}

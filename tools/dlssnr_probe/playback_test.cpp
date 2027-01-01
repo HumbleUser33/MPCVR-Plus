@@ -126,6 +126,7 @@ static bool g_bChroma444 = false;      // this run feeds AYUV, the reference
 // --clean: the same machinery, the 4:2:0 picture's planes coded as MPEG-2 intra blocks at
 // this quantiser_scale_code first, and each run asking for its own artifact removal.
 static bool g_bClean = false;
+static bool g_bRotate = false;    // --rotate: that picture turned, through each path that turns one
 // --sharpencal --file <film>: each sharpening method at a run of strengths, set through
 // MPCVR_SHARPEN_STRENGTH, the displayed picture's mean luma gradient against the same
 // picture unsharpened, and the strength that gives each level's gain (+4, +8, +13, +20 and
@@ -3989,6 +3990,7 @@ static ChromaMetrics ScoreChroma(const std::vector<BYTE>& test, const std::vecto
 
 #include "d3d11_source.inl"
 #include "toggle_suite.inl"
+#include "rotation_suite.inl"
 
 int wmain(int argc, wchar_t* argv[])
 {
@@ -4116,6 +4118,10 @@ int wmain(int argc, wchar_t* argv[])
 			g_bChroma = true;
 			g_bChroma10 = !wcscmp(argv[i], L"--chroma10") || !wcscmp(argv[i], L"--clean10");
 			g_bClean = !wcsncmp(argv[i], L"--clean", 7);
+			chromaFile = argv[i + 1];
+		} else if ((!wcscmp(argv[i], L"--rotate") || !wcscmp(argv[i], L"--rotate10")) && i + 1 < argc) {
+			g_bChroma = g_bRotate = true;
+			g_bChroma10 = !wcscmp(argv[i], L"--rotate10");
 			chromaFile = argv[i + 1];
 		} else if (!wcscmp(argv[i], L"--deblock")) {
 			g_filmDeblock = _wtoi(argv[i + 1]);
@@ -4311,6 +4317,14 @@ int wmain(int argc, wchar_t* argv[])
 	if (pageSeconds > 0) {
 		static const CLSID CLSID_SettingsPage = { 0xB6F4E8A2, 0x3C71, 0x4D59, { 0x9E, 0x80, 0x1F, 0x2A, 0x7C, 0x4B, 0x5D, 0x63 } };
 		const int rc = ShowPropertyPage(hFilter, hwnd, pageSeconds, CLSID_SettingsPage, clickControls);
+		DestroyWindow(hwnd);
+		CoUninitialize();
+		return rc;
+	}
+
+	if (g_bRotate) {
+		const int rc = RunRotationSuite(hFilter, hwnd, source, only,
+			std::wstring(exe).substr(0, std::wstring(exe).find_last_of(L'\\')).c_str(), g_bChromaVerbose);
 		DestroyWindow(hwnd);
 		CoUninitialize();
 		return rc;

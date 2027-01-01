@@ -1620,6 +1620,35 @@ own: 0.3 ms more a picture on a 4K film, nothing the statistics show on a 1080p 
 `MPCVR_VP_CHROMA_PLACE=0` in the player's environment leaves the driver to it, and `vp444_probe --place`
 shows where a driver puts the chroma and whether it is brought back.
 
+**A picture the player turns.** A film a telephone took upright is a picture on its side with an angle beside
+it, which the player gives the renderer. Until 3.9.3 the processor turned it, and NVIDIA's does it badly. A
+picture in AYUV, which is what the chroma replacement hands it of an 8-bit film, comes out broken up into
+stripes: found by rampageX on an RTX 4080 (pull request 13), and the same on an RTX 4060. And it puts the
+chroma of a 4:2:0 one elsewhere than unturned, so that the chroma moved for it went the wrong way. So on an
+NVIDIA card the processor is now given the picture unturned, and what it writes is turned by a copy, as
+rampageX's fix has it for AYUV: RTX Video HDR and the rest see an upright picture, and the turn costs nothing
+of the sharpness.
+
+Two other losses went with it, on any card. A picture on its side that the shaders resize after the processor
+was squeezed into a texture lying as the source does, then enlarged from there; and the shaders turning and
+resizing at once did it one way only, the other left to the nearest pixel. `playback_test --rotate` shows the
+same still picture at 0, 90, 180 and 270 degrees through each path, and compares it with the picture unturned
+on that path and turned after (8 bits, the RTX 4060, at 90 degrees, in dB; 99.99 is the same to the bit):
+
+| Path | Shown at | Until 3.9.3 | Since |
+|---|---|---|---|
+| the processor, which resizes | its own size | 46.7 | 99.99 |
+| | 1.5 times it | 46.7 | 99.99 |
+| the processor, the shaders resizing | its own size | 41.3 | 99.99 |
+| | 1.5 times it | 42.0 | 66.9 |
+| | 0.6 times it | 44.0 | 66.4 |
+| the processor, the chroma replaced | its own size | 7.4 | 99.99 |
+| the shaders alone | 1.5 times it | 44.3 | 66.8 |
+| | 0.6 times it | 40.1 | 66.5 |
+
+Cb and Cr of the processor's own conversion, against the film's: 45.0 to 49.1 dB turned, and now the 54.9 of a
+picture that is not. Direct3D 9 is as upstream has it.
+
 The processor keeps the picture, so what only it can do keeps applying, with one change each
 way (`tools/dlssnr_probe` `vp444_probe`, which measures how much enabling an extension changes
 the picture, in 8-bit levels):
@@ -5006,6 +5035,7 @@ playback_test.exe --chroma <png>  each chroma upsampler, the hardware one includ
 playback_test.exe --chroma <png> --ewa   libplacebo's polar kernels instead, through the Jinc (EWA) entry
 playback_test.exe --chroma <png> --size 1920x800 --upscale [--ewa]   the same enlarged to twice the size, against the 4K original too
 playback_test.exe --chroma10 <png> the same in 10 bits: P010 against Y410 (--interlaced: who converts)
+playback_test.exe --rotate <png> --size 1280x720 --offdesktop   the picture turned by 90, 180 and 270 degrees through each path, against itself (--rotate10: P010; --only N: one path; --verbose: the pictures saved)
 playback_test.exe --clean <png>   the picture coded as MPEG-2 intra blocks, deblocked by each path (--clean10: P010)
 playback_test.exe --file <film> --deblock 3 --deband 2   a real film with the artifact removal at those levels (--spp, --neural, --ongrid: SPP, Neural Deblock, Grid Deblock)
 dlssnr_harness.exe --tgrain       the grain over the cleaning: its levels, nothing where nothing was cleaned, where it falls, what it costs

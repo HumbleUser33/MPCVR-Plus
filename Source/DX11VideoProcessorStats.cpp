@@ -341,8 +341,10 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 	{
 		// From the size the shaders receive: the source's, or what the processor left
 		// where it enlarged a small picture for RTX Video HDR (the Processor step says so).
-		const UINT fromW = m_bVPPreEnlarged ? m_TexConvertOutput.desc.Width : m_srcRectWidth;
-		const UINT fromH = m_bVPPreEnlarged ? m_TexConvertOutput.desc.Height : m_srcRectHeight;
+		// As the film has it, before it is turned.
+		const CSize from = m_bVPPreEnlarged ? VPConvertTexSize() : VPOutputSourceSize();
+		const UINT fromW = PictureOnItsSide() ? from.cy : from.cx;
+		const UINT fromH = PictureOnItsSide() ? from.cx : from.cy;
 		std::wstring text = m_iRotation
 			? std::format(L"{}x{} r{}°> {}x{}", fromW, fromH, m_iRotation, dstW, dstH)
 			: std::format(L"{}x{} -> {}x{}", fromW, fromH, dstW, dstH);

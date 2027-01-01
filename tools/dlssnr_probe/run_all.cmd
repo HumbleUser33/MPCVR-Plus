@@ -88,6 +88,9 @@ REM bars, which the first step after does by reading it where it lies.
 CALL :Run "the upscalers through the filter, with bars" "playback_test.exe --scalers --letterbox --size 1920x800 --window 3840x2160 --seconds 2"
 CALL :Run "chroma through the filter, 8-bit"   "playback_test.exe --chroma %REF% --seconds 3"
 CALL :Run "chroma through the filter, 10-bit"  "playback_test.exe --chroma10 %REF% --seconds 3"
+REM A film taken upright, which the player turns: each path against the same picture unturned.
+CALL :Run "a picture the player turns, 8-bit"  "playback_test.exe --rotate %REF% --size 1280x720 --offdesktop"
+CALL :Run "a picture the player turns, 10-bit" "playback_test.exe --rotate10 %REF% --size 1280x720 --offdesktop"
 CALL :Run "artifact removal through the filter, 8-bit"  "playback_test.exe --clean %REF% --seconds 3"
 CALL :Run "artifact removal through the filter, 10-bit" "playback_test.exe --clean10 %REF% --seconds 3"
 CALL :Run "settings changed while playing"     "playback_test.exe --toggle --seconds 3"
