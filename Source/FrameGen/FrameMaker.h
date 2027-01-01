@@ -145,6 +145,15 @@ public:
 	std::wstring VfgError() const { return m_Vfg.Error().empty() ? std::wstring(L"unknown error") : m_Vfg.Error(); }
 	// Another makes the pictures because VFG's low model had no time either, or VFG kept failing.
 	bool SteppedOffVfg() const { return m_bSteppedOffVfg; }
+	// How far down from what was asked for, for want of time and nothing else; 0, not at all. And what was
+	// left so is asked for again with the next SetGenerator.
+	int LeftForTime() const
+	{
+		return (m_bSteppedOffVfg ? (m_vfgLeftWhy == kVfgTooSlow ? 8 : 0) : (int)(m_vfgAsked - m_vfgMode)) + (SteppedOffOwn() ? 16 : 0)
+			+ (m_bRifeTooSlow ? 32 : 0);
+	}
+	void ForgetTooSlow() { if (m_bRifeTooSlow) { m_bRifeFailed = m_bRifeTooSlow = false; } }
+	static constexpr const wchar_t* kVfgTooSlow = L"VFG too slow";
 	// Who makes the pictures now: VFG once its model is loaded, EchoFG before that, where it
 	// cannot be, and where it was asked for.
 	bool MakesVfg() const { return m_wanted == Generator::Vfg && VfgReady(); }

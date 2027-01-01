@@ -131,10 +131,8 @@ void CDX11VideoProcessor::CadenceWriteDump()
 
 int CDX11VideoProcessor::CadenceSlips() const
 {
-	if (FgAsked() <= 0) {
-		return m_iCadenceSlips;
-	}
-	return FgEvery() > 0 ? CADENCE_SLIPS_Off : CADENCE_SLIPS_OnCutOrMade;
+	const int slips = FgAsked() <= 0 ? m_iCadenceSlips : FgEvery() > 0 ? CADENCE_SLIPS_Off : CADENCE_SLIPS_OnCutOrMade;
+	return slips == CADENCE_SLIPS_OnCutOrMade && !CadenceMakes() ? CADENCE_SLIPS_OnCut : slips;
 }
 
 bool CDX11VideoProcessor::CadenceActive() const
@@ -153,13 +151,17 @@ void CDX11VideoProcessor::CadenceReset()
 	m_bCadenceMeasured = false;
 	m_MotionStage.ResetCutOnly();
 	m_cadenceAhead.store(0, std::memory_order_relaxed);
-	m_fgWarm = m_fgPlanned = m_fgShort = m_fgShortLate = 0;
+	FgCountAgain();
 	m_fgGpuFree = 0;
 	m_fgRifeFree = 0;
 	m_fgDrawMs = 0;
 	m_fgHeldRife = -1;
 	m_fgRifeJudgedFrames = m_fgRifeJudgedTaken = 0;
 	m_fgRifeJudgedShort = 0;
+	m_fgRifeShorts.Clear();
+	m_fgRifeMissed.Clear();
+	m_fgCatchUp.Reset();
+	m_fgShortRun = 0;
 	m_bFgHeld = false;
 	m_cadenceShort = m_cadenceOwnShort = {};
 	m_cadenceNoRoom = 0;
@@ -177,6 +179,8 @@ void CDX11VideoProcessor::CadenceRelease(const bool bWait, const bool bAskVfgAga
 	m_MotionStage.ReleaseSlot(kMotionMadeBack);
 	m_FrameMaker.Release(bWait, bAskVfgAgain);
 	m_bMadeGeneratorSet = false;
+	m_bFgRetimed = false;
+	m_cadenceRefusedRun = 0;
 	m_TexCadenceKeep.Release();
 	m_TexFgDraw.Release();
 	m_TexFgHeld.Release();
@@ -326,7 +330,10 @@ void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 		m_MotionStage.ReleaseSlot(kMotionMade);
 		m_MotionStage.ReleaseSlot(kMotionMadeRaw);
 		m_MotionStage.ReleaseSlot(kMotionMadeBack);
-		m_fgWarm = m_fgPlanned = m_fgShort = m_fgShortLate = 0;   // what came short at the size before says nothing of this one
+		FgCountAgain();   // what came short at the size before says nothing of this one
+		m_fgCatchUp.Reset();
+		m_bFgRetimed = false;
+		m_cadenceRefusedRun = 0;
 		m_cadenceShort = m_cadenceOwnShort = {};
 		m_cadenceNoRoom = 0;
 		m_cadenceOver[0] = m_cadenceOver[1] = {};
@@ -355,7 +362,7 @@ void CDX11VideoProcessor::CadenceTakePicture(ID3D11Texture2D* pBackBuffer)
 		m_FrameMaker.SetGenerator(FgGenerator(), (unsigned)std::clamp(m_iFrameGenVfgQuality, 0, FRAMEGEN_VFG_COUNT - 1),
 			m_iFrameGen == FRAMEGEN_EchoFG || m_iFrameGen == FRAMEGEN_Rife ? CFrameMaker::Own::EchoFG : CFrameMaker::Own::OccFGv3);   // what VFG has no time for
 		m_bMadeGeneratorSet = true;
-		m_fgWarm = m_fgPlanned = m_fgShort = m_fgShortLate = 0;
+		FgCountAgain();
 	}
 	// What EchoFG's pictures stand on, and how Optical Flow runs when the frame maker measures
 	// the pair itself: as the stage would, the film's picture's fraction brought to the pair.
@@ -562,7 +569,7 @@ bool CDX11VideoProcessor::FgNothingBetween(const int every) const
 int CDX11VideoProcessor::FgEvery() const
 {
 	const int every = FgAsked();
-	return every > 0 && !FgNothingBetween(every) ? every : 0;
+	return every > 0 && !FgStopped() && !FgNothingBetween(every) ? every : 0;
 }
 
 // As many as there are refreshes for them but one, or as the film's pictures are asked for so many
@@ -754,7 +761,7 @@ void CDX11VideoProcessor::FgJudge()
 				kFgSettleMs / 1000.0));
 		}
 		m_bFgJudgeHeld = true;
-		m_fgWarm = m_fgPlanned = m_fgShort = m_fgShortLate = 0;
+		FgCountAgain();
 	} else {
 		m_bFgJudgeHeld = false;
 	}
@@ -766,13 +773,11 @@ void CDX11VideoProcessor::FgJudge()
 	if (late > m_fgLateJudged && !m_bFgJudgeHeld && !m_FrameMaker.VfgLoading() && !m_FrameMaker.RifeLoading()) {
 		const unsigned n = late - m_fgLateJudged, warm = std::min(n, kFgWarm - m_fgWarm);
 		m_fgWarm += warm;
-		m_fgPlanned += n - warm;
-		m_fgShort += n - warm;
-		m_fgShortLate += n - warm;
+		m_fgShorts.Add(n - warm, n - warm, n - warm, nowMs);
 	}
 	m_fgLateJudged = late;
-	// RIFE is left for EchoFG where, of 240 pictures to make, it makes fewer than one in eight in
-	// time, or more than one in 24 has no time even for EchoFG or is left out: its queue takes the
+	// RIFE is left for EchoFG where, of the last pictures to make (CShortFrames), it makes fewer than one in
+	// eight in time, or more than one in 24 has no time even for EchoFG or is left out: its queue takes the
 	// GPU from the renderer's own work, which it does not see in its own time. A picture it was
 	// asked for and has not done when its refresh comes still holds the GPU while EchoFG makes it in
 	// its place. In a 2880x1620 window on the RTX 4060, RIFE at 48.8 ms a picture made 43 of 2596 in
@@ -784,6 +789,24 @@ void CDX11VideoProcessor::FgJudge()
 	// second in which 4 to 5 pictures had no time and as many came late, and those and one or two more left it
 	// for good 3 times of 5 (until 3.9; playback_test --framegento 9).
 	const unsigned nMissed = m_PresentSchedule.FramesNotMade() + m_PresentSchedule.FramesLate();
+	const double filmMs = m_pFilter->m_FrameStats.GetAverageFrameDuration() / 10000.0 / (m_bDoubleFrames ? 2 : 1);
+	const auto LeaveRife = [&](const std::wstring& why) {
+		m_FrameMaker.GiveUpRife(why);
+		m_fgRifeShorts.Clear();
+		m_fgRifeMissed.Clear();
+		m_fgRifeFree = 0;
+		m_fgHeldRife = -1;
+		FgCountAgain();   // RIFE's, and no fault of EchoFG's
+		if (m_PacingTrace.Enabled()) {
+			m_PacingTrace.Note(std::format(L"frame generation: RIFE left for {}, {}", m_FrameMaker.OwnName(), m_FrameMaker.RifeStatus()));
+		}
+		UpdateStatsPresent();
+	};
+	if (m_FrameMaker.MakesRife() && m_FrameMaker.RifeMs() > 1.5 * filmMs) {
+		// One of its pictures takes longer than the film's last, warmed up beside the film or not: none would
+		// be in time, and it was asked for 240 of them, up to thirteen seconds, before it was left.
+		LeaveRife(std::format(L"too slow here: {:.1f} ms a picture, the film's last {:.1f}", m_FrameMaker.RifeMs(), filmMs));
+	}
 	if (!m_FrameMaker.MakesRife()) {
 		m_fgRifeJudgedShort = nMissed;
 	} else {
@@ -792,50 +815,56 @@ void CDX11VideoProcessor::FgJudge()
 			m_fgRifeJudgedFrames = frames;   // started again, or the screen changing
 			m_fgRifeJudgedTaken = taken;
 			m_fgRifeJudgedShort = nMissed;
-		} else if (frames - m_fgRifeJudgedFrames >= 240) {
-			const uint64_t n = frames - m_fgRifeJudgedFrames, inTime = taken - m_fgRifeJudgedTaken;
-			const unsigned shortNow = nMissed - m_fgRifeJudgedShort;
+			m_fgRifeShorts.Clear();
+			m_fgRifeMissed.Clear();
+		} else {
+			const unsigned n = (unsigned)(frames - m_fgRifeJudgedFrames), inTime = (unsigned)(taken - m_fgRifeJudgedTaken);
+			m_fgRifeShorts.Add(n, nMissed - m_fgRifeJudgedShort, 0, nowMs);
+			m_fgRifeMissed.Add(n, n - std::min(n, inTime), 0, nowMs);
 			m_fgRifeJudgedFrames = frames;
 			m_fgRifeJudgedTaken = taken;
 			m_fgRifeJudgedShort = nMissed;
-			if (inTime * 8 < n || (uint64_t)shortNow * 24 > n) {
-				const double ms = m_FrameMaker.RifeMs();
-				m_FrameMaker.GiveUpRife(std::format(L"too slow here: {} of {} in time, {} frames short, {:.1f} ms a picture", inTime, n, shortNow, ms));
-				m_fgRifeFree = 0;
-				m_fgHeldRife = -1;
-				m_fgWarm = m_fgPlanned = m_fgShort = m_fgShortLate = 0;   // RIFE's, and no fault of EchoFG's
-				if (m_PacingTrace.Enabled()) {
-					m_PacingTrace.Note(std::format(L"frame generation: RIFE left for {}, {}", m_FrameMaker.OwnName(), m_FrameMaker.RifeStatus()));
-				}
-				UpdateStatsPresent();
+			if (m_fgRifeMissed.TooMany(7, 8) || m_fgRifeShorts.TooMany(1, 24) || m_fgRifeShorts.Hopeless(CShortFrames::kBad)) {
+				LeaveRife(std::format(L"too slow here: {} of {} in time, {} frames short, {:.1f} ms a picture",
+					m_fgRifeMissed.Planned() - m_fgRifeMissed.Missed(), m_fgRifeMissed.Planned(), m_fgRifeShorts.Missed(), m_FrameMaker.RifeMs()));
 			}
 		}
 	}
+	// More than half of them short, for three stretches, or for two where leaving pictures of the film out has
+	// not brought it back either: the cheapest at once, and then none. One step at a time, a GPU that could not
+	// draw the film alone in time went through four of them, half a minute of it.
+	const bool bHopeless = m_fgShorts.Hopeless(CShortFrames::kBad) || (m_fgCatchUp.Spent() && m_fgShorts.Hopeless(2));
 	if (VfgFails(kFgVfgFails) || !m_FrameMaker.MakesVfg()) {
 		// OccFGv3 by the count alone: its time is that of a GPU its driver leaves at the clock the film
 		// needs, and says little of what it would do faster.
-		if (m_fgPlanned >= 240) {
-			if (m_fgShort * 8 > m_fgPlanned && !m_FrameMaker.MakesRife()) {
-				if (!OwnDown(std::format(L"frame generation: {} of {} pictures with no time", m_fgShort, m_fgPlanned))
-						&& (m_fgShort - m_fgShortLate) * 8 > m_fgPlanned) {
-					m_FrameMaker.TimeEchoAgain();   // one time out of the ordinary would keep it from ever making another
-				}
-				m_fgWarm = 0;
+		if ((m_fgShorts.TooMany(1, 8) || bHopeless) && !m_FrameMaker.MakesRife()) {
+			const std::wstring why = std::format(L"frame generation: {} of {} pictures with no time", m_fgShorts.Missed(), m_fgShorts.Planned());
+			if (OwnDown(why)) {
+				m_bFgRetimed = false;
+			} else if (!bHopeless && !m_bFgRetimed && (m_fgShorts.Missed() - m_fgShorts.Late()) * 8 > m_fgShorts.Planned()) {
+				m_FrameMaker.TimeEchoAgain();   // one time out of the ordinary would keep it from ever making another
+				m_bFgRetimed = true;
+			} else {
+				FgStop(why);
 			}
-			m_fgPlanned = m_fgShort = m_fgShortLate = 0;
+			FgCountAgain();
+			m_fgCatchUp.Reset();
 		}
 		return;
 	}
-	const double filmMs = m_pFilter->m_FrameStats.GetAverageFrameDuration() / 10000.0 / (m_bDoubleFrames ? 2 : 1);
 	const double madeMs = m_FrameMaker.MadeMs();
 	// As many as are made for one of the film's, at least. The warming up is timed with the film
 	// playing, which stretches it: far past the interval alone counts until real ones are in.
 	const double needMs = FgMadeAPicture(filmMs) * madeMs;
 	const bool bTooSlow = m_FrameMaker.TimedCount() > 0 && needMs > filmMs * (m_FrameMaker.MakesVfg() && m_FrameMaker.TimedCount() >= 9 ? 0.9 : 1.5);
-	const bool bShort = m_fgPlanned >= 240 && m_fgShort * 8 > m_fgPlanned;
-	if (bTooSlow || bShort) {
-		const unsigned nShort = m_fgShort, planned = m_fgPlanned;
-		if (m_FrameMaker.StepDown()) {
+	if (bTooSlow || bHopeless || m_fgShorts.TooMany(1, 8)) {
+		const unsigned nShort = m_fgShorts.Missed(), planned = m_fgShorts.Planned();
+		m_fgCatchUp.Reset();
+		if (bHopeless) {
+			m_FrameMaker.LeaveVfg(CFrameMaker::kVfgTooSlow);
+			m_FrameMaker.StepDownOwn();
+		}
+		if (bHopeless || m_FrameMaker.StepDown()) {
 			m_fgWarm = 0;
 			m_fgShortNoted = 0;   // the next generator's shortfalls noted too
 			if (m_PacingTrace.Enabled()) {
@@ -844,10 +873,88 @@ void CDX11VideoProcessor::FgJudge()
 						? std::format(L"VFG {}", CFrameMaker::ModeName(m_FrameMaker.VfgMode())) : std::wstring(m_FrameMaker.OwnName())));
 			}
 		}
-		m_fgPlanned = m_fgShort = m_fgShortLate = 0;
-	} else if (m_fgPlanned >= 240) {
-		m_fgPlanned = m_fgShort = m_fgShortLate = 0;
+		m_fgShorts.Clear();
 	}
+}
+
+// Whether this picture's interval came short of a frame, and something left out for the rest to be in time where
+// three in a row did (CCatchUp). Not at a cut, where none are made.
+void CDX11VideoProcessor::FgKeepUp()
+{
+	const unsigned missed = m_PresentSchedule.FramesNotMade() + m_PresentSchedule.FramesLate();
+	const bool bShort = missed > m_fgMissedBefore;
+	m_fgMissedBefore = missed;
+	m_fgShortPictures += bShort ? 1 : 0;
+	m_fgShortRun = bShort ? m_fgShortRun + 1 : 0;
+	if (!m_fgCatchUp.Picture(bShort)) {
+		return;
+	}
+	const bool bFrames = m_PresentSchedule.FramesBehind();
+	m_bSkipNextSample = m_bSkipNextSample || (!bFrames && !m_bDoubleFrames);   // a second field belongs to its sample
+	if (m_PacingTrace.Enabled()) {
+		m_PacingTrace.Note(bFrames ? L"frame generation: behind, its frames late of their refreshes, as many left out"
+			: L"frame generation: behind, the next picture of the film left out");
+	}
+}
+
+// What had no time asked for again, the GPU having got faster: something else held it, and has let go. A
+// generator left is left for the film, and one stopped for a download's unpacking or a game closing stayed so for
+// two hours. By what a picture takes to draw, which the generators are no part of: under six tenths, ten
+// seconds on end, of what it took once the last was left. Three times a film at most, as after a seek.
+void CDX11VideoProcessor::FgAskAgain()
+{
+	const int left = (FgStopped() ? 64 : 0) + (CadenceMakes() ? 0 : 128) + m_FrameMaker.LeftForTime();
+	if (!left || m_dDrawSpanMs <= 0 || m_fgAskedAgain >= kFgAskAgain || m_pFilter->m_filterState != State_Running) {
+		m_fgLeft = left;
+		m_fgLeftPictures = 0;
+		return;
+	}
+	m_fgSpanMs = m_fgSpanMs > 0 ? m_fgSpanMs + (m_dDrawSpanMs - m_fgSpanMs) * 0.1 : m_dDrawSpanMs;
+	const double frameMs = m_pFilter->m_FrameStats.GetAverageFrameDuration() / 10000.0;
+	if (left != m_fgLeft) {
+		m_fgLeft = left;
+		m_fgLeftPictures = 0;
+		m_fgLeftMs = m_fgSpanMs;
+		m_fgFasterMs = 0;
+	}
+	// Taken again five seconds after: the generator left may have shared the GPU with the drawing and
+	// stretched it. Not where it is twice as fast already.
+	if (++m_fgLeftPictures * frameMs < 5000.0) {
+		return;
+	}
+	if (!m_fgFasterMs && (m_fgLeftPictures - 1) * frameMs < 5000.0 && m_fgSpanMs > 0.5 * m_fgLeftMs) {
+		m_fgLeftMs = m_fgSpanMs;
+	}
+	m_fgFasterMs = m_fgSpanMs < 0.6 * m_fgLeftMs ? m_fgFasterMs + frameMs : 0;
+	if (m_fgFasterMs < 10000.0) {
+		return;
+	}
+	if (m_PacingTrace.Enabled()) {
+		m_PacingTrace.Note(std::format(L"frame generation: a picture drawn in {:.1f} ms of GPU where it took {:.1f}, what had no time asked for again",
+			m_fgSpanMs, m_fgLeftMs));
+	}
+	m_fgAskedAgain++;
+	m_bFgStopped = false;
+	m_bFgRetimed = false;
+	m_cadenceRefusedRun = 0;
+	m_FrameMaker.ForgetTooSlow();
+	m_bMadeGeneratorSet = false;   // told the frame maker at the next picture
+	m_fgLeft = 0;
+	FgCountAgain();
+	m_fgCatchUp.Reset();
+	UpdateStatsPresent();
+}
+
+void CDX11VideoProcessor::FgStop(const std::wstring& why)
+{
+	m_bFgStopped = true;
+	m_fgStoppedSize = m_videoRect.Size();
+	m_bFgRetimed = false;
+	m_PresentSchedule.SetCadenceSlips(CadenceSlips());
+	if (m_PacingTrace.Enabled()) {
+		m_PacingTrace.Note(std::format(L"{}, {} taking {:.1f} ms each: none made from here", why, m_FrameMaker.OwnName(), m_FrameMaker.HiccupMs(false)));
+	}
+	UpdateStatsPresent();
 }
 
 // The first picture made of a pair had everything on it: it waited for the frame held from the
@@ -941,6 +1048,11 @@ bool CDX11VideoProcessor::FgPresentFrames(const int n, CComPtr<ID3D11Texture2D>&
 		m_fgGpuFree = std::min(m_fgGpuFree, tickGpuDone);
 		const double drawMs = (double)(tickGpuDone - (long long)m_tickSampleStart) / ticksPerMs;
 		m_fgDrawMs = m_fgDrawMs > 0 ? m_fgDrawMs + (drawMs - m_fgDrawMs) * 0.2 : drawMs;
+	} else if (tickFirstMade) {
+		// Not by then: that long at least.
+		m_fgDrawMs = std::max(m_fgDrawMs, (double)((long long)GetPreciseTick() - (long long)m_tickSampleStart) / ticksPerMs);
+	} else {
+		m_fgDrawMs *= 0.95;   // nothing waited for, so nothing learnt: not held against the next ones for ever
 	}
 	m_fgHeldRife = -1;
 	int made = 0;
@@ -967,7 +1079,9 @@ bool CDX11VideoProcessor::FgPresentFrames(const int n, CComPtr<ID3D11Texture2D>&
 		// its model loads and the film finds its pace, are not what it costs.
 		const bool bCounted = m_fgWarm >= kFgWarm && !m_FrameMaker.VfgLoading() && !m_FrameMaker.RifeLoading();
 		m_fgWarm += m_fgWarm < kFgWarm ? 1 : 0;
-		m_fgPlanned += bCounted ? 1 : 0;
+		if (bCounted) {
+			m_fgShorts.Add(1, 0, 0, GetTickCount64());
+		}
 		if (m_FrameMaker.MakesRife() && cut != 1 && bPair) {
 			m_FrameMaker.RifeFrame();
 		}
@@ -1009,7 +1123,9 @@ bool CDX11VideoProcessor::FgPresentFrames(const int n, CComPtr<ID3D11Texture2D>&
 		}
 		const int slot = Slot();
 		if (cut == 1 || !bPair || !bInTime || made >= CFrameMaker::kMaxMade || !CadenceMake(f.t, slot, made == 0)) {
-			m_fgShort += (bInTime || cut == 1 || !bCounted) ? 0 : 1;
+			if (!bInTime && cut != 1 && bCounted) {
+				m_fgShorts.Add(0, 1, 0, GetTickCount64());
+			}
 			m_PresentSchedule.FrameNotMade(cut == 1);
 			f.t = f.t < 0.5f ? 0.0f : 1.0f;
 			return 0;
@@ -1104,6 +1220,13 @@ void CDX11VideoProcessor::CadenceShort(const bool bVfg)
 			OwnDown(L"cadence slips: no time for two hiccups of the last four");
 		}
 	}
+	if (!bVfg && m_FrameMaker.Maker() == CFrameMaker::Own::EchoFG && ++m_cadenceRefusedRun == kCadenceRefused) {
+		m_PresentSchedule.SetCadenceSlips(CadenceSlips());
+		if (m_PacingTrace.Enabled()) {
+			m_PacingTrace.Note(std::format(L"cadence slips: no time for an interpolated frame {} times in a row, none asked for from here", kCadenceRefused));
+		}
+		UpdateStatsPresent();
+	}
 }
 
 // VFG left for OccFGv3 where it failed on so many pictures in a row (CFrameMaker::VfgMissedInARow): it is
@@ -1120,7 +1243,7 @@ bool CDX11VideoProcessor::VfgFails(const unsigned inARow)
 	m_FrameMaker.LeaveVfg(L"VFG " + m_FrameMaker.VfgError());
 	m_cadenceShort = {};
 	m_cadenceOver[1] = {};
-	m_fgWarm = m_fgPlanned = m_fgShort = m_fgShortLate = 0;
+	FgCountAgain();
 	m_fgShortNoted = 0;
 	if (m_PacingTrace.Enabled()) {
 		m_PacingTrace.Note(std::format(L"VFG failed on {} frames in a row: {} from here ({})", missed, m_FrameMaker.OwnName(), detail));
@@ -1342,6 +1465,7 @@ bool CDX11VideoProcessor::CadencePresentMade(const CPresentSchedule::Plan& plan,
 		m_PacingTrace.Note(std::format(L"cadence slips: interpolated frame done {:.1f} ms after it was asked for, {} expected", tookMs, Who(bEchoFG)));
 	}
 	m_cadenceOwnShort.Made();
+	m_cadenceRefusedRun = 0;
 	if (!bEchoFG) {
 		m_cadenceShort.Made();
 	}
@@ -1454,6 +1578,10 @@ void CDX11VideoProcessor::WaitUntilTick(const long long tick)
 // number of buffers for them (InitSwapChain).
 bool CDX11VideoProcessor::ConfigureFrames(const Settings_t& config)
 {
+	// Any setting applied may have made the chain lighter, and what had no time is asked again.
+	m_bFgStopped = false;
+	m_fgAskedAgain = 0;
+	m_cadenceRefusedRun = 0;
 	bool bScreenWanted = false;   // what the frame generation wants of the screen may have changed
 	bool bFgStopped = false;
 	bool changeBuffers = false;
@@ -1596,5 +1724,6 @@ bool CDX11VideoProcessor::FgPresentPicture(const int nFrames, CComPtr<ID3D11Text
 			|| !FgPresentFrames(nFrames, pBackBuffer, pDrawn, tickDue, bTrace, traced)) {
 		return false;
 	}
+	FgKeepUp();
 	return true;
 }

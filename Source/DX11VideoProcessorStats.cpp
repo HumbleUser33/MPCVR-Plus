@@ -566,6 +566,8 @@ std::wstring CDX11VideoProcessor::GetStatsText()
 		if (screen.askedHz > 0) {
 			Line(L"    screen", std::format(L"{:.0f} Hz, the player asked for {} Hz", hz, screen.askedHz), -1, Time::Aside);
 		}
+	} else if (FgStopped() && FgAsked() > 0) {
+		Line(L"  Frame gen", std::format(L"off ({} too slow)", m_FrameMaker.OwnName()), -1.0, Time::Aside);
 	} else if (const int asked = FgAsked(); asked > 0 && FgNothingBetween(asked)) {
 		// Asked for, and no refresh between two pictures: the screen at the film's own rate. Said,
 		// since nothing else on the screen does.

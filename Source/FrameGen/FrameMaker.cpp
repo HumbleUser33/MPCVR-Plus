@@ -209,7 +209,7 @@ bool CFrameMaker::StepDown()
 		m_vfgMode--;
 		return true;
 	}
-	LeaveVfg(L"VFG too slow");
+	LeaveVfg(kVfgTooSlow);
 	return true;
 }
 

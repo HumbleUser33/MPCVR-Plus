@@ -142,7 +142,7 @@ void CNRWorkingSize::Again()
 	Begin(true);
 }
 
-bool CNRWorkingSize::Add(const double spanMs, const double networkMs, const double madeMs, const unsigned lost)
+bool CNRWorkingSize::Add(const double spanMs, const double networkMs, const double madeMs, const unsigned lost, const unsigned shortOf)
 {
 	if (m_bSettled || !m_w || !m_h) {
 		return false;
@@ -150,10 +150,12 @@ bool CNRWorkingSize::Add(const double spanMs, const double networkMs, const doub
 	if (m_skip > 0) {
 		m_skip--;
 		m_lostBefore = lost;
+		m_shortBefore = shortOf;
 		return false;
 	}
-	if (lost < m_lostBefore) {
+	if (lost < m_lostBefore || shortOf < m_shortBefore) {
 		m_lostBefore = lost;   // counted from nought again, after a seek
+		m_shortBefore = shortOf;
 		Look();
 	}
 	if (spanMs > 0) {
@@ -168,14 +170,15 @@ bool CNRWorkingSize::Add(const double spanMs, const double networkMs, const doub
 
 	const unsigned gone = lost - m_lostBefore;
 	const bool bLoses = gone >= 2 && gone * kLostIn > m_count + gone;
+	const bool bShort = (shortOf - m_shortBefore) * kShortIn > (unsigned)m_count;
 	const double network = MedianOf(m_network), span = MedianOf(m_span);
 	int want = m_percent;
 	if (network > 0 && span > 0) {
 		const double rate = network / MPixels(m_w, m_h, m_percent);
 		const double others = std::max(span - network, 0.0) + kLeadMs + std::max(madeMs, 0.0);
 		const int fit = Fit(rate, others, m_frameMs, m_w, m_h);
-		if (bLoses) {
-			want = std::min(fit, m_percent - kStep);
+		if (bLoses || (bShort && fit < m_percent)) {
+			want = bLoses ? std::min(fit, m_percent - kStep) : fit;
 			const std::lock_guard hold(s_nrKnown.lock);   // at its full clock: what it takes is known
 			s_nrKnown.msPerMPixel = rate;
 			s_nrKnown.othersMs = others;
@@ -189,6 +192,7 @@ bool CNRWorkingSize::Add(const double spanMs, const double networkMs, const doub
 	const bool bChange = want != m_percent && m_changes < kChanges;
 	m_bRaise = false;
 	m_lostBefore = lost;
+	m_shortBefore = shortOf;
 	Look();
 	if (bChange) {
 		m_percent = want;
@@ -465,7 +469,8 @@ double CPresentSchedule::FrameDelayMs() const
 	return m_bFgLocked ? m_fgDelta / TicksPerMs() : 0.0;
 }
 
-int CPresentSchedule::ChooseFrames(const long long tickNow, const long long tickStamp, const double frameMs, Plan* out, const int max)
+int CPresentSchedule::ChooseFrames(const long long tickNow, const long long tickStamp, const double frameMs, Plan* out, const int max,
+	const long long tickDrawn)
 {
 	m_fgHeldInterval = 0;
 	// Nothing to do until Choose has settled the film, and nothing for a film with a picture
@@ -537,18 +542,23 @@ int CPresentSchedule::ChooseFrames(const long long tickNow, const long long tick
 	}
 	const double callPhase = std::min(kCallPhase * m_period, kCallPhaseMaxMs * TicksPerMs());
 	const double guard = std::min(kGuardPhase * m_period, kGuardMaxMs * TicksPerMs());
-	const long long first = (long long)std::ceil(RefreshIndex(tickNow + (long long)guard)) + m_depth;
+	// None before the GPU is done with the picture that ends the interval, which the first of them waits for.
+	// Planned by the clock alone, those whose refresh went by meanwhile were presented all the same, late,
+	// each holding the next up: a film once behind had its queue of frames full, a refresh shown a refresh
+	// late for each, and no way back, on a GPU that had the time for all of them (an RTX 4060 held to 600 MHz:
+	// 44 frames a second with one in two short, and 60 with none in another run of the same).
+	const long long first = (long long)std::ceil(RefreshIndex(std::max(tickNow, tickDrawn) + (long long)guard)) + m_depth;
 	// A refresh this near a drawn picture's time shows it as it was drawn. A share of a refresh
 	// too: at 240 Hz 0.05 of a frame is half a refresh, and the same picture twice.
 	const double asDrawn = std::min(0.05 * span, 0.12 * m_period * m_fgEvery);
 	const int queue = FrameQueue();
 	// Off their refreshes for long enough: so many left out, or the first held that much longer.
 	int leaveOut = 0, hold = 0;
-	if (m_fgOffBy != 0 && (int)(m_fgOffLast - m_fgOffFirst) >= m_fgOffNeeded) {
+	if (m_fgOffBy != 0 && (m_bFgOffNow || (int)(m_fgOffLast - m_fgOffFirst) >= m_fgOffNeeded)) {
 		leaveOut = std::clamp(m_fgOffBy, 0, 3);
 		hold = queue > 0 ? std::clamp(-m_fgOffBy, 0, 3) : 0;
 		m_fgOffBy = 0;
-		m_fgOffNeeded = std::min(2 * m_fgOffNeeded, kFgOffMost);
+		m_fgOffNeeded = m_bFgOffNow ? m_fgOffNeeded : std::min(2 * m_fgOffNeeded, kFgOffMost);
 		m_bFgOnTime = false;
 		m_fgWaits = 0;
 		if (m_bFgDepthLowered) {
@@ -557,7 +567,12 @@ int CPresentSchedule::ChooseFrames(const long long tickNow, const long long tick
 		}
 		m_fgSeenFrom = m_lastPresentId + 2;   // the one held from the interval before goes first
 	}
+	m_bFgOffNow = false;
 	int skipped = 0;   // of those left out, not yet in an interval
+	// And the frames left out for want of time give the late ones back as many refreshes: counted in the
+	// interval of the next, as where none is late, they kept them as late as they were.
+	const int behind = std::clamp(m_fgOffBy, 0, 3);
+	int caught = 0;
 	// When a frame for refresh r is presented, and how long after the one before it. DXGI counts
 	// four refreshes at most. As many refreshes ahead of its own as frames wait, and one; where they
 	// are not on every refresh, once the frame that many before it, and one, is on the screen, the
@@ -585,6 +600,7 @@ int CPresentSchedule::ChooseFrames(const long long tickNow, const long long tick
 	};
 	int n = 0;
 	long long last = m_lastRefresh;
+	const unsigned lateBefore = m_counts.fgLate;
 	// Refresh r given the frame of t, the film's moment on it tau.
 	const auto give = [&](const long long r, const double tau, const double t) {
 		last = r;
@@ -592,6 +608,10 @@ int CPresentSchedule::ChooseFrames(const long long tickNow, const long long tick
 			// Its refresh can no longer be had: what it would have shown is left out.
 			if (m_sinceFlush >= kSettling) {
 				m_counts.fgLate++;
+			}
+			if (caught < behind && !bApart) {
+				caught++;
+				skipped++;
 			}
 			return;
 		}
@@ -646,13 +666,23 @@ int CPresentSchedule::ChooseFrames(const long long tickNow, const long long tick
 				: tau <= (double)m_lastDue + asDrawn ? 0.0 : (tau - (double)m_lastDue) / span);
 		}
 	}
+	if (caught > 0) {
+		m_fgOffBy -= caught;
+		m_fgOffRecent[0] = m_fgOffRecent[1] = m_fgOffRecent[2] = m_fgOffBy;
+		m_fgSeenFrom = m_lastPresentId + 2;
+	}
 	// The step goes by the pictures drawn, whatever was shown for them.
 	m_lastDue = tickDue;
 	m_lastRefresh = last;
 	m_lastGap = 0;
 	m_dropRun = 0;
 	if (n == 0) {
-		// Every refresh it had has passed: it is shown on the first it can, as Choose would.
+		// Every refresh it had has passed: it is shown on the first it can, as Choose would. Behind by more
+		// than its own interval, the picture before having taken a refresh past it, it had none to lose and
+		// nothing said so: a frame short, or the film goes on with none made and nobody the wiser.
+		if (m_counts.fgLate == lateBefore && m_sinceFlush >= kSettling) {
+			m_counts.fgLate++;
+		}
 		Plan& p = out[n++];
 		p = Plan();
 		p.bValid = true;
@@ -1162,6 +1192,27 @@ CPresentSchedule::Plan CPresentSchedule::Choose(long long tickNow, long long tic
 		plan.bSlipOnCut = bSlipOnCut;
 	}
 	return plan;
+}
+
+bool CPresentSchedule::Gone(const long long tickNow, const long long tickStamp, const double frameMs) const
+{
+	if (!Ready(tickNow) || frameMs <= 0 || !m_bLast || m_sinceFlush < kSettling) {
+		return false;
+	}
+	const double guard = std::min(kGuardPhase * m_period, kGuardMaxMs * TicksPerMs());
+	const long long first = (long long)std::ceil(RefreshIndex(tickNow + (long long)guard)) + m_depth;
+	const double perFrame = frameMs * TicksPerMs() / m_period, x = RefreshIndex(tickStamp);
+	// The refresh Choose would plan for it, if it can still be had: a film at the screen's own rate is kept to
+	// its step up to kRelock of a refresh from its time, further than what makes a picture late.
+	const long long whole = std::llround(perFrame), nearest = (long long)std::floor(x + 0.5);
+	const bool bWholeStep = whole >= 1 && std::abs(perFrame - (double)whole) < 0.02;
+	if (bWholeStep && (double)(m_lastRefresh + whole) - x > kRelock && std::max(m_lastRefresh + 1, nearest) >= m_lastRefresh + whole) {
+		return true;
+	}
+	if (first <= (bWholeStep ? m_lastRefresh + whole : std::max(m_lastRefresh + 1, nearest))) {
+		return false;
+	}
+	return (double)first - x > std::max(0.5, perFrame / 2);   // bBehindDrop's
 }
 
 void CPresentSchedule::ApplyCut(Plan& plan, const bool bCut)

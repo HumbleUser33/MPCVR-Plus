@@ -848,7 +848,7 @@ void CDX11VideoProcessor::ReleaseDevice()
 	m_bDlssSRActive = false;
 	m_bDlaaAfterActive = false;
 	m_DlssStageTimes.Release();
-	m_NRSpan.Release();
+	m_DrawSpan.Release();
 	m_pVPTimingProbe.Release();
 	m_PictureDone.Release();
 	CadenceRelease();
@@ -2948,6 +2948,52 @@ BOOL CDX11VideoProcessor::GetAlignmentSize(const CMediaType& mt, SIZE& Size)
 	return FALSE;
 }
 
+void CDX11VideoProcessor::LeftOutUndrawn(const REFERENCE_TIME rtStart)
+{
+	m_PresentSchedule.LeftOut();
+	if (m_PacingTrace.Enabled()) {
+		CPacingTrace::Picture traced;
+		traced.rtStart = rtStart;
+		traced.tickSample = traced.tickDrawn = (long long)m_tickSampleStart;
+		traced.flags = CPacingTrace::Skipped | CPacingTrace::Scheduled;
+		m_PacingTrace.Add(traced);
+	}
+}
+
+// A picture too late for its refresh is drawn all the same, for what keeps a history of the film, and left out
+// (Render). Where it is the GPU that is behind, that is what keeps it behind: a 60 fps film whose pictures took
+// 24 ms on an RTX 4060 held to 600 MHz had eight in nine drawn for nothing, 13 of them shown a second where the
+// GPU had the time for 41, the one shown waiting 180 ms behind the others. So while the GPU is still at the
+// picture before, a sample that would be left out is not drawn at all. The GPU idle, it is something else
+// that is late, and the schedule's own rules hold (CPresentSchedule::kMaxDropRun).
+//
+// Not one that could not be drawn in time, as the times of those before have it: that gave 30 a second where
+// the GPU had the time for 41, and with DLSS 5 NR, which draws one picture as the next one starts, 15 of 18.
+bool CDX11VideoProcessor::LeaveUndrawn(const REFERENCE_TIME rtStart)
+{
+	if (!m_bScheduled || !m_bDlssRenderAhead || m_bDoubleFrames || m_bFgHeld || FgEvery() > 0
+			|| m_pFilter->m_filterState != State_Running || m_pFilter->m_bClockStalled || m_pFilter->m_Stepping) {
+		m_undrawnRun = 0;
+		return false;
+	}
+	m_PictureDone.Done(m_pDeviceContext);
+	CRefTime rtNow;
+	const double frameMs = m_pFilter->m_FrameStats.GetAverageFrameDuration() / 10000.0;
+	if (!m_PictureDone.Pending() || FAILED(m_pFilter->StreamTime(rtNow))) {
+		m_undrawnRun = 0;
+		return false;
+	}
+	const long long tickNow = (long long)GetPreciseTick();
+	const long long tickDue = tickNow + (long long)((double)(rtStart + m_rtVideoDelay - rtNow) * GetPreciseTicksPerSecond() / 10000000.0);
+	// Never more than a second of the film in a row, whatever the GPU does: the screen moves.
+	if (!m_PresentSchedule.Gone(tickNow, tickDue, frameMs) || ++m_undrawnRun * frameMs > 1000.0) {
+		m_undrawnRun = 0;
+		return false;
+	}
+	LeftOutUndrawn(rtStart);
+	return true;
+}
+
 HRESULT CDX11VideoProcessor::ProcessSample(IMediaSample* pSample)
 {
 	m_tickSampleStart = GetPreciseTick(); // render ahead measures the sample from here
@@ -2968,16 +3014,13 @@ HRESULT CDX11VideoProcessor::ProcessSample(IMediaSample* pSample)
 	if (m_bSkipNextSample) {
 		m_bSkipNextSample = false;
 		if (m_bScheduled && m_pFilter->m_filterState == State_Running && !m_pFilter->m_bClockStalled && !m_pFilter->m_Stepping) {
-			m_PresentSchedule.LeftOut();
-			if (m_PacingTrace.Enabled()) {
-				CPacingTrace::Picture traced;
-				traced.rtStart = rtStart;
-				traced.tickSample = traced.tickDrawn = (long long)m_tickSampleStart;
-				traced.flags = CPacingTrace::Skipped | CPacingTrace::Scheduled;
-				m_PacingTrace.Add(traced);
-			}
+			LeftOutUndrawn(rtStart);
 			return S_FALSE;
 		}
+	}
+
+	if (LeaveUndrawn(rtStart)) {
+		return S_FALSE;
 	}
 
 	// The picture's GPU steps are timed from here, so that the chroma pre-pass, which
@@ -2987,13 +3030,13 @@ HRESULT CDX11VideoProcessor::ProcessSample(IMediaSample* pSample)
 		m_DlssStageTimes.BeginFrame(m_pDevice, m_pDeviceContext, rtStart);
 	}
 
-	if (NRSizeWatched()) {
-		m_NRSpan.Begin(m_pDevice, m_pDeviceContext);
+	if (DrawSpanWatched()) {
+		m_DrawSpan.Begin(m_pDevice, m_pDeviceContext);
 	}
 
 	HRESULT hr = CopySample(pSample);
 	if (FAILED(hr)) {
-		m_NRSpan.End(m_pDeviceContext);
+		m_DrawSpan.End(m_pDeviceContext);
 		m_DlssStageTimes.EndFrame(m_pDeviceContext);
 		m_RenderStats.failed++;
 		return hr;
@@ -3001,7 +3044,13 @@ HRESULT CDX11VideoProcessor::ProcessSample(IMediaSample* pSample)
 
 	// always Render(1) a frame after CopySample()
 	hr = Render(1, rtStart);
+	if (DrawSpanWatched()) {
+		if (const double ms = m_DrawSpan.Read(m_pDeviceContext); ms > 0) {
+			m_dDrawSpanMs = m_dNRSpanMs = ms;
+		}
+	}
 	WatchNRWorkingSize();
+	FgAskAgain();
 	if (FAILED(hr)) {
 	}
 	m_pFilter->m_DrawStats.Add(GetPreciseTick());
@@ -3734,7 +3783,7 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 	CadenceAfterDraw(pDrawTarget, field && frameStartTime != INVALID_TIME);
 
 	m_DlssStageTimes.EndFrame(m_pDeviceContext);   // nothing to do when no set is open
-	m_NRSpan.End(m_pDeviceContext);                // nor here
+	m_DrawSpan.End(m_pDeviceContext);                // nor here
 
 	DrawOverlays(pDrawTarget, hr);
 
@@ -3834,6 +3883,7 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 				(double)(plan.tickDue - plan.tickWanted) / ticksPerMs,
 				m_pFilter->m_FrameStats.GetAverageFrameDuration() / 10000.0);
 		}
+		MarkPictureSubmitted();   // whether the GPU is still at it as the next one comes (LeaveUndrawn)
 		m_tickOnScreen = 0;
 		if (bTrace) {
 			ReadShownForTrace(traced.after);
@@ -5763,6 +5813,12 @@ void CDX11VideoProcessor::Flush()
 	m_bSkipNextSample = false;
 	m_PresentSchedule.Flush();
 	CadenceReset();
+	// Another place in the film: what had no time for the one before is asked again, so many times.
+	if (m_bFgStopped && m_fgAskedAgain < kFgAskAgain) {
+		m_bFgStopped = false;
+		m_fgAskedAgain++;
+	}
+	m_cadenceRefusedRun = 0;
 	if (m_PacingTrace.Enabled()) {
 		m_PacingTrace.Note(L"flush");
 	}

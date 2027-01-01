@@ -241,6 +241,8 @@ struct FramesResult {
 	double strayMs = 0;             // the film on the screen against its time, the spread of it (RMS)
 	double strayEvenMs = 0;         // the same, had the made pictures been of their even places
 	unsigned elsewhere = 0;         // shown on another refresh than their own
+	unsigned leftOut = 0;           // pictures of the film left undrawn to catch up
+	unsigned shortAtEnd = 0;        // intervals short of a frame, in the last hundred pictures
 	unsigned holdsMoved = 0;        // frames held longer or shorter than the one a turn of the cadence before
 	std::vector<std::pair<long long, double>> list;   // every frame's refresh and the film's time on it
 };
@@ -256,10 +258,18 @@ struct FramesResult {
 // the GPU is a refresh late with the first frame of every picture. The first composedUntil pictures
 // are composed by the desktop, a refresh later than they went in: a player that goes full screen
 // as the film starts. times: the film's pictures so many times over instead (every is 1), the
-// cadence they fall in coming round every turn frames.
+// cadence they fall in coming round every turn frames. drawMs: what each picture takes the GPU from the
+// sample, one after the other, the first frame made of it waiting for that; bTold, the schedule is given
+// it, as the renderer has it from the pictures before, and what comes short is caught up (CCatchUp).
 FramesResult RunFrames(double frameMs, double periodMs, int every, int pictures, double clockPpm = 0, int missAt = -1,
-	int lateUntil = 0, bool bGpuLate = false, int composedUntil = 0, int times = 0, int turn = 0)
+	int lateUntil = 0, bool bGpuLate = false, int composedUntil = 0, int times = 0, int turn = 0,
+	const std::function<double(int)>& drawMs = {}, const bool bTold = true)
 {
+	long long gpuFree = 0;
+	double drawn = 0;
+	CCatchUp catchUp;
+	bool bLeaveNext = false;
+	unsigned lateSeen = 0;
 	CPresentSchedule s;
 	s.SetFrameGeneration(every, times);
 	const double stepRefreshes = times ? frameMs / periodMs / times : 0.0;
@@ -379,6 +389,11 @@ FramesResult RunFrames(double frameMs, double periodMs, int every, int pictures,
 	struct Held { CPresentSchedule::Plan plan; long long before = 0, due = 0; int k = -1; } held;
 	CPresentSchedule::Plan frames[16];
 	for (int k = 0; k < pictures; k++) {
+		if (bLeaveNext) {
+			bLeaveNext = false;
+			res.leftOut++;
+			continue;
+		}
 		const long long due = due0 + (long long)(k * frame * tpm);
 		const double lead = frameMs + 3 * periodMs + 60;
 		now = std::max(now + (long long)(1 * tpm), due - (long long)(lead * tpm));
@@ -388,7 +403,12 @@ FramesResult RunFrames(double frameMs, double periodMs, int every, int pictures,
 		bComposed = k < composedUntil;
 		const long long tickFree = now;
 		seeUntil(now);
-		const int n = s.ChooseFrames(now, due, frameMs, frames, (int)std::size(frames));
+		const int n = s.ChooseFrames(now, due, frameMs, frames, (int)std::size(frames), bTold ? tickFree + (long long)(drawn * tpm) : 0);
+		if (drawMs) {
+			gpuFree = std::max(gpuFree, tickFree) + (long long)(drawMs(k) * tpm);
+			const double took = (gpuFree - tickFree) / tpm;
+			drawn = drawn > 0 ? drawn + (took - drawn) * 0.2 : took;
+		}
 		if (held.k >= 0) {
 			held.plan.interval = n && s.HeldInterval() ? s.HeldInterval() : held.plan.interval;
 			show(held.plan, held.k, held.before, held.due, false, false);
@@ -409,6 +429,21 @@ FramesResult RunFrames(double frameMs, double periodMs, int every, int pictures,
 		if (k > 120) {
 			res.leadMin = std::min(res.leadMin, (s.ReadyBy(frames[0]) - tickFree) / tpm);
 			res.leadEndMin = k >= pictures - 100 ? std::min(res.leadEndMin, (s.ReadyBy(frames[0]) - tickFree) / tpm) : res.leadEndMin;
+		}
+		now = std::max(now, gpuFree);
+		if (drawMs && bTold) {
+			bool bShort = s.FramesLate() > lateSeen;
+			lateSeen = s.FramesLate();
+			for (int i = 0; i < n && !bShort; i++) {
+				if (frames[i].t > 0.0f && frames[i].t < 1.0f) {
+					bShort = now + (long long)(5 * tpm) > s.ReadyBy(frames[i]);
+					break;
+				}
+			}
+			if (catchUp.Picture(bShort)) {
+				bLeaveNext = !s.FramesBehind();
+			}
+			res.shortAtEnd += bShort && k >= pictures - 100;
 		}
 		for (int i = 0; i + 1 < n; i++) {
 			show(frames[i], k, duePrevious, due, k == missAt && i == 0, bGpuLate && i == 0);
@@ -789,6 +824,27 @@ static void RunNRAuto()
 		const NRAutoResult r = PlayNRAuto(size, hd, 1920, 1080, f24, 18.0, 5000);
 		say("a 1080p film, 18 ms of pictures made a frame", r, r.last < 100 && r.last >= 60 && r.changes <= 3);
 	}
+	CNRWorkingSize::Forget();
+	{
+		// The frame generation's shortfalls, none of the film's pictures lost: heeded where the times say a
+		// smaller network would do, and left alone where they say it is not the network's fault.
+		const auto shorts = [&](const double spanMs, const double networkMs, const double madeMs) {
+			CNRWorkingSize size;
+			size.SetFilm(1920, 800, f24, true);
+			unsigned n = 0;
+			for (int i = 0; i < 1000; i++) {
+				const double scale = size.Percent() * size.Percent() / 10000.0;
+				const double network = networkMs * scale, all = spanMs - networkMs + network;
+				n += all + madeMs > f24 ? 1 : 0;
+				size.Add(all, network, madeMs, 0, n);
+			}
+			return size.Percent();
+		};
+		const int smaller = shorts(36.0, 17.0, 11.9), kept = shorts(20.0, 9.0, 9.0);
+		Out("  no picture lost, one in every interval short of a made frame: %d %%; none short: %d %%\n", smaller, kept);
+		Check(smaller < 100 && smaller >= 50 && kept == 100, "the made frames' shortfalls make the network smaller, and only those");
+	}
+	CNRWorkingSize::Forget();
 	{
 		CNRWorkingSize size;
 		const NRAutoResult r = PlayNRAuto(size, uhd, 3840, 2160, 0, 0, 500);
@@ -809,6 +865,216 @@ static void RunNRAuto()
 		Check(bType && !bMoved && !size.Settled(), "a film whose fields come and go is not begun again at each");
 	}
 	CNRWorkingSize::Forget();
+}
+
+// The frames a generator comes short of, played against the judge that leaves it (CShortFrames): a film on
+// a screen, its interval's pictures but one made, and of those the ones shortOf says at their moment.
+// Returns when it was left, in seconds; negative, never in the two minutes.
+template <typename F>
+static double PlayShorts(const double fps, const double hz, const unsigned of, const unsigned in, F&& shortOf)
+{
+	CShortFrames shorts;
+	for (int i = 0; i < (int)(120 * fps); i++) {
+		const int shown = (int)std::floor((i + 1) * hz / fps) - (int)std::floor(i * hz / fps);
+		for (int k = 1; k < shown; k++) {
+			const double at = (i + (double)k / shown) / fps;
+			shorts.Add(1, shortOf(at) ? 1 : 0, 0, (unsigned long long)(at * 1000.0));
+		}
+		if (shorts.TooMany(of, in)) {
+			return (i + 1) / fps;
+		}
+	}
+	return -1.0;
+}
+
+static void RunShortFrames()
+{
+	Out("\n  Frames short: a generator left for a cheaper one, by what the GPU does (RIFE's limit, one in 24, and the others', one in eight)\n");
+	struct Screen { double fps, hz; };
+	static const Screen screens[] = { { 24000.0 / 1001.0, 60 }, { 24000.0 / 1001.0, 120 }, { 30000.0 / 1001.0, 120 }, { 60, 120 }, { 24000.0 / 1001.0, 240 } };
+	for (const unsigned in : { 24u, 8u }) {
+		for (const Screen& sc : screens) {
+			// Held up once, for up to a second, whenever it falls in the stretches.
+			double left = -1;
+			for (const double ms : { 50.0, 130.0, 250.0, 500.0, 900.0 }) {
+				for (double from = 5; from < 12 && left < 0; from += 0.13) {
+					left = PlayShorts(sc.fps, sc.hz, 1, in, [&](const double at) { return at >= from && at < from + ms / 1000.0; });
+				}
+			}
+			// The same 130 ms every five seconds: a driver's, not the generator's.
+			const double often = PlayShorts(sc.fps, sc.hz, 1, in, [](const double at) { return std::fmod(at, 5.0) < 0.130; });
+			// Twice the limit short, evenly: this GPU has not the time.
+			unsigned n = 0;
+			const double slow = PlayShorts(sc.fps, sc.hz, 1, in, [&](double) { return ++n % (in / 2) == 0; });
+			// As much from the tenth second on: the scene, or the GPU, got heavier.
+			n = 0;
+			const double later = PlayShorts(sc.fps, sc.hz, 1, in, [&](const double at) { return at >= 10 && ++n % (in / 2) == 0; });
+			// Half the limit, evenly: kept.
+			n = 0;
+			const double near_ = PlayShorts(sc.fps, sc.hz, 1, in, [&](double) { return ++n % (in * 2) == 0; });
+			const double stretch = std::max(1.0, CShortFrames::kFrames / (sc.hz - sc.fps));
+			Out("  one in %2u, %.3f fps at %3.0f Hz: held up once %s, 130 ms every 5 s %s, too slow left after %.1f s, from the 10th second %.1f, half of that %s\n",
+				in, sc.fps, sc.hz, left < 0 ? "kept" : "LEFT", often < 0 ? "kept" : "LEFT", slow, later, near_ < 0 ? "kept" : "LEFT");
+			Check(left < 0 && often < 0 && near_ < 0, "a generator held up now and then is kept");
+			Check(slow > 0 && slow < 4.5 * stretch + 0.5 && later > 10 && later < 10 + 4.5 * stretch + 0.5, "one that has not the time is left within its four stretches");
+		}
+	}
+	// A GPU that gets few of them done at all: 12 pictures a second, a frame and a half each, none in time.
+	CShortFrames few;
+	double left = -1;
+	for (int i = 0; i < 1000 && left < 0; i++) {
+		few.Add(1, 1, 0, (unsigned long long)(i * 1000.0 / 18.0));
+		left = few.Hopeless(CShortFrames::kBad) ? i / 18.0 : -1;
+	}
+	Out("  none in time of 18 a second: hopeless after %.1f s\n", left);
+	Check(left > 0 && left < 7.0, "none in time is said within three stretches of two seconds");
+
+	// A film fallen behind: its first pictures take the GPU 90 ms each, and the others less than they last.
+	// Told when the GPU will be done, the schedule leaves out the frames that could not be there and is in step
+	// again; by the clock alone, it was left presenting them late for the whole film.
+	struct Behind { const char* name; double frameMs, periodMs, draw; };
+	static const Behind behind[] = {
+		{ "23.976@60, 33 ms a picture", 1001.0 / 24.0, 1000.0 / 60.0, 33 },
+		{ "23.976@120, 30 ms a picture", 1001.0 / 24.0, 1000.0 / 120.0, 30 },
+		{ "25@60, 35 ms a picture", 40.0, 1000.0 / 60.0, 35 },
+		{ "30@120, 25 ms a picture", 1000.0 / 30.0, 1000.0 / 120.0, 25 },
+	};
+	for (const Behind& b : behind) {
+		const auto draw = [&](const int k) { return k >= 130 && k < 160 ? 90.0 : b.draw; };
+		const FramesResult told = RunFrames(b.frameMs, b.periodMs, 1, 1200, 0, -1, 0, false, 0, 0, 0, draw, true);
+		const FramesResult not_ = RunFrames(b.frameMs, b.periodMs, 1, 1200, 0, -1, 0, false, 0, 0, 0, draw, false);
+		Out("  %-30s held up for 30 pictures, %u left out: of the last hundred's frames, %3u late, %3u waited for, %2u short; by the clock alone %3u and %3u\n",
+			b.name, told.leftOut, told.lateAtEnd, told.waitedAtEnd, told.shortAtEnd, not_.lateAtEnd, not_.waitedAtEnd);
+		Check(told.lateAtEnd == 0 && told.shortAtEnd == 0, b.name);
+	}
+
+	// The way back into step (CCatchUp): a film behind by so many frames of it, each picture left out giving
+	// one back, and a GPU that loses so much of a frame on each picture drawn.
+	struct Case { const char* name; double behind, loses; int most; bool spent; };
+	static const Case cases[] = {
+		{ "in step", 0.0, 0.0, 0, false },
+		{ "behind by nine tenths of a frame, the GPU keeping up", 0.9, 0.0, 1, false },
+		{ "behind by two and a half", 2.5, 0.0, 3, false },
+		{ "keeping up but for a twentieth of a frame a picture", 0.0, 0.05, 45, false },
+		{ "a GPU that takes half as long again as it has", 0.0, 0.5, 25, true },
+	};
+	for (const Case& c : cases) {
+		CCatchUp catchUp;
+		double behind = c.behind;
+		int out = 0, shorts = 0, lastShort = -1;
+		bool spent = false;
+		for (int i = 0; i < 800; i++) {
+			const bool bShort = behind > 0.25;
+			shorts += bShort;
+			lastShort = bShort ? i : lastShort;
+			if (catchUp.Picture(bShort)) {
+				behind = std::max(-0.75, behind - 1.0);   // in step, its frames are called some 30 to 44 ms before they are late
+				out++;
+			}
+			behind += c.loses;
+			spent = spent || catchUp.Spent();
+		}
+		Out("  %-58s %2d of 800 pictures left out, %3d short of a frame, the last at %3d%s\n", c.name, out, shorts, lastShort, spent ? ", given up" : "");
+		Check(out <= c.most && spent == c.spent && (c.loses > 0 || lastShort < 12), c.name);
+	}
+}
+
+// A film without the frame generation on a GPU that takes drawMs a picture, one after the other: how many are
+// shown a second, and the longest one stays. bLeave, a sample whose refresh has gone by while the GPU is at
+// the one before is not drawn (CPresentSchedule::Gone), as the renderer has it; without it, drawn and left out.
+struct HeavyResult { double shown = 0, longestMs = 0; unsigned wasted = 0, undrawn = 0; };
+static HeavyResult PlayHeavy(const double fps, const double hz, const double drawMs, const bool bLeave)
+{
+	CPresentSchedule s;
+	LARGE_INTEGER f;
+	QueryPerformanceFrequency(&f);
+	const double tpm = f.QuadPart / 1000.0, periodMs = 1000.0 / hz, frameMs = 1000.0 / fps;
+	const long long t0 = 10000000000LL;
+	const auto refreshTime = [&](const long long r) { return t0 + (long long)(r * periodMs * tpm); };
+	const auto refreshIndex = [&](const long long tick) { return (double)(tick - t0) / (periodMs * tpm); };
+	std::vector<std::pair<unsigned, long long>> shown;
+	unsigned id = 0, lastId = 0;
+	long long lastRefresh = 0, reported = -1, gpuFree = 0, now = refreshTime(2);
+	const auto seeUntil = [&](const long long tick) {
+		for (long long r = reported + 1; r <= (long long)std::floor(refreshIndex(tick)); r++) {
+			while (!shown.empty() && shown.front().second <= r) {
+				lastId = shown.front().first;
+				lastRefresh = shown.front().second;
+				shown.erase(shown.begin());
+			}
+			DXGI_FRAME_STATISTICS st = {};
+			st.PresentCount = lastId;
+			st.PresentRefreshCount = 1000 + (unsigned)lastRefresh;
+			st.SyncRefreshCount = 1000 + (unsigned)r;
+			st.SyncQPCTime.QuadPart = refreshTime(r);
+			s.Seen(lastId, st, periodMs);
+			reported = r;
+		}
+	};
+	seeUntil(now);
+	HeavyResult res;
+	std::vector<long long> on;
+	bool bSkip = false;
+	const int pictures = (int)(40 * fps);
+	CRenderAhead ahead;   // how early the pictures are asked for, as the filter learns it
+	ahead.AddLatency(3, periodMs, frameMs);
+	for (int k = 0; k < pictures; k++) {
+		const long long due = refreshTime(40) + (long long)(k * frameMs * tpm);
+		now = std::max(now + (long long)(0.4 * tpm), due - (long long)((CRenderAhead::kRendererAllowanceMs + ahead.GetAhead() / 10000.0) * tpm));
+		seeUntil(now);
+		if (bSkip) {
+			bSkip = false;
+			s.LeftOut();
+			res.undrawn++;
+			continue;
+		}
+		if (bLeave && gpuFree > now && s.Gone(now, due, frameMs)) {
+			s.LeftOut();
+			res.undrawn++;
+			continue;
+		}
+		const long long start = now;
+		gpuFree = std::max(gpuFree, now) + (long long)(drawMs * tpm);
+		now += (long long)(0.3 * tpm);
+		const CPresentSchedule::Plan plan = s.Choose(now, due, frameMs, ahead.MaxLatencyMs());
+		bSkip = plan.bSkipNext;
+		const double leadMs = plan.bValid ? (plan.tickDue - plan.tickWanted) / tpm : periodMs;
+		if (plan.bValid && plan.bDrop) {
+			ahead.AddLatency(0.3, leadMs, frameMs);
+			res.wasted++;
+			continue;
+		}
+		const long long called = now = std::max(now, plan.bValid ? plan.tickCall : now);
+		ahead.AddLatency((std::min(gpuFree, now) - start) / tpm, leadMs, frameMs);
+		// Two may wait; the third Present returns as the first of them is taken.
+		if (on.size() >= 2) {
+			now = std::max(now, refreshTime(on[on.size() - 2]));
+		}
+		const long long r = std::max(on.empty() ? 0LL : on.back() + 1, (long long)std::ceil(refreshIndex(std::max(now, gpuFree))));
+		on.push_back(r);
+		shown.push_back({ ++id, r });
+		s.Presented(id, plan, called, (now - called) / tpm, gpuFree <= called);
+	}
+	const size_t from = on.size() / 4;
+	for (size_t i = from + 1; i < on.size(); i++) {
+		res.longestMs = std::max(res.longestMs, (on[i] - on[i - 1]) * periodMs);
+	}
+	res.shown = on.size() > from + 1 ? (on.size() - 1 - from) * 1000.0 / ((on.back() - on[from]) * periodMs) : 0;
+	return res;
+}
+
+static void RunHeavyFilm()
+{
+	Out("\n  Pictures that take the GPU longer than they last, without the frame generation: shown a second, the longest stay, drawn for nothing\n");
+	struct Film { double fps, hz, draw, least; };
+	static const Film films[] = { { 60, 60, 24, 41 }, { 60, 60, 40, 24.5 }, { 50, 50, 26, 38 }, { 60, 120, 24, 41 }, { 24, 24, 50, 19.5 },
+		{ 24, 60, 50, 19.5 }, { 30, 120, 40, 24.5 }, { 24, 60, 30, 23.9 }, { 25, 25, 33, 24.9 }, { 60, 60, 12, 59.9 }, { 25, 50, 36, 24.9 } };
+	for (const Film& m : films) {
+		const HeavyResult now = PlayHeavy(m.fps, m.hz, m.draw, true), before = PlayHeavy(m.fps, m.hz, m.draw, false);
+		Out("  %2.0f fps at %2.0f Hz, %2.0f ms a picture: %5.1f a second, %3.0f ms, %4u; drawn whatever their refresh %5.1f, %3.0f ms, %4u\n",
+			m.fps, m.hz, m.draw, now.shown, now.longestMs, now.wasted, before.shown, before.longestMs, before.wasted);
+		Check(now.shown >= m.least && now.shown >= before.shown - 0.5, "a GPU behind shows what it has the time for");
+	}
 }
 
 static int RunCadence()
@@ -1304,6 +1570,8 @@ static int RunCadence()
 	}
 
 	RunNRAuto();
+	RunShortFrames();
+	RunHeavyFilm();
 	if (g_report) {
 		fclose(g_report);
 		g_report = nullptr;

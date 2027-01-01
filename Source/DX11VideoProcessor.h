@@ -416,9 +416,16 @@ private:
 	CNRWorkingSize m_NRWorkingSize;
 	bool m_bNRResize = false;
 	int  NRWorkingScale() const { return m_iDlssNRWorkingScale != DLSSNR_SCALE_AUTO ? m_iDlssNRWorkingScale : m_NRWorkingSize.Percent(); }
-	CGpuSpan m_NRSpan;                     // a new picture's drawing, while the size is being found
+	CGpuSpan m_DrawSpan;                   // a new picture's drawing, while the size is being found or frames are made
+	bool DrawSpanWatched() const { return NRSizeWatched() || m_iFrameGen != FRAMEGEN_Off || m_iCadenceSlips == CADENCE_SLIPS_OnCutOrMade; }
+	double m_dDrawSpanMs = -1;             // the last one known
 	double m_dNRSpanMs = -1;
 	double NRFrameMs() const;              // a frame of the film, 0 where nothing is to be found
+	// A sample whose refresh has gone by while the GPU is still at the picture before it: left out before
+	// anything is spent on it.
+	bool LeaveUndrawn(REFERENCE_TIME rtStart);
+	void LeftOutUndrawn(REFERENCE_TIME rtStart);
+	int m_undrawnRun = 0;
 	bool NRSizeWatched() const { return m_iDlssNRWorkingScale == DLSSNR_SCALE_AUTO && m_bDlssNRActive && !m_NRWorkingSize.Settled(); }
 	void WatchNRWorkingSize();             // a new picture has been drawn
 	void ResizeDlssNR();
@@ -780,8 +787,29 @@ private:
 	// (CFrameMaker::StepDown): what it takes to make an interval's pictures, against the interval;
 	// and, of the last pictures planned, how many had no time.
 	void FgJudge();
-	unsigned m_fgPlanned = 0, m_fgShort = 0;
-	unsigned m_fgShortLate = 0;                // of those, the frames whose refresh had gone before they were asked for
+	CShortFrames m_fgShorts;                   // the made pictures with no time, of the last ones planned
+	// The way back into step, and the pictures whose interval came short of a made one: since the film
+	// began, and in a row. DLSS 5 NR's working size at Auto goes by them too (WatchNRWorkingSize).
+	CCatchUp m_fgCatchUp;
+	unsigned m_fgMissedBefore = 0;
+	unsigned m_fgShortPictures = 0, m_fgShortRun = 0;
+	void FgKeepUp();
+	// EchoFG, the last of them, with no time either: the frame generation stops, and the film goes on at its
+	// own cadence, its hiccups hidden, where it went on asking for frames that came late for as long as
+	// it lasted. Until the setting, the film or the size on the screen changes, or a seek, three times at most.
+	void FgStop(const std::wstring& why);
+	bool FgStopped() const { return m_bFgStopped && m_fgStoppedSize == m_videoRect.Size(); }
+	bool m_bFgStopped = false;
+	CSize m_fgStoppedSize;
+	int m_fgAskedAgain = 0;
+	static constexpr int kFgAskAgain = 3;
+	bool m_bFgRetimed = false;                 // EchoFG's time asked for again already, before it is given up
+	void FgAskAgain();
+	int m_fgLeft = 0;                          // what was left for want of time, as FgAskAgain last saw it
+	int m_fgLeftPictures = 0;                  // pictures since
+	double m_fgSpanMs = 0, m_fgLeftMs = 0;     // what a picture takes the GPU to draw, lately and then
+	double m_fgFasterMs = 0;                   // how long it has been that much faster
+	void FgCountAgain() { m_fgWarm = 0; m_fgShorts.Clear(); }
 	unsigned m_fgLateJudged = 0;               // the schedule's count of them as FgJudge last read it
 	static constexpr unsigned kFgWarm = 60;    // made pictures planned before any is counted
 	// VFG left where it failed on so many pictures in a row: the frame generation's, 4 s of them at
@@ -798,8 +826,9 @@ private:
 	long long m_fgRifeFree = 0;                // when RIFE is reckoned to be done with what it was asked for, 0 when it is
 	int m_fgRifeTraced = 0;                    // RIFE's state as the trace last said it
 	bool m_bFgVfgTraced = false;               // and that VFG cannot run
-	uint64_t m_fgRifeJudgedFrames = 0, m_fgRifeJudgedTaken = 0;   // RIFE's counts as FgJudge last judged them
+	uint64_t m_fgRifeJudgedFrames = 0, m_fgRifeJudgedTaken = 0;   // RIFE's counts as FgJudge last read them
 	unsigned m_fgRifeJudgedShort = 0;          // and the frames not made or left out, then
+	CShortFrames m_fgRifeShorts, m_fgRifeMissed;   // the frames short while RIFE runs, and those it did not make in time
 	int m_fgHeldRife = -1;                     // RIFE's picture asked for the frame held back, not done in time
 	unsigned m_fgShortNoted = 0;               // pictures with no time noted in the trace, the first few
 	std::atomic<bool> m_bCountsStart = false;  // the schedule's counts start over with the next picture (PicturesStart)
@@ -826,6 +855,11 @@ private:
 	Shorts m_cadenceShort;                     // VFG's
 	Shorts m_cadenceOwnShort;                  // OccFGv3's
 	int m_cadenceNoRoom = 0;                   // pictures in a row OccFGv3 would have had no time after
+	// Hiccups in a row EchoFG had no time for, and the interpolated frame given up after so many: on a GPU
+	// that does not keep up with the film, one in every six pictures asked for a frame and timed another for nothing.
+	int m_cadenceRefusedRun = 0;
+	static constexpr int kCadenceRefused = 8;
+	bool CadenceMakes() const { return m_cadenceRefusedRun < kCadenceRefused; }
 	// What a hiccup's made picture takes beyond its own GPU time, from the moment it is asked for to
 	// the GPU being done with it: its commands written, the GPU coming to them, the drawn picture kept
 	// and the overlays drawn again. The longest of the last four, VFG's apart from the others', and a

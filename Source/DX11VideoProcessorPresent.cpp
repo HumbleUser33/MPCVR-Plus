@@ -447,7 +447,8 @@ void CDX11VideoProcessor::PlanPicture(CPresentSchedule::Plan& plan, int& nFrames
 		m_PresentSchedule.SetFrameGeneration(FgEvery(), FrameGenTimes(m_iFrameGenTarget));
 		m_PresentSchedule.SetFrameQueueMost((int)m_flipBuffers - 3);   // one shown, one drawn into, one waiting anyhow
 		m_PresentSchedule.SetCadenceSlips(CadenceSlips());
-		nFrames = field ? m_PresentSchedule.ChooseFrames(tickNow, tickDue, frameMs, m_fgFrames, kMaxFrames) : 0;
+		nFrames = field ? m_PresentSchedule.ChooseFrames(tickNow, tickDue, frameMs, m_fgFrames, kMaxFrames,
+			(long long)m_tickSampleStart + (long long)(m_fgDrawMs * GetPreciseTicksPerSecond() / 1000.0)) : 0;
 		tickPictureDue = tickDue;
 		plan = nFrames > 0 ? m_fgFrames[nFrames - 1] : m_PresentSchedule.Choose(tickNow, tickDue, frameMs, drawMs);
 		// One picture waits at a time; two where the second may take the first's place.
